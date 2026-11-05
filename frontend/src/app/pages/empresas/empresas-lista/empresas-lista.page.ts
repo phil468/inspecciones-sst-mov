@@ -56,8 +56,7 @@ export class EmpresasListaPage implements OnInit {
   }
 
   async ngOnInit() {
-    this.checkConnectivity();
-    await this.loadEmpresas();
+    await this.checkConnectivity();
   }
 
   async ionViewWillEnter() {
@@ -78,25 +77,33 @@ export class EmpresasListaPage implements OnInit {
     await loading.present();
 
     try {
+      // Mostrar primero la copia local y comprobar la conexi?n antes de refrescar.
+      this.empresas = await this.databaseService.getEmpresas();
+      this.filterEmpresas();
+      this.isOnline = await this.networkService.getCurrentStatus();
       if (this.isOnline) {
         // Cargar desde API
         const response = await this.apiService.get<{
           success: boolean;
           data: Empresa[];
-        }>('/empresas');
+        }>('/empresas?solo_activas=false');
         if (response.success) {
           this.empresas = response.data;
           // Guardar en IndexedDB para uso offline
-          await this.databaseService.empresas.clear();
-          await this.databaseService.empresas.bulkAdd(this.empresas);
+          await this.databaseService.transaction('rw', this.databaseService.empresas, async () => {
+            await this.databaseService.empresas.clear();
+            await this.databaseService.empresas.bulkPut(response.data);
+          });
         }
       } else {
         // Cargar desde IndexedDB
         this.empresas = await this.databaseService.getEmpresas();
       }
 
-      this.empresasFiltradas = [...this.empresas];
+      this.filterEmpresas();
     } catch (error: any) {
+      this.empresas = await this.databaseService.getEmpresas();
+      this.filterEmpresas();
       console.error('Error al cargar empresas:', error);
       await this.showToast(
         'Error al cargar empresas: ' + error.message,
@@ -182,6 +189,7 @@ export class EmpresasListaPage implements OnInit {
 
     try {
       await this.apiService.delete(`/empresas/${empresa.id}`);
+      await this.databaseService.empresas.delete(empresa.id);
       await this.showToast('Empresa eliminada exitosamente', 'success');
       await this.loadEmpresas();
     } catch (error: any) {

@@ -10,6 +10,7 @@ import {
   FormGroup,
   Validators,
 } from '@angular/forms';
+import { DatabaseService } from '../../../services/database.service';
 import { ApiService } from '../../../services/api.service';
 import { NetworkService } from '../../../services/network.service';
 import { Empresa } from '../../../models/catalogo.model';
@@ -35,6 +36,7 @@ export class EmpresasFormPage implements OnInit {
     private route: ActivatedRoute,
     private formBuilder: FormBuilder,
     private apiService: ApiService,
+    private databaseService: DatabaseService,
     private networkService: NetworkService,
     private toastController: ToastController,
     private loadingController: LoadingController,
@@ -52,7 +54,7 @@ export class EmpresasFormPage implements OnInit {
   }
 
   async ngOnInit() {
-    this.checkConnectivity();
+    await this.checkConnectivity();
 
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
@@ -89,6 +91,7 @@ export class EmpresasFormPage implements OnInit {
       }>(`/empresas/${this.empresaId}`);
 
       if (response.success) {
+        await this.databaseService.empresas.put(response.data);
         this.empresaForm.patchValue(response.data);
       }
     } catch (error: any) {
@@ -127,13 +130,15 @@ export class EmpresasFormPage implements OnInit {
     try {
       const empresaData = this.empresaForm.value;
 
-      if (this.isEditMode && this.empresaId) {
-        await this.apiService.put(`/empresas/${this.empresaId}`, empresaData);
-        await this.showToast('Empresa actualizada exitosamente', 'success');
-      } else {
-        await this.apiService.post('/empresas', empresaData);
-        await this.showToast('Empresa creada exitosamente', 'success');
+      const response = this.isEditMode && this.empresaId
+        ? await this.apiService.put<{ success: boolean; data: Empresa }>(`/empresas/${this.empresaId}`, empresaData)
+        : await this.apiService.post<{ success: boolean; data: Empresa }>('/empresas', empresaData);
+      if (!response.success || !response.data) {
+        throw new Error('No se pudo confirmar el guardado de la empresa');
       }
+      // Guardar la respuesta confirmada antes de volver al listado offline.
+      await this.databaseService.empresas.put(response.data);
+      await this.showToast(this.isEditMode ? 'Empresa actualizada exitosamente' : 'Empresa creada exitosamente', 'success');
 
       this.router.navigate(['/empresas']);
     } catch (error: any) {
