@@ -1,4 +1,4 @@
-package pe.vanguardfresh.calibracion;
+package pe.movitecnica.inspeccionessst;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -1,7 +1,7 @@
 .menu-header {
   padding: 20px 20px 10px 20px;
-  background: var(--ion-color-primary);
-  color: white;
+  background: var(--app-brand-surface);
+  color: var(--app-on-brand);
   
   h2 {
     margin: 0;
@@ -12,8 +12,8 @@
 
 .user-info {
   padding: 10px 20px 20px 20px;
-  background: var(--ion-color-primary);
-  color: white;
+  background: var(--app-brand-surface);
+  color: var(--app-on-brand);
   display: flex;
   align-items: center;
   gap: 15px;
@@ -21,7 +21,7 @@
 
 .user-avatar {
   font-size: 60px;
-  color: white;
+  color: var(--app-on-brand);
 }
 
 .user-details {

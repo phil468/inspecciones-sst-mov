@@ -1,8 +1,10 @@
 <ion-content class="ion-padding">
   <div class="login-container">
     <div class="logo-container">
-      <ion-icon name="shield-checkmark-sharp" class="logo-icon"></ion-icon>
-      <h1>SST</h1>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo.svg" />
+        <img src="assets/images/logo-color-1.svg" alt="Movitécnica" class="brand-logo" width="247" height="49" />
+      </picture>
       <p>Sistema de Inspecciones</p>
     </div>
 
@@ -79,7 +81,7 @@
     </div>
 
     <div class="footer">
-      <p>Grupo Vanguard Internacional © {{ currentYear }} </p>
+      <p>Movitécnica © {{ currentYear }} </p>
     </div>
   </div>
 </ion-content>

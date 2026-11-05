@@ -1,135 +1,264 @@
-// For information on how to create your own theme, please refer to:
-// https://ionicframework.com/docs/theming/
-// For information on how to create your own theme, please see:
-// http://ionicframework.com/docs/theming/
+// Tema de Movitécnica sobre Ionic 8: https://ionicframework.com/docs/theming/
+//
+// Marca: primario #11182A · secundario #82C633 · terciario #FB7214
+//
+// Todas las combinaciones de texto cumplen WCAG AA (4.5:1) en ambos modos.
+// El naranja y el verde de marca no alcanzan ese contraste como texto sobre
+// blanco, por eso existen --app-secondary-text y --app-tertiary-text.
+@use 'sass:color';
 
-/** Ionic CSS Variables **/
+$dark-background: #11182a;
+$dark-text: #e8ecf4;
+
 :root {
   /** primary **/
-  --ion-color-primary: #568BA5;
-  --ion-color-primary-rgb: 86, 139, 165;
+  --ion-color-primary: #11182a;
+  --ion-color-primary-rgb: 17, 24, 42;
   --ion-color-primary-contrast: #ffffff;
   --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #4c7a91;
-  --ion-color-primary-tint: #6797ae;
+  --ion-color-primary-shade: #0f1525;
+  --ion-color-primary-tint: #292f3f;
 
   /** secondary **/
-  --ion-color-secondary: #3dc2ff;
-  --ion-color-secondary-rgb: 61, 194, 255;
-  --ion-color-secondary-contrast: #ffffff;
-  --ion-color-secondary-contrast-rgb: 255, 255, 255;
-  --ion-color-secondary-shade: #36abe0;
-  --ion-color-secondary-tint: #50c8ff;
+  --ion-color-secondary: #82c633;
+  --ion-color-secondary-rgb: 130, 198, 51;
+  --ion-color-secondary-contrast: #11182a;
+  --ion-color-secondary-contrast-rgb: 17, 24, 42;
+  --ion-color-secondary-shade: #72ae2d;
+  --ion-color-secondary-tint: #8fcc47;
 
   /** tertiary **/
-  --ion-color-tertiary: #5260ff;
-  --ion-color-tertiary-rgb: 82, 96, 255;
-  --ion-color-tertiary-contrast: #ffffff;
-  --ion-color-tertiary-contrast-rgb: 255, 255, 255;
-  --ion-color-tertiary-shade: #4854e0;
-  --ion-color-tertiary-tint: #6370ff;
+  --ion-color-tertiary: #fb7214;
+  --ion-color-tertiary-rgb: 251, 114, 20;
+  --ion-color-tertiary-contrast: #11182a;
+  --ion-color-tertiary-contrast-rgb: 17, 24, 42;
+  --ion-color-tertiary-shade: #dd6412;
+  --ion-color-tertiary-tint: #fb802c;
 
   /** success **/
-  --ion-color-success: #2dd36f;
-  --ion-color-success-rgb: 45, 211, 111;
+  --ion-color-success: #137539;
+  --ion-color-success-rgb: 19, 117, 57;
   --ion-color-success-contrast: #ffffff;
   --ion-color-success-contrast-rgb: 255, 255, 255;
-  --ion-color-success-shade: #28ba62;
-  --ion-color-success-tint: #42d77d;
+  --ion-color-success-shade: #116732;
+  --ion-color-success-tint: #2b834d;
 
   /** warning **/
-  --ion-color-warning: #ffc409;
-  --ion-color-warning-rgb: 255, 196, 9;
-  --ion-color-warning-contrast: #000000;
-  --ion-color-warning-contrast-rgb: 0, 0, 0;
-  --ion-color-warning-shade: #e0ac08;
-  --ion-color-warning-tint: #ffca22;
+  --ion-color-warning: #8f5a00;
+  --ion-color-warning-rgb: 143, 90, 0;
+  --ion-color-warning-contrast: #ffffff;
+  --ion-color-warning-contrast-rgb: 255, 255, 255;
+  --ion-color-warning-shade: #7e4f00;
+  --ion-color-warning-tint: #9a6b1a;
 
   /** danger **/
-  --ion-color-danger: #eb445a;
-  --ion-color-danger-rgb: 235, 68, 90;
+  --ion-color-danger: #c9262f;
+  --ion-color-danger-rgb: 201, 38, 47;
   --ion-color-danger-contrast: #ffffff;
   --ion-color-danger-contrast-rgb: 255, 255, 255;
-  --ion-color-danger-shade: #cf3c4f;
-  --ion-color-danger-tint: #ed576b;
+  --ion-color-danger-shade: #b12129;
+  --ion-color-danger-tint: #ce3c44;
 
   /** dark **/
-  --ion-color-dark: #222428;
-  --ion-color-dark-rgb: 34, 36, 40;
+  --ion-color-dark: #1a2338;
+  --ion-color-dark-rgb: 26, 35, 56;
   --ion-color-dark-contrast: #ffffff;
   --ion-color-dark-contrast-rgb: 255, 255, 255;
-  --ion-color-dark-shade: #1e2023;
-  --ion-color-dark-tint: #383a3e;
+  --ion-color-dark-shade: #171f31;
+  --ion-color-dark-tint: #31394c;
 
   /** medium **/
-  --ion-color-medium: #92949c;
-  --ion-color-medium-rgb: 146, 148, 156;
+  --ion-color-medium: #5a6172;
+  --ion-color-medium-rgb: 90, 97, 114;
   --ion-color-medium-contrast: #ffffff;
   --ion-color-medium-contrast-rgb: 255, 255, 255;
-  --ion-color-medium-shade: #808289;
-  --ion-color-medium-tint: #9d9fa6;
+  --ion-color-medium-shade: #4f5564;
+  --ion-color-medium-tint: #6b7180;
 
   /** light **/
   --ion-color-light: #f4f5f8;
   --ion-color-light-rgb: 244, 245, 248;
-  --ion-color-light-contrast: #000000;
-  --ion-color-light-contrast-rgb: 0, 0, 0;
+  --ion-color-light-contrast: #11182a;
+  --ion-color-light-contrast-rgb: 17, 24, 42;
   --ion-color-light-shade: #d7d8da;
   --ion-color-light-tint: #f5f6f9;
+
+  /** Superficies y texto base **/
+  --ion-background-color: #ffffff;
+  --ion-background-color-rgb: 255, 255, 255;
+  --ion-text-color: #11182a;
+  --ion-text-color-rgb: 17, 24, 42;
+
+  /** Tokens propios de la app **/
+  --app-brand-surface: #11182a;
+  --app-on-brand: #ffffff;
+  --app-accent: var(--app-secondary-text);
+  --app-accent-icon: #5a9420;
+  --app-surface: #ffffff;
+  --app-surface-muted: #f5f6f9;
+  --app-secondary-text: #3f6e12;
+  --app-tertiary-text: #b34700;
+  --app-microsoft: #0067b8;
 }
 
 /*
- * Dark Mode
+ * Modo oscuro
  * -------------------------------------------
+ * El azul de marca pasa a ser el fondo, así que `primary` usa un tono claro de
+ * la misma familia para seguir siendo visible. `light` y `dark` se invierten
+ * porque las pantallas los usan como superficie y como texto.
  */
 @media (prefers-color-scheme: dark) {
   :root {
-    --ion-color-primary: #6BA3BD;
-    --ion-color-primary-rgb: 107, 163, 189;
-    --ion-color-primary-contrast: #000000;
-    --ion-color-primary-contrast-rgb: 0, 0, 0;
-    --ion-color-primary-shade: #5e8fa6;
-    --ion-color-primary-tint: #7aacc4;
+    --ion-color-primary: #b7c4de;
+    --ion-color-primary-rgb: 183, 196, 222;
+    --ion-color-primary-contrast: #11182a;
+    --ion-color-primary-contrast-rgb: 17, 24, 42;
+    --ion-color-primary-shade: #a1acc3;
+    --ion-color-primary-tint: #becae1;
+
+    --ion-color-success: #4ade80;
+    --ion-color-success-rgb: 74, 222, 128;
+    --ion-color-success-contrast: #11182a;
+    --ion-color-success-contrast-rgb: 17, 24, 42;
+    --ion-color-success-shade: #41c371;
+    --ion-color-success-tint: #5ce18d;
+
+    --ion-color-warning: #ffc409;
+    --ion-color-warning-rgb: 255, 196, 9;
+    --ion-color-warning-contrast: #11182a;
+    --ion-color-warning-contrast-rgb: 17, 24, 42;
+    --ion-color-warning-shade: #e0ac08;
+    --ion-color-warning-tint: #ffca22;
+
+    --ion-color-danger: #ff8a8f;
+    --ion-color-danger-rgb: 255, 138, 143;
+    --ion-color-danger-contrast: #11182a;
+    --ion-color-danger-contrast-rgb: 17, 24, 42;
+    --ion-color-danger-shade: #e0797e;
+    --ion-color-danger-tint: #ff969a;
+
+    --ion-color-dark: #e8ecf4;
+    --ion-color-dark-rgb: 232, 236, 244;
+    --ion-color-dark-contrast: #11182a;
+    --ion-color-dark-contrast-rgb: 17, 24, 42;
+    --ion-color-dark-shade: #ccd0d7;
+    --ion-color-dark-tint: #eaeef5;
+
+    --ion-color-medium: #a7b0c2;
+    --ion-color-medium-rgb: 167, 176, 194;
+    --ion-color-medium-contrast: #11182a;
+    --ion-color-medium-contrast-rgb: 17, 24, 42;
+    --ion-color-medium-shade: #939bab;
+    --ion-color-medium-tint: #b0b8c8;
+
+    --ion-color-light: #1a2338;
+    --ion-color-light-rgb: 26, 35, 56;
+    --ion-color-light-contrast: #e8ecf4;
+    --ion-color-light-contrast-rgb: 232, 236, 244;
+    --ion-color-light-shade: #2f3a52;
+    --ion-color-light-tint: #232d45;
+
+    --ion-background-color: #{$dark-background};
+    --ion-background-color-rgb: 17, 24, 42;
+    --ion-text-color: #{$dark-text};
+    --ion-text-color-rgb: 232, 236, 244;
+    --ion-border-color: #2f3a52;
+    --ion-item-background: #1a2338;
+    --ion-card-background: #1a2338;
+    --ion-toolbar-background: #1a2338;
+    --ion-tab-bar-background: #1a2338;
+    --ion-overlay-background-color: #1a2338;
+
+    @for $i from 1 through 19 {
+      $step: $i * 50;
+      $weight: $i * 5%;
+      --ion-background-color-step-#{$step}: #{color.mix($dark-text, $dark-background, $weight)};
+      --ion-text-color-step-#{$step}: #{color.mix($dark-background, $dark-text, $weight)};
+    }
+
+    --app-brand-surface: #1a2338;
+    --app-accent-icon: #82c633;
+    --app-surface: #1a2338;
+    --app-surface-muted: #11182a;
+    --app-secondary-text: #82c633;
+    --app-tertiary-text: #fb7214;
+    --app-microsoft: #5cb3f5;
   }
 
-  body {
-    --ion-background-color: #1e1e1e;
-    --ion-background-color-rgb: 30, 30, 30;
+  // Las barras conservan el azul de marca. Dentro de ellas `light` y `dark`
+  // vuelven a sus valores claros para los filtros y botones que contienen.
+  ion-toolbar.ion-color-primary,
+  ion-toolbar.ion-color-dark,
+  ion-card-header.ion-color-primary {
+    --ion-color-primary: #1a2338;
+    --ion-color-primary-rgb: 26, 35, 56;
+    --ion-color-primary-contrast: #ffffff;
+    --ion-color-primary-contrast-rgb: 255, 255, 255;
+    --ion-color-primary-shade: #171f31;
+    --ion-color-primary-tint: #31394c;
 
-    --ion-text-color: #e4e4e4;
-    --ion-text-color-rgb: 228, 228, 228;
+    --ion-color-dark: #1a2338;
+    --ion-color-dark-rgb: 26, 35, 56;
+    --ion-color-dark-contrast: #ffffff;
+    --ion-color-dark-contrast-rgb: 255, 255, 255;
+    --ion-color-dark-shade: #171f31;
+    --ion-color-dark-tint: #31394c;
 
-    --ion-border-color: #3a3a3a;
-
-    --ion-color-step-50: #2a2a2a;
-    --ion-color-step-100: #363636;
-    --ion-color-step-150: #424242;
-    --ion-color-step-200: #4e4e4e;
-    --ion-color-step-250: #5a5a5a;
-    --ion-color-step-300: #666666;
-    --ion-color-step-350: #727272;
-    --ion-color-step-400: #7e7e7e;
-    --ion-color-step-450: #8a8a8a;
-    --ion-color-step-500: #969696;
-    --ion-color-step-550: #a2a2a2;
-    --ion-color-step-600: #aeaeae;
-    --ion-color-step-650: #bababa;
-    --ion-color-step-700: #c6c6c6;
-    --ion-color-step-750: #d2d2d2;
-    --ion-color-step-800: #dedede;
-    --ion-color-step-850: #eaeaea;
-    --ion-color-step-900: #f6f6f6;
-    --ion-color-step-950: #ffffff;
-
-    --ion-item-background: #2a2a2a;
-    --ion-card-background: #2a2a2a;
-    --ion-toolbar-background: #1e1e1e;
-    --ion-tab-bar-background: #1e1e1e;
+    --ion-color-light: #f4f5f8;
+    --ion-color-light-rgb: 244, 245, 248;
+    --ion-color-light-contrast: #11182a;
+    --ion-color-light-contrast-rgb: 17, 24, 42;
+    --ion-color-light-shade: #d7d8da;
+    --ion-color-light-tint: #f5f6f9;
   }
+}
 
-  ion-modal {
-    --ion-background-color: var(--ion-color-step-100);
-    --ion-toolbar-background: var(--ion-color-step-150);
-    --ion-toolbar-border-color: var(--ion-color-step-250);
-  }
+// Sobre el azul de marca el rojo de `danger` no alcanza contraste en modo claro.
+ion-toolbar.ion-color-primary {
+  --ion-color-danger: #ff8a8f;
+  --ion-color-danger-rgb: 255, 138, 143;
+  --ion-color-danger-contrast: #11182a;
+  --ion-color-danger-contrast-rgb: 17, 24, 42;
+  --ion-color-danger-shade: #e0797e;
+  --ion-color-danger-tint: #ff969a;
+}
+
+// El secundario es el color de acción y de acento: botones sólidos, botón
+// flotante, iconos y línea inferior de las barras. Los colores semánticos no se
+// ven afectados.
+ion-button.button-solid:not(.ion-color),
+ion-button.button-solid.ion-color-primary,
+ion-fab-button:not(.ion-color),
+ion-fab-button.ion-color-primary {
+  --ion-color-primary: var(--ion-color-secondary);
+  --ion-color-primary-rgb: var(--ion-color-secondary-rgb);
+  --ion-color-primary-contrast: var(--ion-color-secondary-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-secondary-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-secondary-shade);
+  --ion-color-primary-tint: var(--ion-color-secondary-tint);
+}
+
+ion-header {
+  border-bottom: 3px solid var(--ion-color-secondary);
+}
+
+// ion-icon aplica su color con !important dentro del shadow DOM, por lo que se
+// redefine la variable de origen en vez de la propiedad `color`.
+ion-text.ion-color-secondary,
+ion-icon.ion-color-secondary {
+  --ion-color-secondary: var(--app-secondary-text);
+}
+
+ion-text.ion-color-tertiary,
+ion-icon.ion-color-tertiary {
+  --ion-color-tertiary: var(--app-tertiary-text);
+}
+
+// El chip por defecto pinta el texto del color de marca sobre un fondo casi
+// transparente, que en naranja y verde no se lee. Se usan chips sólidos.
+ion-chip.ion-color-secondary,
+ion-chip.ion-color-tertiary {
+  background: var(--ion-color-base);
+  color: var(--ion-color-contrast);
 }

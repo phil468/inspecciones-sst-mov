@@ -4,13 +4,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light">
     <title>Notificación de Inspección</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             line-height: 1.6;
-            color: #333;
-            background-color: #f4f4f4;
+            color: #11182A;
+            background-color: #F5F6F9;
             margin: 0;
             padding: 0;
         }
@@ -24,18 +25,33 @@
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
         }
 
-        .header {
-            padding: 30px 20px;
+        .brand {
+            background-color: #11182A;
+            padding: 20px;
             text-align: center;
-            color: #ffffff;
+        }
+
+        .brand img {
+            display: inline-block;
+            width: 220px;
+            max-width: 80%;
+            height: auto;
+            border: 0;
+        }
+
+        .header {
+            padding: 24px 20px;
+            text-align: center;
         }
 
         .header-felicitaciones {
-            background-color: #28a745;
+            background-color: #137539;
+            color: #ffffff;
         }
 
         .header-pendientes {
-            background-color: #f5576c;
+            background-color: #FB7214;
+            color: #11182A;
         }
 
         .header h1 {
@@ -56,12 +72,12 @@
         .greeting {
             font-size: 18px;
             margin-bottom: 20px;
-            color: #555;
+            color: #5A6172;
         }
 
         .info-box {
-            background-color: #f8f9fa;
-            border-left: 4px solid #667eea;
+            background-color: #F5F6F9;
+            border-left: 4px solid #FB7214;
             padding: 15px;
             margin: 20px 0;
             border-radius: 4px;
@@ -69,7 +85,7 @@
 
         .info-box h3 {
             margin: 0 0 10px 0;
-            color: #667eea;
+            color: #11182A;
             font-size: 16px;
         }
 
@@ -84,7 +100,7 @@
 
         .resultado-item {
             background-color: #fff;
-            border: 1px solid #e0e0e0;
+            border: 1px solid #D7D8DA;
             border-radius: 6px;
             padding: 15px;
             margin-bottom: 15px;
@@ -99,7 +115,7 @@
 
         .resultado-titulo {
             font-weight: 600;
-            color: #333;
+            color: #11182A;
             font-size: 16px;
         }
 
@@ -112,27 +128,27 @@
         }
 
         .badge-pendiente {
-            background-color: #fee;
-            color: #c33;
+            background-color: #FDECEC;
+            color: #C9262F;
         }
 
         .badge-proceso {
-            background-color: #fff3cd;
-            color: #856404;
+            background-color: #FFF4D6;
+            color: #8F5A00;
         }
 
         .badge-ejecutado {
-            background-color: #d1ecf1;
-            color: #0c5460;
+            background-color: #E7EAF1;
+            color: #11182A;
         }
 
         .badge-cerrado {
-            background-color: #d4edda;
-            color: #155724;
+            background-color: #E3F4E8;
+            color: #137539;
         }
 
         .resultado-descripcion {
-            color: #666;
+            color: #5A6172;
             font-size: 14px;
             margin-top: 8px;
         }
@@ -147,36 +163,36 @@
         }
 
         .riesgo-alto {
-            background-color: #fee;
-            color: #c33;
+            background-color: #FDECEC;
+            color: #C9262F;
         }
 
         .riesgo-medio {
-            background-color: #fff3cd;
-            color: #856404;
+            background-color: #FFF4D6;
+            color: #8F5A00;
         }
 
         .riesgo-bajo {
-            background-color: #d4edda;
-            color: #155724;
+            background-color: #E3F4E8;
+            color: #137539;
         }
 
         .roles-info {
             margin-top: 20px;
             padding: 15px;
-            background-color: #e7f3ff;
+            background-color: #F5F6F9;
             border-radius: 6px;
         }
 
         .roles-info h4 {
             margin: 0 0 10px 0;
-            color: #0066cc;
+            color: #11182A;
             font-size: 14px;
         }
 
         .role-badge {
             display: inline-block;
-            background-color: #0066cc;
+            background-color: #11182A;
             color: white;
             padding: 4px 10px;
             border-radius: 12px;
@@ -186,22 +202,22 @@
         }
 
         .footer {
-            background-color: #f8f9fa;
+            background-color: #F5F6F9;
             padding: 20px;
             text-align: center;
             font-size: 12px;
-            color: #666;
+            color: #5A6172;
         }
 
         .footer a {
-            color: #667eea;
+            color: #B34700;
             text-decoration: none;
         }
 
         .btn-ver-inspeccion {
             display: inline-block;
-            background-color: #667eea;
-            color: #ffffff !important;
+            background-color: #82C633;
+            color: #11182A !important;
             padding: 14px 32px;
             border-radius: 25px;
             text-decoration: none;
@@ -214,19 +230,19 @@
             text-align: center;
             margin: 30px 0;
             padding: 20px;
-            background-color: #f8f9fa;
+            background-color: #F5F6F9;
             border-radius: 8px;
         }
 
         .cta-section p {
             margin-bottom: 15px;
-            color: #555;
+            color: #5A6172;
         }
     </style>
     <!--[if mso]>
     <style type="text/css">
         .btn-ver-inspeccion {
-            background-color: #667eea !important;
+            background-color: #82C633 !important;
         }
     </style>
     <![endif]-->
@@ -234,6 +250,11 @@
 
 <body>
     <div class="container">
+        <!-- Marca -->
+        <div class="brand">
+            <img src="{{ $message->embed(public_path('images/email/logo-movitecnica.png')) }}" alt="Movitécnica" width="220">
+        </div>
+
         <!-- Header -->
         <div class="header {{ $tipo === 'felicitaciones' ? 'header-felicitaciones' : 'header-pendientes' }}">
             <div class="header-icon">
@@ -311,7 +332,7 @@
                         </div>
 
                         @if ($resultado->accion_tomar)
-                            <p style="margin-top: 10px; font-size: 13px; color: #555;">
+                            <p style="margin-top: 10px; font-size: 13px; color: #5A6172;">
                                 <strong>Acción:</strong> {{ $resultado->accion_tomar }}
                             </p>
                         @endif
@@ -319,7 +340,7 @@
                         {{-- agregar responsable de resultado --}}
 
                         @if (isset($resultado->responsable))
-                            <p style="margin-top: 8px; font-size:13px; color:#444;">
+                            <p style="margin-top: 8px; font-size:13px; color:#5A6172;">
                                 <strong>Responsable del Resultado:</strong>
                                 {{ $resultado->responsable->nombres ?? '' }}
                                 {{ $resultado->responsable->apellido_paterno ?? '' }}
@@ -328,7 +349,7 @@
 
 
                         @if (isset($resultado->responsablesLevantamiento) && count($resultado->responsablesLevantamiento) > 0)
-                            <p style="margin-top: 8px; font-size:13px; color:#444;">
+                            <p style="margin-top: 8px; font-size:13px; color:#5A6172;">
                                 <strong>Responsable(s) de Levantamiento:</strong>
                                 @foreach ($resultado->responsablesLevantamiento as $r)
                                     {{ ($r->nombres ?? ($r->personal->nombres ?? '')) . ' ' . ($r->apellido_paterno ?? ($r->personal->apellido_paterno ?? '')) }}
@@ -340,7 +361,7 @@
                         @endif
 
                         @if (isset($resultado->foto_final_estado) && $resultado->foto_final_estado === 'rechazada')
-                            <p style="margin-top:8px; font-size:13px; color:#c33;">
+                            <p style="margin-top:8px; font-size:13px; color:#C9262F;">
                                 <strong>Registro fotográfico por corregir:</strong>
                                 <br>
                                 @if (!empty($resultado->foto_final_comentario))
@@ -366,16 +387,16 @@
                 <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center"
                     style="margin: auto;">
                     <tr>
-                        <td style="border-radius: 25px; background-color: #667eea;">
+                        <td style="border-radius: 25px; background-color: #82C633;">
                             <!--[if mso]>
-                            <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{ config('app.frontend_url') }}/mis-inspecciones" style="height:48px;v-text-anchor:middle;width:200px;" arcsize="50%" strokecolor="#667eea" fillcolor="#667eea">
+                            <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{ config('app.frontend_url') }}/mis-inspecciones" style="height:48px;v-text-anchor:middle;width:200px;" arcsize="50%" strokecolor="#82C633" fillcolor="#82C633">
                             <w:anchorlock/>
-                            <center style="color:#ffffff;font-family:sans-serif;font-size:16px;font-weight:bold;">📋 Ver Inspección</center>
+                            <center style="color:#11182A;font-family:sans-serif;font-size:16px;font-weight:bold;">📋 Ver Inspección</center>
                             </v:roundrect>
                             <![endif]-->
                             <!--[if !mso]><!-->
                             <a href="{{ config('app.frontend_url') }}/mis-inspecciones/{{ $inspeccion->id }}"
-                                style="background-color: #667eea; border-radius: 25px; color: #ffffff; display: inline-block; font-family: sans-serif; font-size: 16px; font-weight: bold; line-height: 48px; text-align: center; text-decoration: none; width: 200px; -webkit-text-size-adjust: none;">
+                                style="background-color: #82C633; border-radius: 25px; color: #11182A; display: inline-block; font-family: sans-serif; font-size: 16px; font-weight: bold; line-height: 48px; text-align: center; text-decoration: none; width: 200px; -webkit-text-size-adjust: none;">
                                 📋 Ver Inspección
                             </a>
                             <!--<![endif]-->
@@ -385,7 +406,7 @@
             </div>
 
             @if ($tipo === 'felicitaciones')
-                <p style="margin-top: 20px; font-size: 14px; color: #666; text-align: center;">
+                <p style="margin-top: 20px; font-size: 14px; color: #5A6172; text-align: center;">
                     Gracias por tu compromiso con la seguridad y calidad en el trabajo.
                 </p>
             @endif
@@ -393,6 +414,7 @@
 
         <!-- Footer -->
         <div class="footer">
+            <p><strong>Movitécnica</strong> · Movemos la industria</p>
             <p>Este es un correo automático del Sistema de Inspecciones SST.</p>
             <p>Si tienes alguna duda, contacta al administrador del sistema.</p>
         </div>

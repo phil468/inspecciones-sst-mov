@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: center;
   background-color: var(--ion-color-warning);
-  color: white;
+  color: var(--ion-color-warning-contrast);
 //   font-size: 14px;
 
   &.synced {
@@ -102,7 +102,7 @@
 
 .stat-ejecutado {
   background-color: rgba(var(--ion-color-tertiary-rgb), 0.1);
-  color: var(--ion-color-tertiary-shade);
+  color: var(--app-tertiary-text);
 }
 
 .ver-detalle {

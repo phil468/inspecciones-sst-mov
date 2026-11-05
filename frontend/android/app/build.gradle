@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "pe.vanguardfresh.inspeccionessst"
+    namespace "pe.movitecnica.inspeccionessst"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "pe.vanguardfresh.inspeccionessst"
+        applicationId "pe.movitecnica.inspeccionessst"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

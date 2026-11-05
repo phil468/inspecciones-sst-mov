@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">frontend</string>
-    <string name="title_activity_main">frontend</string>
-    <string name="package_name">pe.vanguardfresh.inspeccionessst</string>
-    <string name="custom_url_scheme">pe.vanguardfresh.inspeccionessst</string>
+    <string name="app_name">Inspecciones SST</string>
+    <string name="title_activity_main">Inspecciones SST</string>
+    <string name="package_name">pe.movitecnica.inspeccionessst</string>
+    <string name="custom_url_scheme">pe.movitecnica.inspeccionessst</string>
 </resources>

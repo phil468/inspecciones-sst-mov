@@ -1,12 +1,12 @@
 ion-content {
-  --background: #f5f5f5;
+  --background: var(--app-surface-muted);
 }
 
 .sync-status-bar {
   display: flex;
   gap: 8px;
   padding: 12px 16px;
-  background: white;
+  background: var(--app-surface);
   overflow-x: auto;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 

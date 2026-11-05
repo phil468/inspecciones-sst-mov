@@ -1,7 +1,7 @@
 .user-info {
   padding: 20px;
-  background: var(--ion-color-primary);
-  color: white;
+  background: var(--app-brand-surface);
+  color: var(--app-on-brand);
   display: flex;
   align-items: center;
   gap: 15px;
@@ -9,7 +9,7 @@
 
 .user-avatar {
   font-size: 50px;
-  color: white;
+  color: var(--app-on-brand);
 }
 
 .user-details {

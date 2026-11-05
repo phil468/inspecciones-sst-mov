@@ -11,6 +11,13 @@
   text-align: center;
   margin-bottom: 40px;
 
+  .brand-logo {
+    display: block;
+    width: min(247px, 100%);
+    height: auto;
+    margin: 0 auto 16px;
+  }
+
   .logo-icon {
     font-size: 80px;
     color: var(--ion-color-primary);
@@ -56,7 +63,7 @@
     margin-bottom: 20px;
 
     ion-item {
-      --background: white;
+      --background: var(--ion-background-color);
       --border-radius: 8px;
       --padding-start: 12px;
       --inner-padding-end: 12px;
@@ -119,11 +126,13 @@
 
   .microsoft-button {
     --background: transparent;
-    --background-hover: #f3f4f6;
-    --background-activated: #e5e7eb;
-    --border-color: #0078d4;
+    --background-hover: var(--app-microsoft);
+    --background-hover-opacity: 0.08;
+    --background-activated: var(--app-microsoft);
+    --background-activated-opacity: 0.16;
+    --border-color: var(--app-microsoft);
     --border-width: 2px;
-    --color: #0078d4;
+    --color: var(--app-microsoft);
     height: 48px;
     font-weight: 600;
     margin-bottom: 20px;
@@ -150,7 +159,7 @@
     p {
       margin: 0;
       font-size: 13px;
-      color: var(--ion-color-medium);
+      color: var(--ion-color-dark);
     }
   }
 }

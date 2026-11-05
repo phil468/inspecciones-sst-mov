@@ -44,7 +44,7 @@
       border-left: 4px solid var(--ion-color-success);
 
       .sync-text {
-        color: var(--ion-color-success-shade);
+        color: var(--ion-color-success-contrast);
         font-weight: 500;
       }
     }
@@ -54,7 +54,7 @@
       border-left: 4px solid var(--ion-color-danger);
 
       .sync-text {
-        color: var(--ion-color-danger-shade);
+        color: var(--ion-color-danger-contrast);
         font-weight: 500;
       }
     }

@@ -101,18 +101,18 @@
 }
 
 ion-badge[color="riesgo-alto"] {
-  --background: #eb445a;
-  --color: white;
+  --background: var(--ion-color-danger);
+  --color: var(--ion-color-danger-contrast);
 }
 
 ion-badge[color="riesgo-medio"] {
-  --background: #ffc409;
-  --color: #333;
+  --background: var(--ion-color-warning);
+  --color: var(--ion-color-warning-contrast);
 }
 
 ion-badge[color="riesgo-bajo"] {
-  --background: #2dd36f;
-  --color: white;
+  --background: var(--ion-color-success);
+  --color: var(--ion-color-success-contrast);
 }
 
 ion-chip {
