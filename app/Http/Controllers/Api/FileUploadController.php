@@ -25,7 +25,7 @@ class FileUploadController extends Controller
             $tipo = $request->input('tipo');
             
             // Generar nombre único
-            $filename = Str::uuid() . '_' . $tipo . '.' . $file->getClientOriginalExtension();
+            $filename = Str::uuid() . '_' . $tipo . '.' . $file->extension();
             
             // Guardar en storage/app/public/inspecciones
             $path = $file->storeAs('inspecciones', $filename, 'public');
@@ -47,42 +47,7 @@ class FileUploadController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al subir foto',
-                'error' => $e->getMessage(),
-            ], 500);
-        }
-    }
-
-    /**
-     * Eliminar foto
-     */
-    public function deleteFoto(Request $request)
-    {
-        $request->validate([
-            'path' => 'required|string',
-        ]);
-
-        try {
-            $path = str_replace('/storage/', '', $request->input('path'));
-            
-            if (Storage::disk('public')->exists($path)) {
-                Storage::disk('public')->delete($path);
-                
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Foto eliminada exitosamente',
-                ]);
-            }
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Foto no encontrada',
-            ], 404);
-
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Error al eliminar foto',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

@@ -10,6 +10,7 @@ use App\Models\Personal;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -43,6 +44,17 @@ class SecurityHardeningTest extends TestCase
             $table->rememberToken();
             $table->timestamps();
         });
+        Schema::create('personal_access_tokens', function (Blueprint $table) {
+            $table->id();
+            $table->morphs('tokenable');
+            $table->string('name');
+            $table->string('token', 64)->unique();
+            $table->text('abilities')->nullable();
+            $table->timestamp('last_used_at')->nullable();
+            $table->timestamp('expires_at')->nullable();
+            $table->timestamps();
+        });
+
         Schema::create('roles', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -355,5 +367,86 @@ class SecurityHardeningTest extends TestCase
             ->assertOk();
 
         $this->assertSame('despues@example.test', $cuenta->fresh()->email);
+    }
+
+    public function test_cors_acepta_la_app_android(): void
+    {
+        $this->call('OPTIONS', '/api/v1/auth/login', [], [], [], [
+            'HTTP_ORIGIN' => 'https://localhost',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
+        ])->assertHeader('Access-Control-Allow-Origin', 'https://localhost');
+    }
+
+    public function test_el_token_vigente_funciona(): void
+    {
+        $token = $this->userWith([])->createToken('auth-token')->plainTextToken;
+        $this->travel(29)->days();
+
+        $this->withToken($token)->getJson('/api/v1/auth/me')->assertOk();
+    }
+
+    public function test_el_token_vence_a_los_30_dias(): void
+    {
+        $token = $this->userWith([])->createToken('auth-token')->plainTextToken;
+        $this->travel(31)->days();
+
+        $this->withToken($token)->getJson('/api/v1/auth/me')->assertUnauthorized();
+    }
+
+    public function test_el_login_limita_los_intentos_por_cuenta(): void
+    {
+        $this->userWith([], ['email' => 'limite@example.test']);
+        $this->userWith([], ['email' => 'otra@example.test']);
+        $intento = fn (string $email, string $password = 'incorrecta') => $this->postJson(
+            '/api/v1/auth/login', ['email' => $email, 'password' => $password]
+        );
+
+        foreach (range(1, 5) as $_) {
+            $intento('limite@example.test')->assertUnauthorized();
+        }
+
+        $intento('limite@example.test', 'secret')
+            ->assertStatus(429)
+            ->assertJsonPath('success', false);
+        $intento('otra@example.test', 'secret')->assertOk();
+    }
+
+    public function test_no_existe_el_borrado_libre_de_fotos(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('inspecciones/ajena.jpg', 'foto');
+        Sanctum::actingAs($this->userWith([]));
+
+        $this->deleteJson('/api/v1/upload/foto', ['path' => 'inspecciones/ajena.jpg'])
+            ->assertStatus(405);
+
+        Storage::disk('public')->assertExists('inspecciones/ajena.jpg');
+    }
+
+    public function test_la_subida_usa_la_extension_del_contenido(): void
+    {
+        Storage::fake('public');
+        Sanctum::actingAs($this->userWith([]));
+        $ruta = tempnam(sys_get_temp_dir(), 'foto');
+        file_put_contents($ruta, base64_decode(self::PNG));
+        $archivo = new UploadedFile($ruta, 'foto.jpg', null, null, true);
+
+        $path = $this->post('/api/v1/upload/foto', ['foto' => $archivo, 'tipo' => 'inicial'], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->json('data.path');
+
+        $this->assertStringEndsWith('.png', $path);
+    }
+
+    public function test_sin_debug_no_se_expone_el_detalle_del_error(): void
+    {
+        config(['app.debug' => false]);
+        Schema::drop('users');
+
+        $respuesta = $this->postJson('/api/v1/auth/login', ['email' => 'a@example.test', 'password' => 'x'])
+            ->assertStatus(500)
+            ->assertJsonPath('error', null);
+
+        $this->assertStringNotContainsString('users', $respuesta->getContent());
     }
 }

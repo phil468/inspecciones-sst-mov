@@ -61,7 +61,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error durante el login',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -122,7 +122,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al generar URL de autenticación',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -334,7 +334,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al cerrar sesión',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -356,7 +356,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al cerrar sesiones',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

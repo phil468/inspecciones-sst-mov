@@ -60,7 +60,12 @@ export class ApiService {
     }
 
     console.error('API Error:', errorMessage, error);
-    return throwError(() => new Error(errorMessage));
+    return throwError(() =>
+      Object.assign(new Error(errorMessage), {
+        status: error.status,
+        error: error.error,
+      }),
+    );
   }
 
   /**
@@ -602,18 +607,6 @@ export class ApiService {
         timeout(30000), // 30 segundos para upload
         catchError(this.handleError),
       );
-  }
-
-  /**
-   * Eliminar foto
-   */
-  deleteFoto(path: string): Observable<any> {
-    return this.http
-      .request('delete', `${this.baseUrl}/upload/foto`, {
-        headers: this.getHeaders(),
-        body: { path },
-      })
-      .pipe(timeout(this.timeout), catchError(this.handleError));
   }
 
   private getAuthHeaders(): HttpHeaders {

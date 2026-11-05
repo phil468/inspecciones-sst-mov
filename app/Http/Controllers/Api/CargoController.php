@@ -35,7 +35,7 @@ class CargoController extends Controller
             Log::error('Error al listar cargos: ' . $e->getMessage());
             return response()->json([
                 'message' => 'Error al obtener los cargos',
-                'error' => $e->getMessage()
+                'error' => $this->detalleError($e)
             ], 500);
         }
     }
@@ -52,7 +52,7 @@ class CargoController extends Controller
             Log::error('Error al obtener cargo: ' . $e->getMessage());
             return response()->json([
                 'message' => 'Cargo no encontrado',
-                'error' => $e->getMessage()
+                'error' => $this->detalleError($e)
             ], 404);
         }
     }
@@ -91,7 +91,7 @@ class CargoController extends Controller
             Log::error('Error al crear cargo: ' . $e->getMessage());
             return response()->json([
                 'message' => 'Error al crear el cargo',
-                'error' => $e->getMessage()
+                'error' => $this->detalleError($e)
             ], 500);
         }
     }
@@ -127,7 +127,7 @@ class CargoController extends Controller
             Log::error('Error al actualizar cargo: ' . $e->getMessage());
             return response()->json([
                 'message' => 'Error al actualizar el cargo',
-                'error' => $e->getMessage()
+                'error' => $this->detalleError($e)
             ], 500);
         }
     }
@@ -156,7 +156,7 @@ class CargoController extends Controller
             Log::error('Error al eliminar cargo: ' . $e->getMessage());
             return response()->json([
                 'message' => 'Error al eliminar el cargo',
-                'error' => $e->getMessage()
+                'error' => $this->detalleError($e)
             ], 500);
         }
     }

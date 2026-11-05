@@ -449,7 +449,7 @@ export class SyncService {
         await this.subirInspeccion(payload);
       } catch (error) {
         // Sin conexión con el servidor también fallarían las siguientes.
-        if (this.esErrorDeConexion(error)) {
+        if (this.esErrorDeConexion(error) || this.esErrorDeSesionOLimite(error)) {
           throw error;
         }
 
@@ -612,6 +612,12 @@ export class SyncService {
     const nombre = (error as any)?.name ?? '';
     const mensaje = (error as any)?.message ?? '';
     return nombre === 'TimeoutError' || /^Error 0\b/.test(mensaje);
+  }
+
+  /** No es un problema de la inspección: se reintenta tal cual más adelante. */
+  private esErrorDeSesionOLimite(error: unknown): boolean {
+    const status = (error as any)?.status;
+    return status === 401 || status === 429;
   }
 
   private async registrarErrorDeSync(

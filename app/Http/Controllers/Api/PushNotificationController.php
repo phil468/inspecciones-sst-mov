@@ -53,7 +53,7 @@ class PushNotificationController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al registrar token',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

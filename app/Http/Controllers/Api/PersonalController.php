@@ -360,13 +360,13 @@ class PersonalController extends Controller
             Cache::put('personal_sync_status', [
                 'running' => false,
                 'finished' => true,
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e) ?? 'Error al iniciar sincronización',
                 'message' => 'Error al iniciar sincronización',
             ], 600);
             
             return response()->json([
                 'success' => false,
-                'message' => 'Error al sincronizar personal: ' . $e->getMessage(),
+                'message' => 'Error al sincronizar personal',
             ], 500);
         }
     }

@@ -582,7 +582,8 @@ class InspeccionController extends Controller
             \Log::error('Error en downloadTemplate: ' . $e->getMessage() . ' | ' . $e->getTraceAsString());
             return response()->json([
                 'success' => false,
-                'message' => 'Error al generar/descargar la plantilla: ' . $e->getMessage(),
+                'message' => 'Error al generar/descargar la plantilla',
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

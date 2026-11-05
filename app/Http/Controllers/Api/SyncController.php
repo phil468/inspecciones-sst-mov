@@ -147,7 +147,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error durante la sincronización',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -200,7 +200,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al eliminar inspección',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -260,7 +260,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al descargar catálogos',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -310,7 +310,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al descargar registros',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -345,7 +345,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al verificar estado',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -593,7 +593,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error durante la sincronización de inspecciones',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -695,7 +695,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al descargar inspecciones',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -757,7 +757,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al obtener inspección',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }
@@ -796,7 +796,7 @@ class SyncController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al obtener inspecciones eliminadas',
-                'error' => $e->getMessage(),
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

@@ -77,7 +77,7 @@ export class EmpresasListaPage implements OnInit {
     await loading.present();
 
     try {
-      // Mostrar primero la copia local y comprobar la conexi?n antes de refrescar.
+      // Mostrar primero la copia local y comprobar la conexión antes de refrescar.
       this.empresas = await this.databaseService.getEmpresas();
       this.filterEmpresas();
       this.isOnline = await this.networkService.getCurrentStatus();

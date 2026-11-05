@@ -751,8 +751,10 @@ return [
 ## 📝 CHECKLIST FINAL ANTES DE PRODUCCIÓN
 
 ### Backend
-- [ ] `APP_DEBUG=false`
+- [ ] `APP_DEBUG=false` (con `true` la API devuelve el detalle de los errores internos)
 - [ ] `APP_ENV=production`
+- [ ] `SANCTUM_EXPIRATION` definido (minutos; por defecto 43200 = 30 días)
+- [ ] Cron de Laravel activo (`* * * * * php artisan schedule:run`) para limpiar tokens vencidos
 - [ ] SSL/HTTPS activo y funcionando
 - [ ] Contraseñas seguras en `.env`
 - [ ] CORS configurado correctamente

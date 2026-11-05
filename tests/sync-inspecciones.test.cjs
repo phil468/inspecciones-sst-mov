@@ -110,6 +110,20 @@ test('sin conexión con el servidor se detiene y no marca errores', async () => 
   assert.deepEqual(log.errores, {});
 });
 
+for (const [status, mensaje] of [[401, 'Unauthenticated.'], [429, 'Too Many Attempts.']]) {
+  test(`un ${status} detiene el envío y no marca las inspecciones`, async () => {
+    const {service, log} = fixture({
+      pending: [{local_id: 'a'}, {local_id: 'b'}],
+      responses: {a: Object.assign(new Error(mensaje), {status})},
+    });
+
+    await assert.rejects(service.syncInspecciones());
+    assert.equal(log.enviadas.length, 1);
+    assert.deepEqual(log.errores, {});
+    assert.deepEqual(log.synced, []);
+  });
+}
+
 test('una inspección eliminada no se reenvía', async () => {
   const {service, log} = fixture({pending: [{local_id: 'borrada', deleted: true}, {local_id: 'viva'}]});
 

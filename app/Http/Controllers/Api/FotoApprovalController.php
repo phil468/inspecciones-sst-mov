@@ -88,7 +88,8 @@ class FotoApprovalController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error al guardar la imagen: ' . $e->getMessage(),
+                'message' => 'Error al guardar la imagen',
+                'error' => $this->detalleError($e),
             ], 500);
         }
     }

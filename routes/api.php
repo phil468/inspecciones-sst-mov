@@ -30,7 +30,7 @@ use App\Http\Controllers\Api\CargoController;
 // Rutas públicas (sin autenticación)
 Route::prefix('v1')->group(function () {
     // Autenticación tradicional
-    Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
     
     // Autenticación Microsoft OAuth
     Route::get('/auth/microsoft', [AuthController::class, 'redirectToMicrosoft']);
@@ -76,7 +76,6 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // Upload de archivos
     Route::prefix('upload')->group(function () {
         Route::post('/foto', [FileUploadController::class, 'uploadFoto']);
-        Route::delete('/foto', [FileUploadController::class, 'deleteFoto']);
     });
 
     // Catálogos - Campañas

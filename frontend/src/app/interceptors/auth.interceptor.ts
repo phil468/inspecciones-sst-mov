@@ -37,7 +37,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           error.error?.error === 'Unauthenticated'
         ) {
           console.warn('Token inválido o expirado. Cerrando sesión...');
-          authService.logout();
+          // El token ya no sirve: pedir /auth/logout daría otro 401 en bucle.
+          authService.clearSession();
           router.navigate(['/login']);
         } else {
           // Si es un error de permisos, solo mostrar el error sin cerrar sesión

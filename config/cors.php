@@ -23,6 +23,7 @@ return [
         'http://localhost:8100',
         'http://localhost:8101', 
         'http://localhost:8102',
+        'https://localhost', // App Android (Capacitor)
         'https://inspecciones-sst.vanguardfresh.pe',
         'https://apps.vanguardfresh.pe',
     ],
