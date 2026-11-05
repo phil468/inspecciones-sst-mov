@@ -17,13 +17,13 @@ class CatalogosSeeder extends Seeder
     {
         // Crear empresa
         $empresa = Empresa::firstOrCreate(
-            ['ruc' => '20602872760'],
+            ['ruc' => '20100172543'],
             [
-                'name' => 'LOS OLIVOS DE VILLACURI S.A.C.',
-                'razon_social' => 'Los Olivos de Villacurí S.A.C',
-                'ruc' => '20602872760',
-                'domicilio' => 'Av. ANDRÉS REYES Nro. 338 INTERIOR 102 (Edificio WEWORK – PISO 4) – San Isidro – Lima – Lima',
-                'actividad_economica' => 'Agroindustrial',
+                'name' => 'MOVITECNICA S A',
+                'razon_social' => 'MOVITECNICA S A',
+                'ruc' => '20100172543',
+                'domicilio' => 'Cal. Elias Aguirre Nro. 605 Dpto. 1001 (Altura Av. Angamos Oeste 610)',
+                'actividad_economica' => 'Ingeniería Industrial y Mecánica',
                 'activo' => true,
                 'idempresa_nisira' => '001',
             ]
