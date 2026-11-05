@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ResultadoInspeccion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use App\Helpers\ImageHelper;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -53,29 +54,19 @@ class FotoApprovalController extends Controller
         }
 
         try {
-            // Procesar imagen base64
-            $fotoBase64 = $request->foto;
-            
-            // Remover el prefijo data:image si existe
-            if (preg_match('/^data:image\/(\w+);base64,/', $fotoBase64, $type)) {
-                $fotoBase64 = substr($fotoBase64, strpos($fotoBase64, ',') + 1);
-            }
-            
-            $fotoData = base64_decode($fotoBase64);
-            
-            if ($fotoData === false) {
+            // Validar y guardar la imagen
+            $path = ImageHelper::saveBase64Image(
+                $request->foto,
+                'inspecciones/fotos_finales',
+                'levantamiento_' . $resultadoId
+            );
+
+            if ($path === null) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Error al decodificar la imagen',
+                    'message' => 'La imagen no es válida. Usa una foto JPG, PNG o WebP de hasta 10 MB.',
                 ], 400);
             }
-
-            // Generar nombre único
-            $filename = 'levantamiento_' . $resultadoId . '_' . Str::random(10) . '.jpg';
-            $path = 'inspecciones/fotos_finales/' . $filename;
-            
-            // Guardar archivo
-            Storage::disk('public')->put($path, $fotoData);
 
             // Actualizar resultado
             $resultado->update([

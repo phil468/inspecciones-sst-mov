@@ -456,12 +456,33 @@ class PersonalController extends Controller
         ]);
     }
 
+    private function denegarGestionDeCuentas()
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'No tienes permiso para modificar cuentas de usuario. Contacta a un administrador.',
+        ], 403);
+    }
+
     /**
      * Actualizar correo del personal y asegurar que tenga usuario.
      * Si ya existe usuario con ese correo, solicitar confirmación para reasignar.
      */
     public function asegurarAccesoSistema(Request $request, $id)
     {
+        $user = $request->user();
+        $puedeGestionarCuentas = $user->hasPermission('personal.manage');
+
+        // Quien arma una inspección puede dar acceso a personal nuevo; modificar
+        // cuentas existentes queda reservado a personal.manage.
+        if (
+            !$puedeGestionarCuentas
+            && !$user->hasPermission('inspecciones.create')
+            && !$user->hasPermission('inspecciones.update')
+        ) {
+            return $this->denegarGestionDeCuentas();
+        }
+
         $validator = Validator::make($request->all(), [
             'correo_empresa' => 'required|email|max:250',
             'forzar_reasignacion' => 'sometimes|boolean',
@@ -500,6 +521,10 @@ class PersonalController extends Controller
             // CASO NUEVO: El usuario existe pero NO tiene personal_id (está libre)
             // En este caso, simplemente lo vinculamos al personal actual sin pedir confirmación
             if ($usuarioExistente->personal_id === null) {
+                if (!$puedeGestionarCuentas) {
+                    return $this->denegarGestionDeCuentas();
+                }
+
                 $usuarioExistente->update([
                     'personal_id' => $personal->id,
                     'name' => $personal->name,
@@ -544,6 +569,10 @@ class PersonalController extends Controller
                 ], 409); // Conflict
             }
             
+            if (!$puedeGestionarCuentas) {
+                return $this->denegarGestionDeCuentas();
+            }
+
             // Reasignar el usuario existente a este personal
             $usuarioExistente->update([
                 'personal_id' => $personal->id,
@@ -568,6 +597,10 @@ class PersonalController extends Controller
         $usuarioDelPersonal = \App\Models\User::where('personal_id', $personal->id)->first();
         
         if ($usuarioDelPersonal) {
+            if (!$puedeGestionarCuentas) {
+                return $this->denegarGestionDeCuentas();
+            }
+
             // El personal ya tiene usuario, actualizar su correo
             $usuarioDelPersonal->update(['email' => $correo]);
             $personal->update(['correo_empresa' => $correo]);

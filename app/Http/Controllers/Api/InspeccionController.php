@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\ImageHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Inspeccion;
 use Illuminate\Http\Request;
@@ -592,9 +593,11 @@ class InspeccionController extends Controller
      * Soporta:
      *  - Rutas relativas al disco 'public' de Laravel (ej: inspecciones/fotos_iniciales/inicial_abc.jpg)
      *    → guardadas por ImageHelper::processImage() via Storage::disk('public')->put()
-     *  - Rutas con prefijo /storage/ (enlace simbólico público)
-     *  - URLs remotas (http/https)
+     *  - Rutas con prefijo /storage/ y URLs de este mismo servidor
      *  - Strings base64 (data:image/...)
+     *
+     * Los valores vienen del cliente: nunca se descargan URLs externas ni se abren
+     * rutas absolutas.
      *
      * @return string|null Ruta absoluta del archivo de imagen en disco, o null si no se pudo resolver.
      */
@@ -606,86 +609,30 @@ class InspeccionController extends Controller
                 return null;
             }
 
-            // ── 1) Ruta relativa al disco 'public' de Laravel ──
-            // ImageHelper guarda con Storage::disk('public')->put('inspecciones/fotos_iniciales/...')
-            // El archivo real queda en storage/app/public/inspecciones/...
-            // Detectamos este caso cuando NO empieza con data:, http, ni /
-            if (
-                !str_starts_with($imageValue, 'data:') &&
-                !str_starts_with($imageValue, 'http') &&
-                !str_starts_with($imageValue, '/') &&
-                preg_match('/\.(jpg|jpeg|png|gif|webp)$/i', $imageValue)
-            ) {
-                $diskPath = Storage::disk('public')->path($imageValue);
-                if (file_exists($diskPath)) {
-                    return $diskPath;
+            // ── 1) Archivo del disco 'public' ──
+            $relative = ImageHelper::normalizeStoredPath($imageValue);
+
+            if ($relative !== null) {
+                if (Storage::disk('public')->exists($relative)) {
+                    return Storage::disk('public')->path($relative);
                 }
-                \Log::warning("resolveImagePath: ruta relativa no encontrada en disco público: {$imageValue} -> {$diskPath}");
+
+                \Log::warning("resolveImagePath: ruta no encontrada en disco público: {$relative}");
                 return null;
             }
 
-            // ── 2) Ruta con prefijo /storage/ (symlink público) ──
-            if (str_starts_with($imageValue, '/storage/') || str_starts_with($imageValue, 'storage/')) {
-                // Intentar primero via public_path (symlink)
-                $publicSymlink = public_path('/' . ltrim($imageValue, '/'));
-                if (file_exists($publicSymlink)) {
-                    return $publicSymlink;
-                }
+            // ── 2) Base64 (firmas y fotos sin migrar) ──
+            if (ImageHelper::isBase64Image($imageValue)) {
+                $image = ImageHelper::decodeBase64Image($imageValue);
 
-                // Fallback: extraer la parte relativa y buscar en disco 'public'
-                $relative = preg_replace('#^/?storage/#', '', $imageValue);
-                $diskPath = Storage::disk('public')->path($relative);
-                if (file_exists($diskPath)) {
-                    return $diskPath;
-                }
-
-                \Log::warning("resolveImagePath: ruta /storage/ no encontrada: {$imageValue}");
-                return null;
-            }
-
-            // ── 3) URL remota (http/https) ──
-            if (filter_var($imageValue, FILTER_VALIDATE_URL)) {
-                $imageContents = @file_get_contents($imageValue);
-                if ($imageContents === false) {
-                    \Log::warning("resolveImagePath: no se pudo descargar URL: {$imageValue}");
+                if ($image === null) {
                     return null;
                 }
 
-                $pathExt = pathinfo(parse_url($imageValue, PHP_URL_PATH), PATHINFO_EXTENSION);
-                $extension = $pathExt ?: 'jpg';
-                $filePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'img_' . uniqid() . '.' . $extension;
-                file_put_contents($filePath, $imageContents);
+                $filePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'img_' . uniqid() . '.' . $image['extension'];
+                file_put_contents($filePath, $image['bytes']);
 
                 return file_exists($filePath) ? $filePath : null;
-            }
-
-            // ── 4) Base64 (data:image/...) ──
-            if (str_starts_with($imageValue, 'data:image/')) {
-                $parts = explode(',', $imageValue);
-                if (count($parts) < 2) {
-                    return null;
-                }
-
-                $extension = 'png';
-                if (preg_match('/^data:image\/(\w+);/', $parts[0], $m)) {
-                    $extension = strtolower($m[1]);
-                    if ($extension === 'jpeg') $extension = 'jpg';
-                }
-
-                $decoded = base64_decode($parts[1]);
-                if ($decoded === false) {
-                    return null;
-                }
-
-                $filePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'img_' . uniqid() . '.' . $extension;
-                file_put_contents($filePath, $decoded);
-
-                return file_exists($filePath) ? $filePath : null;
-            }
-
-            // ── 5) Fallback: ruta absoluta directa ──
-            if (file_exists($imageValue)) {
-                return $imageValue;
             }
 
             \Log::warning("resolveImagePath: no se pudo resolver la imagen: " . Str::limit($imageValue, 100));

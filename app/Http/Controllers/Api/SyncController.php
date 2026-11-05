@@ -171,6 +171,13 @@ class SyncController extends Controller
             ], 422);
         }
 
+        if (!$user->hasPermission('inspecciones.delete')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No tienes permiso para eliminar inspecciones',
+            ], 403);
+        }
+
         try {
             $localId = $request->input('local_id');
 
@@ -183,7 +190,6 @@ class SyncController extends Controller
                 ], 404);
             }
 
-            // Opcional: verificar permisos/propiedad (por ahora se permite al usuario autenticado)
             $inspeccion->delete();
 
             return response()->json([
@@ -401,6 +407,9 @@ class SyncController extends Controller
             'errores' => [],
         ];
 
+        $puedeCrear = $user->hasPermission('inspecciones.create');
+        $puedeActualizar = $user->hasPermission('inspecciones.update');
+
         DB::beginTransaction();
 
         try {
@@ -415,6 +424,16 @@ class SyncController extends Controller
                     ->first();
 
                 if ($existente) {
+                    if (!$puedeActualizar) {
+                        $resultados['errores'][] = [
+                            'local_id' => $localId,
+                            'server_id' => $existente->id,
+                            'message' => 'No tienes permiso para modificar inspecciones',
+                            'forbidden' => true,
+                        ];
+                        continue;
+                    }
+
                     $wasTrashed = method_exists($existente, 'trashed') && $existente->trashed();
 
                     if ($wasTrashed) {
@@ -483,6 +502,15 @@ class SyncController extends Controller
                         'local_id' => $localId,
                         'server_id' => $existente->id,
                         'message' => 'Inspección actualizada exitosamente',
+                    ];
+                    continue;
+                }
+
+                if (!$puedeCrear) {
+                    $resultados['errores'][] = [
+                        'local_id' => $localId,
+                        'message' => 'No tienes permiso para crear inspecciones',
+                        'forbidden' => true,
                     ];
                     continue;
                 }
