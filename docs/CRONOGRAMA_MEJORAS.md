@@ -127,6 +127,17 @@ Duración estimada: 13 semanas (con buffer y QA).
 - Cambios de alcance en reglas de negocio: congelar criterios al inicio de cada semana.
 - Carga operativa: priorizar entregas incrementales y usar buffer semana 13.
 
----
+## 7. Priorización sugerida
 
-Este cronograma está listo para presentar a gerencia o stakeholders. Si necesitas versión en Excel, Gantt visual o desglose por tareas técnicas, avísame y te lo genero al instante.
+Orden recomendado por valor y rapidez:
+
+1. P03
+2. P08
+3. P02
+4. P06
+5. P05
+6. P04
+7. P07
+8. P01
+
+Esta secuencia entrega mejoras visibles desde las primeras semanas mientras prepara las integraciones de mayor complejidad.

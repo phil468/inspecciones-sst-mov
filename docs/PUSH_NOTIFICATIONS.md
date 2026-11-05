@@ -1,270 +1,66 @@
-# Configuración de Push Notifications
+# Notificaciones push
 
-Esta guía describe cómo configurar las notificaciones push usando Firebase Cloud Messaging (FCM) para la aplicación de inspecciones SST.
+> **Estado: no operativo.** El código de registro y envío existe, pero falta configurar Firebase y migrar el envío a la API actual. Los correos no dependen de esto y funcionan por separado.
 
-## 1. Configuración de Firebase
+## Qué falta
 
-### 1.1. Crear Proyecto Firebase
+1. **Migrar el envío.** `PushNotificationService` llama a `https://fcm.googleapis.com/fcm/send` con `FCM_SERVER_KEY`. Esa API Legacy de Firebase fue retirada por Google. Hay que usar la API HTTP v1, que se autentica con una cuenta de servicio de Google.
+2. **Configurar Firebase.** Crear el proyecto y registrar la app Android con el identificador `pe.movitecnica.inspeccionessst`.
+3. **Agregar `google-services.json`** en `frontend/android/app/`. Hoy no existe, y sin él Gradle no aplica el plugin de Google Services.
+4. **Mover la credencial a `config/services.php`.** El servicio lee `env('FCM_SERVER_KEY')` directamente, lo que devuelve `null` si se usa `php artisan config:cache`.
+5. **Probar el flujo completo** en un celular real.
 
-1. Ir a [Firebase Console](https://console.firebase.google.com/)
-2. Hacer clic en "Agregar proyecto"
-3. Nombre del proyecto: `inspeccionessst` (o el que prefieras)
-4. Aceptar los términos y crear el proyecto
+La app solo tiene proyecto Android. iOS necesitaría agregar `@capacitor/ios` y su propia configuración.
 
-### 1.2. Obtener Server Key (Backend)
+## Cómo funciona
 
-1. En Firebase Console, ir a **Configuración del proyecto** (ícono de engranaje)
-2. Ir a la pestaña **Cloud Messaging**
-3. En la sección **Cloud Messaging API (Legacy)**, copiar el **Server Key**
-4. Agregar al archivo `.env` del backend:
+1. Al iniciar sesión, la app pide permiso y obtiene un token del dispositivo con `@capacitor/push-notifications`.
+2. `PushNotificationService` del frontend lo registra en `POST /push-notifications/register`.
+3. El backend lo guarda en `push_notification_tokens`, con `user_id`, `token`, `platform`, `device_id`, `active` y `last_used_at`.
+4. Al completar una inspección, el backend agrupa los hallazgos por responsables de levantamiento, visores y responsables generales.
+5. Para cada persona envía el correo, busca el usuario vinculado por `personal_id` y envía el push a sus dispositivos activos.
+6. Si la app está abierta, se muestra un aviso local. Si está cerrada, aparece la notificación del sistema.
+7. Al tocarla, `handleNotificationTap()` abre la inspección indicada en `data.inspeccion_id`.
 
-```env
-FCM_SERVER_KEY=tu_server_key_aqui
-```
+## Endpoints
 
-> **Nota**: Si no ves la API legacy, necesitas habilitarla en Google Cloud Console
+Todos requieren autenticación.
 
-### 1.3. Configurar Android
+| Método | Ruta | Uso |
+|---|---|---|
+| POST | `/api/v1/push-notifications/register` | Registrar un token |
+| POST | `/api/v1/push-notifications/deactivate` | Desactivar un token |
+| GET | `/api/v1/push-notifications/tokens` | Ver los tokens del usuario |
+| POST | `/api/v1/push-notifications/test` | Enviar una notificación de prueba |
 
-1. En Firebase Console, agregar una aplicación Android
-2. Package name: `com.inspeccionessst.app` (o el que uses en `capacitor.config.ts`)
-3. Descargar el archivo `google-services.json`
-4. Colocar en: `frontend/android/app/google-services.json`
+## Fotos y notificaciones
 
-### 1.4. Configurar iOS
+Las notificaciones forman parte del seguimiento de fotos. Lo gestionan `FotoApprovalController` y las rutas `/api/v1/resultados/{id}/...`:
 
-1. En Firebase Console, agregar una aplicación iOS
-2. Bundle ID: `com.inspeccionessst.app` (o el que uses en `capacitor.config.ts`)
-3. Descargar el archivo `GoogleService-Info.plist`
-4. Colocar en: `frontend/ios/App/App/GoogleService-Info.plist`
+- Los inspectores aprueban o rechazan las fotos iniciales y finales.
+- Pueden subir la foto final los inspectores y los responsables de levantamiento.
+- Los visores y los responsables generales solo consultan.
 
-## 2. Configuración de Capacitor
+## Limpieza de tokens
 
-### 2.1. Verificar capacitor.config.ts
-
-El archivo `frontend/capacitor.config.ts` debe tener:
-
-```typescript
-import { CapacitorConfig } from "@capacitor/cli";
-
-const config: CapacitorConfig = {
-    appId: "com.inspeccionessst.app",
-    appName: "Inspecciones SST",
-    webDir: "www",
-    server: {
-        androidScheme: "https",
-    },
-    plugins: {
-        PushNotifications: {
-            presentationOptions: ["badge", "sound", "alert"],
-        },
-    },
-};
-
-export default config;
-```
-
-### 2.2. Sincronizar con plataformas nativas
-
-```bash
-cd frontend
-npx cap sync
-```
-
-## 3. Configuración de Permisos
-
-### 3.1. Android (AndroidManifest.xml)
-
-El archivo `frontend/android/app/src/main/AndroidManifest.xml` debe incluir:
-
-```xml
-<!-- Firebase Cloud Messaging -->
-<uses-permission android:name="android.permission.INTERNET" />
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-<application>
-    <!-- ... otros elementos ... -->
-
-    <!-- Firebase Cloud Messaging Service -->
-    <service
-        android:name="com.google.firebase.messaging.FirebaseMessagingService"
-        android:exported="false">
-        <intent-filter>
-            <action android:name="com.google.firebase.MESSAGING_EVENT" />
-        </intent-filter>
-    </service>
-</application>
-```
-
-### 3.2. iOS (Info.plist)
-
-El archivo `frontend/ios/App/App/Info.plist` debe incluir:
-
-```xml
-<key>UIBackgroundModes</key>
-<array>
-    <string>remote-notification</string>
-</array>
-```
-
-## 4. Verificación de la Instalación
-
-### 4.1. Backend
-
-Verificar que el servicio esté cargado correctamente:
-
-```bash
-php artisan tinker
-```
+Los tokens sin uso se pueden eliminar desde el servicio:
 
 ```php
-$service = app(App\Services\PushNotificationService::class);
-$service->sendToToken('test_token', 'Test', 'Mensaje de prueba');
+app(App\Services\PushNotificationService::class)->cleanInactiveTokens(30);
 ```
 
-### 4.2. Frontend
+Esta limpieza no está programada todavía.
 
-1. Ejecutar la aplicación en un dispositivo real (no funciona en emulador iOS)
-2. Verificar los logs del navegador/dispositivo
-3. Buscar mensajes de inicialización del servicio
-4. El token debe aparecer en la consola
+## Si no llegan las notificaciones
 
-### 4.3. Prueba de Notificación
+| Síntoma | Qué revisar |
+|---|---|
+| El token no se registra | Permisos del dispositivo, conexión y `google-services.json` |
+| Hay token, pero no llega nada | `storage/logs/laravel.log` y la migración a la API HTTP v1 |
+| Aviso `FCM_SERVER_KEY no configurada` | La variable en `.env`, o que `config:cache` la esté ocultando |
+| No abre la inspección al tocarla | `data.inspeccion_id` en el mensaje y `handleNotificationTap()` |
 
-Usar el endpoint de prueba:
+## Seguridad
 
-```bash
-curl -X POST http://localhost:8000/api/push-notifications/test \
-  -H "Authorization: Bearer tu_token_aqui" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Prueba",
-    "body": "Mensaje de prueba"
-  }'
-```
-
-## 5. Flujo de Notificaciones
-
-### 5.1. Registro del Token
-
-1. Usuario inicia sesión en la app
-2. `app.component.ts` llama a `initializePushNotifications()`
-3. `PushNotificationService` solicita permisos
-4. Al concederse, obtiene el token FCM
-5. Token se envía al backend via POST `/api/push-notifications/register`
-6. Backend almacena en tabla `push_notification_tokens`
-
-### 5.2. Envío de Notificaciones
-
-1. Inspección se marca como completada
-2. `NotificationService` agrupa resultados por personal
-3. Para cada personal:
-    - Envía email con detalles
-    - Busca usuario asociado via `personal_id`
-    - Si existe usuario, envía push notification
-    - Push llega a todos los dispositivos activos del usuario
-
-### 5.3. Recepción en la App
-
-**Foreground (app abierta):**
-
--   Se muestra un toast/alert local
--   No se muestra notificación del sistema
-
-**Background (app cerrada/minimizada):**
-
--   Se muestra notificación del sistema
--   Al hacer tap, se abre la app
--   Se navega a `/tabs/inspecciones/detalle/{id}`
-
-## 6. Limpieza de Tokens
-
-Los tokens inactivos se pueden limpiar manualmente o con un cron job:
-
-```php
-// Eliminar tokens no usados en 30 días
-$service = app(App\Services\PushNotificationService::class);
-$deleted = $service->cleanInactiveTokens(30);
-```
-
-Para automatizar, agregar a `app/Console/Kernel.php`:
-
-```php
-protected function schedule(Schedule $schedule)
-{
-    // Limpiar tokens inactivos cada semana
-    $schedule->call(function () {
-        app(App\Services\PushNotificationService::class)->cleanInactiveTokens(30);
-    })->weekly();
-}
-```
-
-## 7. Troubleshooting
-
-### Token no se registra
-
-**Problema**: No aparece en logs "Token registrado exitosamente"
-
-**Soluciones**:
-
--   Verificar que el dispositivo tenga internet
--   Verificar permisos de notificaciones en configuración del dispositivo
--   Revisar logs nativos (Xcode/Android Studio)
--   Confirmar que `google-services.json` / `GoogleService-Info.plist` estén correctos
-
-### Notificaciones no llegan
-
-**Problema**: Token registrado pero no llegan notificaciones
-
-**Soluciones**:
-
--   Verificar que `FCM_SERVER_KEY` esté en `.env`
--   Verificar logs del backend: `storage/logs/laravel.log`
--   Probar con el endpoint `/api/push-notifications/test`
--   Verificar que el token esté activo: GET `/api/push-notifications/tokens`
-
-### Error 401 Unauthorized en FCM
-
-**Problema**: FCM responde con 401
-
-**Soluciones**:
-
--   Verificar que el Server Key sea correcto
--   Asegurarse de estar usando la API Legacy (no la nueva)
--   Regenerar el Server Key en Firebase Console
-
-### App no navega al hacer tap
-
-**Problema**: Notificación llega pero no navega a inspección
-
-**Soluciones**:
-
--   Verificar que `data.inspeccion_id` esté en el payload
--   Revisar método `handleNotificationTap()` en `push-notification.service.ts`
--   Confirmar que la ruta exista en el router de Angular
-
-## 8. Consideraciones de Producción
-
-### Seguridad
-
--   ✅ Nunca exponer el Server Key en el frontend
--   ✅ Validar que el usuario autenticado pueda recibir notificaciones
--   ✅ Implementar rate limiting en endpoints de push
-
-### Escalabilidad
-
--   Para >10,000 usuarios, considerar usar Firebase Cloud Functions
--   Para notificaciones masivas, usar Topic Subscriptions
--   Implementar queue jobs para envío asíncrono
-
-### Monitoreo
-
--   Registrar métricas de tokens registrados/activos
--   Monitorear tasa de entrega de notificaciones
--   Alertar si FCM devuelve muchos errores
-
-## 9. Referencias
-
--   [Capacitor Push Notifications](https://capacitorjs.com/docs/apis/push-notifications)
--   [Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging)
--   [FCM HTTP Protocol](https://firebase.google.com/docs/cloud-messaging/http-server-ref)
+- La credencial de Firebase solo debe estar en el servidor, nunca en el frontend ni en el repositorio.
+- Para volúmenes altos, envía las notificaciones desde una cola.

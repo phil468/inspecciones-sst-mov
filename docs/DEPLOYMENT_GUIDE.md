@@ -748,6 +748,29 @@ return [
 
 ---
 
+## 🔁 Actualización rápida del frontend web
+
+```bash
+cd frontend
+npm run build
+scp -r www/* usuario@servidor:/var/www/inspeccionessst/frontend/www/
+```
+
+### Limpieza de relaciones duplicadas
+
+```bash
+php artisan inspecciones:clean-duplicates --dry-run --purge-trashed
+php artisan inspecciones:clean-duplicates --purge-trashed
+```
+
+Después, en la base de datos:
+
+```sql
+OPTIMIZE TABLE inspeccion_areas, inspeccion_inspectores;
+```
+
+---
+
 ## 📝 CHECKLIST FINAL ANTES DE PRODUCCIÓN
 
 ### Backend

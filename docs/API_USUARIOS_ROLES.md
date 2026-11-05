@@ -210,10 +210,7 @@ Los permisos siguen el patrón `{resource}.{action}`:
 ### Recursos:
 
 -   `campanias` - Campañas
--   `materiales` - Materiales
--   `fundos` - Fundos
--   `lotes` - Lotes
--   `motivos` - Motivos
+-   `fundos` - Sedes
 -   `registros` - Registros
 -   `usuarios` - Usuarios
 -   `roles` - Roles y Permisos
