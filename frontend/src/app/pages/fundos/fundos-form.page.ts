@@ -58,7 +58,7 @@ export class FundosFormPage implements OnInit {
 
   async loadFundo() {
     const loading = await this.loadingController.create({
-      message: 'Cargando fundo...',
+      message: 'Cargando sede...',
     });
     await loading.present();
 
@@ -66,8 +66,8 @@ export class FundosFormPage implements OnInit {
       const response = await this.apiService.get<any>(`fundos/${this.fundoId}`);
       this.fundoForm.patchValue(response.data);
     } catch (error) {
-      console.error('Error al cargar fundo:', error);
-      this.showToast('Error al cargar fundo', 'danger');
+      console.error('Error al cargar sede:', error);
+      this.showToast('Error al cargar sede', 'danger');
       this.goBack();
     } finally {
       await loading.dismiss();
@@ -84,7 +84,7 @@ export class FundosFormPage implements OnInit {
     }
 
     const loading = await this.loadingController.create({
-      message: this.isEditMode ? 'Actualizando fundo...' : 'Creando fundo...',
+      message: this.isEditMode ? 'Actualizando sede...' : 'Creando sede...',
     });
     await loading.present();
 
@@ -93,16 +93,16 @@ export class FundosFormPage implements OnInit {
 
       if (this.isEditMode) {
         await this.apiService.put(`fundos/${this.fundoId}`, data);
-        this.showToast('Fundo actualizado correctamente', 'success');
+        this.showToast('Sede actualizada correctamente', 'success');
       } else {
         await this.apiService.post('fundos', data);
-        this.showToast('Fundo creado correctamente', 'success');
+        this.showToast('Sede creada correctamente', 'success');
       }
 
       this.goBack();
     } catch (error) {
-      console.error('Error al guardar fundo:', error);
-      this.showToast('Error al guardar fundo', 'danger');
+      console.error('Error al guardar sede:', error);
+      this.showToast('Error al guardar sede', 'danger');
     } finally {
       await loading.dismiss();
     }

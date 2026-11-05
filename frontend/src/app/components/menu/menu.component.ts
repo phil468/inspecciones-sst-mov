@@ -70,7 +70,7 @@ export class MenuComponent implements OnInit {
           permission: 'materiales.view',
         },
         {
-          title: 'Fundos',
+          title: 'Sedes',
           icon: 'business-outline',
           route: '/fundos',
           permission: 'fundos.view',

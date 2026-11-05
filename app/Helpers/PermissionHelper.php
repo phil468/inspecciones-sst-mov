@@ -27,7 +27,7 @@ class PermissionHelper
         'catalogos' => [
             'campanias.manage' => 'Gestionar campañas',
             'materiales.manage' => 'Gestionar materiales',
-            'fundos.manage' => 'Gestionar fundos',
+            'fundos.manage' => 'Gestionar sedes',
             'lotes.manage' => 'Gestionar lotes',
             'motivos.manage' => 'Gestionar motivos',
         ],

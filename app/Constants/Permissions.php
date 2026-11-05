@@ -201,10 +201,10 @@ class Permissions
             self::MATERIALES_DELETE => 'Eliminar materiales',
             
             // Fundos
-            self::FUNDOS_VIEW => 'Ver fundos',
-            self::FUNDOS_CREATE => 'Crear fundos',
-            self::FUNDOS_UPDATE => 'Actualizar fundos',
-            self::FUNDOS_DELETE => 'Eliminar fundos',
+            self::FUNDOS_VIEW => 'Ver sedes',
+            self::FUNDOS_CREATE => 'Crear sedes',
+            self::FUNDOS_UPDATE => 'Actualizar sedes',
+            self::FUNDOS_DELETE => 'Eliminar sedes',
             
             // Lotes
             self::LOTES_VIEW => 'Ver lotes',

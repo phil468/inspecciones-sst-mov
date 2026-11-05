@@ -25,7 +25,7 @@ class RolesPermissionsSeeder extends Seeder
         // Crear permisos para cada recurso
         $resources = [
             'campanias' => 'Campañas',
-            'fundos' => 'Fundos',
+            'fundos' => 'Sedes',
             'empresas' => 'Empresas',
             'areas' => 'Áreas',
             'registros' => 'Registros',

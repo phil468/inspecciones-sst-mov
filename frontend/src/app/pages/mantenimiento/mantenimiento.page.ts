@@ -52,11 +52,11 @@ export class MantenimientoPage {
     //   description: 'Gestionar materiales y productos',
     // },
     {
-      title: 'Fundos',
+      title: 'Sedes',
       icon: 'leaf-outline',
       route: '/fundos',
       permission: 'fundos.view',
-      description: 'Gestionar fundos',
+      description: 'Gestionar sedes',
     },
     // {
     //   title: 'Lotes',

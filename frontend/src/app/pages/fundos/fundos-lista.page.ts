@@ -85,8 +85,8 @@ export class FundosListaPage implements OnInit {
         }
       }
     } catch (error) {
-      console.error('Error al cargar fundos:', error);
-      this.showToast('Error al cargar fundos', 'danger');
+      console.error('Error al cargar sedes:', error);
+      this.showToast('Error al cargar sedes', 'danger');
     } finally {
       this.loading = false;
     }
@@ -118,7 +118,7 @@ export class FundosListaPage implements OnInit {
   async eliminarFundo(fundo: any) {
     const alert = await this.alertController.create({
       header: 'Confirmar eliminación',
-      message: `¿Está seguro de eliminar el fundo "${fundo.nombre}"?`,
+      message: `¿Está seguro de eliminar la sede "${fundo.nombre}"?`,
       buttons: [
         {
           text: 'Cancelar',
@@ -130,11 +130,11 @@ export class FundosListaPage implements OnInit {
           handler: async () => {
             try {
               await this.apiService.delete(`fundos/${fundo.id}`);
-              this.showToast('Fundo eliminado correctamente', 'success');
+              this.showToast('Sede eliminada correctamente', 'success');
               await this.loadFundos();
             } catch (error) {
-              console.error('Error al eliminar fundo:', error);
-              this.showToast('Error al eliminar fundo', 'danger');
+              console.error('Error al eliminar sede:', error);
+              this.showToast('Error al eliminar sede', 'danger');
             }
           },
         },

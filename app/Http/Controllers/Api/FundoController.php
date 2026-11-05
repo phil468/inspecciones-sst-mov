@@ -21,11 +21,6 @@ class FundoController extends Controller
             $query->activo();
         }
 
-        // Incluir lotes si se solicita
-        if ($request->boolean('con_lotes', false)) {
-            $query->conLotes();
-        }
-
         // Ordenar
         $query->ordenadoPorNombre();
 
@@ -59,7 +54,7 @@ class FundoController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Fundo creado exitosamente',
+            'message' => 'Sede creada exitosamente',
             'data' => $fundo,
         ], 201);
     }
@@ -69,12 +64,12 @@ class FundoController extends Controller
      */
     public function show($id)
     {
-        $fundo = Fundo::with('lotes')->find($id);
+        $fundo = Fundo::find($id);
 
         if (!$fundo) {
             return response()->json([
                 'success' => false,
-                'message' => 'Fundo no encontrado',
+                'message' => 'Sede no encontrada',
             ], 404);
         }
 
@@ -94,7 +89,7 @@ class FundoController extends Controller
         if (!$fundo) {
             return response()->json([
                 'success' => false,
-                'message' => 'Fundo no encontrado',
+                'message' => 'Sede no encontrada',
             ], 404);
         }
 
@@ -115,7 +110,7 @@ class FundoController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Fundo actualizado exitosamente',
+            'message' => 'Sede actualizada exitosamente',
             'data' => $fundo,
         ]);
     }
@@ -130,7 +125,7 @@ class FundoController extends Controller
         if (!$fundo) {
             return response()->json([
                 'success' => false,
-                'message' => 'Fundo no encontrado',
+                'message' => 'Sede no encontrada',
             ], 404);
         }
 
@@ -138,7 +133,7 @@ class FundoController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Fundo eliminado exitosamente',
+            'message' => 'Sede eliminada exitosamente',
         ]);
     }
 }

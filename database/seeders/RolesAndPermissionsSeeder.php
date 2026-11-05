@@ -25,7 +25,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ['name' => 'materiales.manage', 'description' => 'Gestionar materiales', 'resource' => 'catalogos', 'action' => 'manage'],
             
             // Fundos
-            ['name' => 'fundos.manage', 'description' => 'Gestionar fundos', 'resource' => 'catalogos', 'action' => 'manage'],
+            ['name' => 'fundos.manage', 'description' => 'Gestionar sedes', 'resource' => 'catalogos', 'action' => 'manage'],
             
             // Lotes
             ['name' => 'lotes.manage', 'description' => 'Gestionar lotes', 'resource' => 'catalogos', 'action' => 'manage'],
