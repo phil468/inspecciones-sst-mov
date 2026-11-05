@@ -65,7 +65,7 @@ Un usuario nuevo recibe el rol `Personal`. Si está inactivo, vuelve al login co
 
 Los tokens vencen a los 30 días de iniciar sesión. El plazo se define en minutos con `SANCTUM_EXPIRATION` y no se renueva con el uso. La tarea programada `sanctum:prune-expired` borra los tokens vencidos a diario.
 
-Una API con el token vencido responde 401. Entonces la app:
+Con un token vencido, la API responde 401. Entonces la app:
 
 1. Limpia la sesión local, sin volver a llamar al servidor.
 2. Lleva al usuario al login.
