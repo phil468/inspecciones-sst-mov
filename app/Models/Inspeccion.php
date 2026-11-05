@@ -132,6 +132,20 @@ class Inspeccion extends Model
         return $query->where('user_id', $userId);
     }
 
+    /**
+     * Inspecciones que el usuario puede consultar, con el mismo criterio de la descarga.
+     */
+    public function scopeVisiblePara($query, User $user)
+    {
+        foreach (['Administrador', 'Supervisor', 'Operador'] as $rol) {
+            if ($user->hasRole($rol)) {
+                return $query;
+            }
+        }
+
+        return $query->porUsuarioOInspector($user->id, $user->personal_id);
+    }
+
     public function scopePorUsuarioOInspector($query, $userId, $personalId = null)
     {
         return $query->where(function ($q) use ($userId, $personalId) {

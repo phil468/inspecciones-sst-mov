@@ -7,7 +7,6 @@ use App\Http\Controllers\Api\CampaniaController;
 use App\Http\Controllers\Api\FundoController;
 use App\Http\Controllers\Api\RegistroController;
 use App\Http\Controllers\Api\SyncController;
-use App\Http\Controllers\Api\FileUploadController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\EmpresaController;
@@ -73,11 +72,6 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
         Route::post('/inspecciones/delete', [SyncController::class, 'deleteInspeccionByLocalId']);
     });
 
-    // Upload de archivos
-    Route::prefix('upload')->group(function () {
-        Route::post('/foto', [FileUploadController::class, 'uploadFoto']);
-    });
-
     // Catálogos - Campañas
     Route::get('campanias', [CampaniaController::class, 'index']);
     Route::get('campanias/{id}', [CampaniaController::class, 'show']);
@@ -126,10 +120,10 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // Inspecciones
     Route::prefix('inspecciones')->group(function () {
         Route::get('/', [InspeccionController::class, 'index']);
-        Route::post('/', [InspeccionController::class, 'store']);
+        Route::post('/', [InspeccionController::class, 'store'])->middleware('permission:inspecciones.create');
         Route::get('/{id}', [InspeccionController::class, 'show']);
-        Route::put('/{id}', [InspeccionController::class, 'update']);
-        Route::delete('/{id}', [InspeccionController::class, 'destroy']);
+        Route::put('/{id}', [InspeccionController::class, 'update'])->middleware('permission:inspecciones.update');
+        Route::delete('/{id}', [InspeccionController::class, 'destroy'])->middleware('permission:inspecciones.delete');
         Route::get('/{local_id}/template', [InspeccionController::class, 'downloadTemplate']);
         
         // Notificaciones
@@ -161,8 +155,10 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
         Route::get('/', [PersonalController::class, 'index']);
 
         // Sincronización (rutas estáticas ANTES de {id})
-        Route::post('/sync-from-api', [PersonalController::class, 'syncFromExternalApi']);
-        Route::get('/sync-status', [PersonalController::class, 'syncStatus']);
+        Route::middleware('permission:personal.sync')->group(function () {
+            Route::post('/sync-from-api', [PersonalController::class, 'syncFromExternalApi']);
+            Route::get('/sync-status', [PersonalController::class, 'syncStatus']);
+        });
 
         Route::get('/{id}', [PersonalController::class, 'show']);
         
@@ -196,8 +192,10 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
 
     // Usuarios (español para frontend)
     Route::prefix('usuarios')->group(function () {
-        Route::get('/', [UserController::class, 'index']);
-        Route::get('/{id}', [UserController::class, 'show']);
+        Route::middleware('permission:usuarios.view,users.manage')->group(function () {
+            Route::get('/', [UserController::class, 'index']);
+            Route::get('/{id}', [UserController::class, 'show']);
+        });
         Route::middleware('permission:users.manage')->group(function () {
             Route::post('/', [UserController::class, 'store']);
             Route::put('/{id}', [UserController::class, 'update']);
@@ -209,8 +207,11 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
 
     // Roles (español para frontend)
     Route::prefix('roles')->group(function () {
-        Route::get('/', [RoleController::class, 'index']);
-        Route::get('/{id}', [RoleController::class, 'show']);
+        // El formulario de usuarios necesita la lista de roles.
+        Route::middleware('permission:roles.view,roles.manage,users.manage')->group(function () {
+            Route::get('/', [RoleController::class, 'index']);
+            Route::get('/{id}', [RoleController::class, 'show']);
+        });
         Route::middleware('permission:roles.manage')->group(function () {
             Route::post('/', [RoleController::class, 'store']);
             Route::put('/{id}', [RoleController::class, 'update']);
@@ -219,7 +220,8 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     });
 
     // Permisos
-    Route::get('/permisos', [RoleController::class, 'permissions']);
+    Route::get('/permisos', [RoleController::class, 'permissions'])
+        ->middleware('permission:roles.view,roles.manage');
 
     // Rutas antiguas para compatibilidad
     Route::middleware('permission:users.manage')->prefix('users')->group(function () {

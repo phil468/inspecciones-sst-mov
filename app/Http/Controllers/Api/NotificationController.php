@@ -56,13 +56,6 @@ class NotificationController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'No tienes permisos para enviar notificaciones de esta inspección',
-                'data' => [
-                    'user_id' => $user->id,
-                    'inspeccion_user_id' => $inspeccion->user_id,
-                    'has_role_admin' => $user->hasRole('Administrador'),
-                    'personal_id' => $user->personal_id,
-                    'inspectores_ids' => $inspeccion->inspectores->pluck('id')->toArray()
-                ]
             ], 403);
         }
 

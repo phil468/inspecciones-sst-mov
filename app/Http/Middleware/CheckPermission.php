@@ -13,7 +13,7 @@ class CheckPermission
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
      */
-    public function handle(Request $request, Closure $next, string $permission): Response
+    public function handle(Request $request, Closure $next, string ...$permissions): Response
     {
         $user = $request->user();
 
@@ -24,11 +24,12 @@ class CheckPermission
             ], 401);
         }
 
-        if (!$user->hasPermission($permission)) {
+        // Con varios permisos, basta con tener uno.
+        if (!collect($permissions)->contains(fn ($permission) => $user->hasPermission($permission))) {
             return response()->json([
                 'success' => false,
                 'message' => 'No tienes permiso para realizar esta acción',
-                'required_permission' => $permission,
+                'required_permission' => implode('|', $permissions),
             ], 403);
         }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Inspeccion;
 use App\Models\ResultadoInspeccion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -285,12 +286,19 @@ class FotoApprovalController extends Controller
     /**
      * Obtener historial de aprobaciones
      */
-    public function obtenerHistorial($resultadoId)
+    public function obtenerHistorial(Request $request, $resultadoId)
     {
         $resultado = ResultadoInspeccion::with([
             'fotoInicialAprobador',
             'fotoFinalAprobador',
         ])->findOrFail($resultadoId);
+
+        if (!Inspeccion::visiblePara($request->user())->whereKey($resultado->inspeccion_id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No tienes permiso para ver este historial',
+            ], 403);
+        }
 
         return response()->json([
             'success' => true,

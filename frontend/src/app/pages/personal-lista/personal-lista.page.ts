@@ -48,6 +48,7 @@ import {
 import { Personal, Empresa, Area, Cargo } from '../../models/catalogo.model';
 import { ApiService } from '../../services/api.service';
 import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { FilterPipe } from '../../pipes/filter.pipe';
 
 @Component({
@@ -114,9 +115,14 @@ export class PersonalListaPage implements OnInit {
   syncError: string = '';
   syncSuccess: string = '';
 
+  get puedeSincronizarPersonal(): boolean {
+    return this.authService.hasPermission('personal.sync');
+  }
+
   constructor(
     private apiService: ApiService,
     private storageService: StorageService,
+    private authService: AuthService,
     private router: Router,
     private alertController: AlertController,
     private toastController: ToastController,

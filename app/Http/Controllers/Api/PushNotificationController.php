@@ -74,7 +74,7 @@ class PushNotificationController extends Controller
             ], 422);
         }
 
-        $result = $this->pushService->deactivateToken($request->token);
+        $result = $this->pushService->deactivateToken($request->token, $request->user()->id);
 
         return response()->json([
             'success' => true,

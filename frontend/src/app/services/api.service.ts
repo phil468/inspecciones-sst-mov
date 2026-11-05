@@ -583,36 +583,4 @@ export class ApiService {
   async reactivarPersonal(id: number): Promise<any> {
     return this.post(`/personal/${id}/reactivar`, {});
   }
-
-  /**
-   * Upload de foto para inspecciones
-   */
-  uploadFoto(
-    file: File,
-    tipo: 'inicial' | 'final',
-    resultadoId?: string,
-  ): Observable<any> {
-    const formData = new FormData();
-    formData.append('foto', file);
-    formData.append('tipo', tipo);
-    if (resultadoId) {
-      formData.append('resultado_id', resultadoId);
-    }
-
-    return this.http
-      .post(`${this.baseUrl}/upload/foto`, formData, {
-        headers: this.getAuthHeaders(), // Sin Content-Type para FormData
-      })
-      .pipe(
-        timeout(30000), // 30 segundos para upload
-        catchError(this.handleError),
-      );
-  }
-
-  private getAuthHeaders(): HttpHeaders {
-    const token = localStorage.getItem('auth_token');
-    return new HttpHeaders({
-      Authorization: `Bearer ${token}`,
-    });
-  }
 }

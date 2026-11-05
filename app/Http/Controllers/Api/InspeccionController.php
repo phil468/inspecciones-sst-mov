@@ -303,7 +303,7 @@ class InspeccionController extends Controller
     public function downloadTemplate(Request $request, string $local_id)
     {
         try {
-            $inspeccion = Inspeccion::with([
+            $inspeccion = Inspeccion::visiblePara($request->user())->with([
                 'empresa',
                 'area',
                 'areas',

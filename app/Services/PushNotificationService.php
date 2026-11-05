@@ -45,9 +45,10 @@ class PushNotificationService
     /**
      * Desactivar token
      */
-    public function deactivateToken(string $token): bool
+    public function deactivateToken(string $token, int $userId): bool
     {
         return PushNotificationToken::where('token', $token)
+            ->where('user_id', $userId)
             ->update(['active' => false]) > 0;
     }
 
