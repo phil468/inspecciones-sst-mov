@@ -1,6 +1,8 @@
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs/operators';
 import { AlertController } from '@ionic/angular/standalone';
 import { AuthService } from '../../services/auth.service';
 import { DatabaseService } from '../../services/database.service';
@@ -44,6 +46,7 @@ import {
 export class TabsPage {
   isMenuOpen = false;
   userName = '';
+  currentUrl = '';
 
   constructor(
     private router: Router,
@@ -73,6 +76,14 @@ export class TabsPage {
       trashOutline,
     });
     this.loadUserInfo();
+
+    this.currentUrl = this.router.url;
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => (this.currentUrl = this.router.url));
   }
 
   loadUserInfo() {
@@ -92,6 +103,25 @@ export class TabsPage {
 
   hasPermission(permission: string): boolean {
     return this.authService.hasPermission(permission);
+  }
+
+  hasAnyPermission(permissions: string[]): boolean {
+    return permissions.some((permission) => this.hasPermission(permission));
+  }
+
+  isActive(route: string): boolean {
+    const path = this.currentUrl.split(/[?#]/)[0];
+
+    // Editar (/inspecciones/form/:id) no pertenece a "Nueva" ni a "Inspecciones".
+    if (route === '/inspecciones' || route === '/inspecciones/form') {
+      return path === route;
+    }
+
+    return path === route || path.startsWith(`${route}/`);
+  }
+
+  isTabActive(route: string): boolean {
+    return !this.isMenuOpen && this.isActive(route);
   }
 
   navigateTo(route: string) {

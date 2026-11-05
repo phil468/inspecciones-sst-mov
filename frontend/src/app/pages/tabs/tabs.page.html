@@ -8,13 +8,19 @@
       <ion-icon name="person-circle-outline" class="user-avatar"></ion-icon>
       <span class="user-name">{{ userName }}</span>
     </div>
-    <ion-button fill="clear" (click)="closeMenu()">
+    <ion-button fill="clear" class="menu-close" aria-label="Cerrar menú" (click)="closeMenu()">
       <ion-icon name="close-outline"></ion-icon>
     </ion-button>
   </div>
 
   <div class="menu-content">
-    <div class="menu-item" (click)="navigateTo('/home')">
+    <div class="menu-brand">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo.svg" />
+        <img src="assets/images/logo-color-1.svg" alt="Movitécnica" width="247" height="49" />
+      </picture>
+    </div>
+    <div [class.active]="isActive('/home')" class="menu-item" (click)="navigateTo('/home')">
       <ion-icon name="home-outline"></ion-icon>
       <span>Inicio</span>
     </div>
@@ -22,43 +28,43 @@
       <ion-icon name="list-outline"></ion-icon>
       <span>Registros</span>
     </div> -->
-    <div class="menu-item" *ngIf="hasPermission('inspecciones.view')"(click)="navigateTo('/inspecciones')">
+    <div [class.active]="isActive('/inspecciones')" class="menu-item" *ngIf="hasPermission('inspecciones.view')"(click)="navigateTo('/inspecciones')">
       <ion-icon name="document-text-outline"></ion-icon>
       <span>Inspecciones</span>
     </div>
-    <div class="menu-item" *ngIf="hasPermission('mis-inspecciones.view')"(click)="navigateTo('/mis-inspecciones')">
+    <div [class.active]="isActive('/mis-inspecciones')" class="menu-item" *ngIf="hasPermission('mis-inspecciones.view')"(click)="navigateTo('/mis-inspecciones')">
       <ion-icon name="clipboard-outline"></ion-icon>
       <span>Mis Inspecciones</span>
     </div>
 
-    <div class="menu-section">Mantenimiento</div>
-    <div class="menu-item sub" *ngIf="hasPermission('campanias.view')" (click)="navigateTo('/campanias')">
+    <div class="menu-section" *ngIf="hasAnyPermission(['campanias.view', 'fundos.view', 'empresas.view', 'areas.view', 'personal.view'])">Mantenimiento</div>
+    <div [class.active]="isActive('/campanias')" class="menu-item sub" *ngIf="hasPermission('campanias.view')" (click)="navigateTo('/campanias')">
       <ion-icon name="flask-outline"></ion-icon>
       <span>Campañas</span>
     </div>
-    <div class="menu-item sub" *ngIf="hasPermission('fundos.view')" (click)="navigateTo('/fundos')">
+    <div [class.active]="isActive('/fundos')" class="menu-item sub" *ngIf="hasPermission('fundos.view')" (click)="navigateTo('/fundos')">
       <ion-icon name="business-outline"></ion-icon>
       <span>Sedes</span>
     </div>
-    <div class="menu-item sub" *ngIf="hasPermission('empresas.view')" (click)="navigateTo('/empresas')">
+    <div [class.active]="isActive('/empresas')" class="menu-item sub" *ngIf="hasPermission('empresas.view')" (click)="navigateTo('/empresas')">
       <ion-icon name="briefcase-outline"></ion-icon>
       <span>Empresas</span>
     </div>
-    <div class="menu-item sub" *ngIf="hasPermission('areas.view')" (click)="navigateTo('/areas')">
+    <div [class.active]="isActive('/areas')" class="menu-item sub" *ngIf="hasPermission('areas.view')" (click)="navigateTo('/areas')">
       <ion-icon name="layers-outline"></ion-icon>
       <span>Áreas</span>
     </div>
-    <div class="menu-item sub" *ngIf="hasPermission('personal.view')" (click)="navigateTo('/personal')">
+    <div [class.active]="isActive('/personal')" class="menu-item sub" *ngIf="hasPermission('personal.view')" (click)="navigateTo('/personal')">
       <ion-icon name="people-outline"></ion-icon>
       <span>Personal</span>
     </div>
 
-    <div class="menu-section">Administración</div>
-    <div class="menu-item sub" *ngIf="hasPermission('users.manage')" (click)="navigateTo('/usuarios')">
+    <div class="menu-section" *ngIf="hasAnyPermission(['users.manage', 'roles.manage'])">Administración</div>
+    <div [class.active]="isActive('/usuarios')" class="menu-item sub" *ngIf="hasPermission('users.manage')" (click)="navigateTo('/usuarios')">
       <ion-icon name="people-outline"></ion-icon>
       <span>Usuarios</span>
     </div>
-    <div class="menu-item sub" *ngIf="hasPermission('roles.manage')" (click)="navigateTo('/roles')">
+    <div [class.active]="isActive('/roles')" class="menu-item sub" *ngIf="hasPermission('roles.manage')" (click)="navigateTo('/roles')">
       <ion-icon name="key-outline"></ion-icon>
       <span>Roles y Permisos</span>
     </div>
@@ -79,29 +85,29 @@
 <!-- Tabs normales -->
 <ion-tabs>
   <ion-tab-bar slot="bottom" class="ion-no-border">
-    <ion-tab-button (click)="navigateTo('/home')">
+    <ion-tab-button [class.is-active]="isTabActive('/home')" (click)="navigateTo('/home')">
       <ion-icon name="home-outline"></ion-icon>
       <ion-label>Inicio</ion-label>
     </ion-tab-button>
 
-    <ion-tab-button *ngIf="hasPermission('inspecciones.create')" (click)="navigateTo('/inspecciones/form')">
+    <ion-tab-button [class.is-active]="isTabActive('/inspecciones/form')" *ngIf="hasPermission('inspecciones.create')" (click)="navigateTo('/inspecciones/form')">
       <ion-icon name="add-circle-outline"></ion-icon>
       <ion-label>Nueva</ion-label>
     </ion-tab-button>
 
-    <ion-tab-button *ngIf="hasPermission('inspecciones.view')" (click)="navigateTo('/inspecciones')">
+    <ion-tab-button [class.is-active]="isTabActive('/inspecciones')" *ngIf="hasPermission('inspecciones.view')" (click)="navigateTo('/inspecciones')">
       <ion-icon name="list-outline"></ion-icon>
       <ion-label>Inspecciones</ion-label>
     </ion-tab-button>
 
     <!-- un boton para ir a mis-inspecciones solo si el usuario tiene permiso -->
 
-    <ion-tab-button *ngIf="hasPermission('mis-inspecciones.view')" (click)="navigateTo('/mis-inspecciones')">
+    <ion-tab-button [class.is-active]="isTabActive('/mis-inspecciones')" *ngIf="hasPermission('mis-inspecciones.view')" (click)="navigateTo('/mis-inspecciones')">
       <ion-icon name="clipboard-outline"></ion-icon>
       <ion-label>Mis Inspecciones</ion-label>
     </ion-tab-button>
 
-    <ion-tab-button (click)="toggleMenu()">
+    <ion-tab-button [class.is-active]="isMenuOpen" (click)="toggleMenu()">
       <ion-icon name="menu-outline"></ion-icon>
       <ion-label>Menú</ion-label>
     </ion-tab-button>
