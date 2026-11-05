@@ -390,7 +390,7 @@
 
           <ion-item *ngIf="resultado.registro_fotografico_inicial">
             <ion-thumbnail slot="start">
-              <img [src]="getImageUrl(resultado.registro_fotografico_inicial)" alt="Foto inicial" (click)="verFoto(getImageUrl(resultado.registro_fotografico_inicial))" style="cursor: pointer;" />
+              <img [src]="(resultado.registro_fotografico_inicial | fotoPrivada | async) ?? ''" alt="Foto inicial" (click)="verFoto(resultado.registro_fotografico_inicial)" style="cursor: pointer;" />
             </ion-thumbnail>
             <ion-label>
               <h3>Foto capturada</h3>
@@ -477,7 +477,7 @@
 
           <ion-item *ngIf="resultado.registro_fotografico_final">
             <ion-thumbnail slot="start">
-              <img [src]="getImageUrl(resultado.registro_fotografico_final)" alt="Foto final" (click)="verFoto(getImageUrl(resultado.registro_fotografico_final))" style="cursor: pointer;" />
+              <img [src]="(resultado.registro_fotografico_final | fotoPrivada | async) ?? ''" alt="Foto final" (click)="verFoto(resultado.registro_fotografico_final)" style="cursor: pointer;" />
             </ion-thumbnail>
             <ion-label>
               <h3>Foto de levantamiento</h3>

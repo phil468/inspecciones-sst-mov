@@ -14,6 +14,8 @@ use App\Http\Controllers\Api\AreaController;
 use App\Http\Controllers\Api\InspeccionController;
 use App\Http\Controllers\Api\PersonalController;
 use App\Http\Controllers\Api\CargoController;
+use App\Http\Controllers\Api\FotoController;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 /*
 |--------------------------------------------------------------------------
@@ -132,6 +134,11 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
 
     // Notificaciones masivas
     Route::post('/notificaciones/masivas', [\App\Http\Controllers\Api\NotificationController::class, 'enviarNotificacionesMasivas']);
+
+    // Fotos privadas de inspecciones
+    Route::get('/fotos', [FotoController::class, 'show'])
+        ->withoutMiddleware(ThrottleRequests::class . ':api')
+        ->middleware('throttle:fotos');
 
     // Aprobación de fotos
     Route::prefix('resultados')->group(function () {

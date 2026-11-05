@@ -44,6 +44,14 @@ return [
             'throw' => false,
         ],
 
+        // Fotos de inspecciones: sin URL pública, se sirven desde la API.
+        'fotos' => [
+            'driver' => 'local',
+            'root' => storage_path('app/fotos'),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

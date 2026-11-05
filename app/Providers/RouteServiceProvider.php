@@ -29,6 +29,11 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Una inspección puede tener decenas de fotos: no consumen el límite general.
+        RateLimiter::for('fotos', function (Request $request) {
+            return Limit::perMinute(300)->by($request->user()?->id ?: $request->ip());
+        });
+
         RateLimiter::for('login', function (Request $request) {
             $email = $request->input('email');
             $cuenta = (is_string($email) ? Str::lower($email) : '').'|'.$request->ip();

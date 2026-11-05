@@ -7,6 +7,8 @@ use Illuminate\Support\Str;
 
 class ImageHelper
 {
+    public const DISK = 'fotos';
+
     private const ALLOWED_IMAGE_TYPES = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
@@ -62,7 +64,7 @@ class ImageHelper
             $path = trim($folder, '/') . '/' . $filename;
 
             // Guardar archivo
-            Storage::disk('public')->put($path, $image['bytes']);
+            Storage::disk(self::DISK)->put($path, $image['bytes']);
 
             return $path;
         } catch (\Exception $e) {
@@ -75,7 +77,7 @@ class ImageHelper
      * Decodifica y valida una imagen base64.
      *
      * La extensión se obtiene del contenido real del archivo, nunca del prefijo
-     * enviado por el cliente: la carpeta de destino es pública.
+     * enviado por el cliente.
      *
      * @return array{bytes: string, extension: string}|null
      */
@@ -99,7 +101,7 @@ class ImageHelper
     }
 
     /**
-     * Convierte un valor guardado en una ruta relativa segura del disco 'public'.
+     * Convierte un valor guardado en una ruta relativa segura del disco de fotos.
      *
      * Acepta rutas relativas, rutas con prefijo /storage/ y URLs de este mismo
      * servidor. Devuelve null para URLs externas, rutas absolutas, recorridos

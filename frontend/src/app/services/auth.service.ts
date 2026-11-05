@@ -3,6 +3,7 @@ import { BehaviorSubject, Observable } from 'rxjs';
 import { Router } from '@angular/router';
 import { User, AuthResponse } from '../models';
 import { ApiService } from './api.service';
+import { FotoService } from './foto.service';
 
 @Injectable({
   providedIn: 'root',
@@ -21,6 +22,7 @@ export class AuthService {
   constructor(
     private apiService: ApiService,
     private router: Router,
+    private fotoService: FotoService,
   ) {
     const storedUser = localStorage.getItem(this.userKey);
     const user = storedUser ? JSON.parse(storedUser) : null;
@@ -150,6 +152,7 @@ export class AuthService {
     localStorage.removeItem(this.tokenKey);
     localStorage.removeItem(this.userKey);
     // localStorage.removeItem(this.lastSync);
+    this.fotoService.limpiar();
     this.currentUserSubject.next(null);
     this.authStateSubject.next(false);
   }

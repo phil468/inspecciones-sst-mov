@@ -593,7 +593,7 @@ class InspeccionController extends Controller
      * 
      * Soporta:
      *  - Rutas relativas al disco 'public' de Laravel (ej: inspecciones/fotos_iniciales/inicial_abc.jpg)
-     *    → guardadas por ImageHelper::processImage() via Storage::disk('public')->put()
+     *    → guardadas por ImageHelper::processImage() via Storage::disk(ImageHelper::DISK)->put()
      *  - Rutas con prefijo /storage/ y URLs de este mismo servidor
      *  - Strings base64 (data:image/...)
      *
@@ -610,15 +610,15 @@ class InspeccionController extends Controller
                 return null;
             }
 
-            // ── 1) Archivo del disco 'public' ──
+            // ── 1) Archivo del disco de fotos ──
             $relative = ImageHelper::normalizeStoredPath($imageValue);
 
             if ($relative !== null) {
-                if (Storage::disk('public')->exists($relative)) {
-                    return Storage::disk('public')->path($relative);
+                if (Storage::disk(ImageHelper::DISK)->exists($relative)) {
+                    return Storage::disk(ImageHelper::DISK)->path($relative);
                 }
 
-                \Log::warning("resolveImagePath: ruta no encontrada en disco público: {$relative}");
+                \Log::warning("resolveImagePath: ruta no encontrada en disco de fotos: {$relative}");
                 return null;
             }
 

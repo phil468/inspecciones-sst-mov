@@ -48,7 +48,8 @@ import {
   Inspeccion,
   ResultadoInspeccion,
 } from '../../../models/inspeccion.model';
-import { environment } from '../../../../environments/environment';
+import { FotoService } from '../../../services/foto.service';
+import { FotoPrivadaPipe } from '../../../pipes/foto-privada.pipe';
 import { FotoViewerModalComponent } from '../../../components/foto-viewer-modal/foto-viewer-modal.component';
 import { addIcons } from 'ionicons';
 import {
@@ -83,6 +84,7 @@ interface ResultadoConRol extends ResultadoInspeccion {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [
     CommonModule,
+    FotoPrivadaPipe,
     IonHeader,
     IonToolbar,
     IonButtons,
@@ -117,6 +119,7 @@ export class MiInspeccionDetalleComponent implements OnInit {
   esInspector = false;
 
   constructor(
+    private fotoService: FotoService,
     private route: ActivatedRoute,
     private router: Router,
     private navController: NavController,
@@ -579,8 +582,14 @@ export class MiInspeccionDetalleComponent implements OnInit {
     });
   }
   
-  async verFoto(url: string, titulo: string = 'Foto') {
-    if (!url) return;
+  async verFoto(foto: string, titulo: string = 'Foto') {
+    if (!foto) return;
+
+    const url = await this.fotoService.obtenerUrl(foto);
+    if (!url) {
+      await this.mostrarAlerta('Foto no disponible', 'No se pudo cargar la foto. Revisa tu conexión.');
+      return;
+    }
 
     const modal = await this.modalController.create({
       component: FotoViewerModalComponent,
@@ -593,19 +602,6 @@ export class MiInspeccionDetalleComponent implements OnInit {
     await modal.present();
   }
 
-  getImageUrl(path: string): string {
-    if (!path) return '';
-    // Si ya es una URL completa
-    if (path.startsWith('http')) return path;
-    // Si es una imagen base64, devolverla tal cual
-    if (path.startsWith('data:image/')) return path;
-    // Si parece ser base64 sin prefijo (string largo sin extensión de archivo)
-    if (path.length > 1000 && !path.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
-      return `data:image/jpeg;base64,${path}`;
-    }
-    // Si es una ruta de archivo, construir la URL del backend
-    return `${environment.apiUrl.replace('/api/v1', '')}/storage/${path}`;
-  }
 
   async doRefresh(event: any) {
     if (this.inspeccion?.id) {

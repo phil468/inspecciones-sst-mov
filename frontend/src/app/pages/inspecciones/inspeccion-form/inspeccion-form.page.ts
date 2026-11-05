@@ -68,8 +68,8 @@ import {
   InspeccionInspector,
 } from '../../../models/inspeccion.model';
 import { Empresa, Area, Personal } from '../../../models/catalogo.model';
-import { environment } from '../../../../environments/environment';
 import { v4 as uuidv4 } from 'uuid';
+import { FotoPrivadaPipe } from '../../../pipes/foto-privada.pipe';
 import { addIcons } from 'ionicons';
 import {
   saveOutline,
@@ -104,6 +104,7 @@ import { SignaturePadComponent } from '../../../components/signature-pad/signatu
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [
     CommonModule,
+    FotoPrivadaPipe,
     ReactiveFormsModule,
     FormsModule,
     IonHeader,
@@ -1508,20 +1509,4 @@ export class InspeccionFormPage implements OnInit {
     await toast.present();
   }
 
-  /**
-   * Construir URL completa para imágenes almacenadas en el backend
-   */
-  getImageUrl(path: string): string {
-    if (!path) return '';
-    // Si ya es una URL completa
-    if (path.startsWith('http')) return path;
-    // Si es una imagen base64, devolverla tal cual
-    if (path.startsWith('data:image/')) return path;
-    // Si parece ser base64 sin prefijo (string largo sin extensión de archivo)
-    if (path.length > 1000 && !path.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
-      return `data:image/jpeg;base64,${path}`;
-    }
-    // Si es una ruta de archivo, construir la URL del backend
-    return `${environment.apiUrl.replace('/api/v1', '')}/storage/${path}`;
-  }
 }
