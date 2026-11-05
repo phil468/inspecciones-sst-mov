@@ -1,320 +1,211 @@
-# API Backend - Sistema de Calibración
+# API
 
-## 📚 Modelos Creados
+Referencia de las rutas de la API, generada desde `php artisan route:list`. La URL base es `/api/v1`. Para ver el estado actual, ejecuta `php artisan route:list --path=api`.
 
-### Modelos de Catálogos
+## Convenciones
 
--   **Campania**: Campañas agrícolas por año
--   **Material**: Materiales e insumos
--   **Fundo**: Fundos/predios agrícolas
--   **Lote**: Lotes dentro de cada fundo
--   **Motivo**: Motivos de consumo
+- Las peticiones autenticadas usan `Authorization: Bearer {token}`. Ver [AUTH_API.md](AUTH_API.md).
+- Las respuestas incluyen `success` y, según el caso, `data`, `message` y `pagination`.
+- La API admite 60 peticiones por minuto por usuario. El login tiene su propio límite.
 
-### Modelos del Sistema
+En la columna **Acceso**:
 
--   **User**: Usuarios (extendido con Microsoft OAuth)
--   **Role**: Roles de usuario
--   **Permission**: Permisos granulares
--   **Registro**: Registros de consumo (con soporte offline-first)
+- **Pública:** no requiere token.
+- **Autenticado:** requiere token, sin un permiso declarado en la ruta. Algunas acciones validan permisos dentro del controlador, como la sincronización y el acceso de personal.
+- **`permiso`:** la ruta exige ese permiso.
 
-## 🎯 Controllers API Creados
+## Autenticación
 
-### Catálogos (CRUD Completo)
+| Método | Ruta | Acceso |
+|---|---|---|
+| POST | `/auth/check-permission` | Autenticado |
+| POST | `/auth/login` | Pública |
+| POST | `/auth/logout` | Autenticado |
+| POST | `/auth/logout-all` | Autenticado |
+| GET | `/auth/me` | Autenticado |
+| GET | `/auth/microsoft` | Pública |
+| GET | `/auth/microsoft/callback` | Pública |
+| GET | `/auth/session` | Pública |
+| GET | `/user` | Autenticado |
 
-1. **CampaniaController** - `/api/v1/campanias`
-2. **MaterialController** - `/api/v1/materiales`
-3. **FundoController** - `/api/v1/fundos`
-4. **LoteController** - `/api/v1/lotes`
-5. **MotivoController** - `/api/v1/motivos`
+## Sincronización
 
-### Registros
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/sync/catalogos` | Autenticado |
+| GET | `/sync/inspecciones` | Autenticado |
+| POST | `/sync/inspecciones` | Autenticado |
+| POST | `/sync/inspecciones/delete` | Autenticado |
+| GET | `/sync/inspecciones/deleted` | Autenticado |
+| GET | `/sync/inspecciones/show/{local_id}` | Autenticado |
+| GET | `/sync/registros` | Autenticado |
+| POST | `/sync/registros` | Autenticado |
+| GET | `/sync/status` | Autenticado |
 
-6. **RegistroController** - `/api/v1/registros`
-    - CRUD completo
-    - Filtros por fecha, estado de sincronización
-    - Estadísticas del usuario
+## Inspecciones
 
-### Sincronización
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/inspecciones` | Autenticado |
+| POST | `/inspecciones` | Autenticado |
+| DELETE | `/inspecciones/{id}` | Autenticado |
+| GET | `/inspecciones/{id}` | Autenticado |
+| PUT | `/inspecciones/{id}` | Autenticado |
+| POST | `/inspecciones/{id}/notificar` | Autenticado |
+| GET | `/inspecciones/{local_id}/template` | Autenticado |
 
-7. **SyncController** - `/api/v1/sync`
-    - Sincronización masiva de registros offline
-    - Descarga de catálogos
-    - Descarga de registros del servidor
-    - Verificación de estado
+## Resultados y fotos
 
-## 🔐 Rutas API
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/resultados/{id}/aprobaciones` | Autenticado |
+| POST | `/resultados/{id}/foto-final` | Autenticado |
+| POST | `/resultados/{id}/foto-final/aprobar` | Autenticado |
+| POST | `/resultados/{id}/foto-final/validar` | Autenticado |
+| POST | `/resultados/{id}/foto-inicial/aprobar` | Autenticado |
 
-### Rutas Públicas
+## Archivos
 
-```
-GET    /api/v1/auth/microsoft           # Obtener URL para login con Microsoft
-GET    /api/v1/auth/microsoft/callback  # Callback de Microsoft OAuth
-```
+Ninguna pantalla usa esta ruta actualmente.
 
-### Rutas Protegidas (requieren token Sanctum)
+| Método | Ruta | Acceso |
+|---|---|---|
+| POST | `/upload/foto` | Autenticado |
 
-#### Usuario
+## Notificaciones
 
-```
-GET    /api/v1/user                     # Obtener usuario autenticado con roles/permisos
-GET    /api/v1/auth/me                  # Obtener usuario autenticado (alternativa)
-POST   /api/v1/auth/logout              # Cerrar sesión (revocar token actual)
-POST   /api/v1/auth/logout-all          # Cerrar todas las sesiones
-POST   /api/v1/auth/check-permission    # Verificar si tiene un permiso específico
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| POST | `/notificaciones/masivas` | Autenticado |
+| POST | `/push-notifications/deactivate` | Autenticado |
+| POST | `/push-notifications/register` | Autenticado |
+| POST | `/push-notifications/test` | Autenticado |
+| GET | `/push-notifications/tokens` | Autenticado |
 
-#### Sincronización
+## Personal
 
-```
-POST   /api/v1/sync/registros           # Subir registros offline al servidor
-GET    /api/v1/sync/catalogos           # Descargar catálogos para uso offline
-GET    /api/v1/sync/registros           # Descargar registros del servidor
-GET    /api/v1/sync/status              # Verificar estado de sincronización
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/personal` | Autenticado |
+| POST | `/personal` | `personal.manage` |
+| POST | `/personal/sync-from-api` | Autenticado |
+| GET | `/personal/sync-status` | Autenticado |
+| DELETE | `/personal/{id}` | `personal.manage` |
+| GET | `/personal/{id}` | Autenticado |
+| PUT | `/personal/{id}` | `personal.manage` |
+| POST | `/personal/{id}/asegurar-acceso` | Autenticado |
+| POST | `/personal/{id}/marcar-cesado` | `personal.manage` |
+| POST | `/personal/{id}/reactivar` | `personal.manage` |
+| GET | `/personal/{id}/validar-notificacion` | Autenticado |
 
-#### Campañas
+## Empresas
 
-```
-GET    /api/v1/campanias                # Listar campañas
-POST   /api/v1/campanias                # Crear campaña
-GET    /api/v1/campanias/{id}           # Ver campaña
-PUT    /api/v1/campanias/{id}           # Actualizar campaña
-DELETE /api/v1/campanias/{id}           # Eliminar campaña
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/empresas` | Autenticado |
+| POST | `/empresas` | `empresas.manage` |
+| DELETE | `/empresas/{id}` | `empresas.manage` |
+| GET | `/empresas/{id}` | Autenticado |
+| PUT | `/empresas/{id}` | `empresas.manage` |
 
-#### Materiales
+## Sedes (`fundos`)
 
-```
-GET    /api/v1/materiales               # Listar materiales
-POST   /api/v1/materiales               # Crear material
-GET    /api/v1/materiales/{id}          # Ver material
-PUT    /api/v1/materiales/{id}          # Actualizar material
-DELETE /api/v1/materiales/{id}          # Eliminar material
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/fundos` | Autenticado |
+| POST | `/fundos` | `fundos.manage` |
+| DELETE | `/fundos/{id}` | `fundos.manage` |
+| GET | `/fundos/{id}` | Autenticado |
+| PUT | `/fundos/{id}` | `fundos.manage` |
 
-#### Fundos
+## Áreas
 
-```
-GET    /api/v1/fundos                   # Listar fundos
-POST   /api/v1/fundos                   # Crear fundo
-GET    /api/v1/fundos/{id}              # Ver fundo con lotes
-PUT    /api/v1/fundos/{id}              # Actualizar fundo
-DELETE /api/v1/fundos/{id}              # Eliminar fundo
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/areas` | Autenticado |
+| POST | `/areas` | `areas.manage` |
+| DELETE | `/areas/{id}` | `areas.manage` |
+| GET | `/areas/{id}` | Autenticado |
+| PUT | `/areas/{id}` | `areas.manage` |
 
-#### Lotes
+## Cargos
 
-```
-GET    /api/v1/lotes                    # Listar lotes
-POST   /api/v1/lotes                    # Crear lote
-GET    /api/v1/lotes/{id}               # Ver lote
-PUT    /api/v1/lotes/{id}               # Actualizar lote
-DELETE /api/v1/lotes/{id}               # Eliminar lote
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/cargos` | Autenticado |
+| POST | `/cargos` | `cargos.manage` |
+| DELETE | `/cargos/{id}` | `cargos.manage` |
+| GET | `/cargos/{id}` | Autenticado |
+| PUT | `/cargos/{id}` | `cargos.manage` |
 
-#### Motivos
+## Campañas
 
-```
-GET    /api/v1/motivos                  # Listar motivos
-POST   /api/v1/motivos                  # Crear motivo
-GET    /api/v1/motivos/{id}             # Ver motivo
-PUT    /api/v1/motivos/{id}             # Actualizar motivo
-DELETE /api/v1/motivos/{id}             # Eliminar motivo
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/campanias` | Autenticado |
+| POST | `/campanias` | `campanias.manage` |
+| DELETE | `/campanias/{id}` | `campanias.manage` |
+| GET | `/campanias/{id}` | Autenticado |
+| PUT | `/campanias/{id}` | `campanias.manage` |
 
-#### Registros
+## Usuarios
 
-```
-GET    /api/v1/registros                # Listar registros del usuario
-POST   /api/v1/registros                # Crear registro
-GET    /api/v1/registros/estadisticas   # Obtener estadísticas
-GET    /api/v1/registros/{id}           # Ver registro
-PUT    /api/v1/registros/{id}           # Actualizar registro
-DELETE /api/v1/registros/{id}           # Eliminar registro
-```
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/users` | `users.manage` |
+| GET | `/users/estadisticas` | `users.manage` |
+| GET | `/users/{id}` | `users.manage` |
+| PUT | `/users/{id}` | `users.manage` |
+| POST | `/users/{id}/assign-role` | `users.manage` |
+| POST | `/users/{id}/remove-role` | `users.manage` |
+| POST | `/users/{id}/toggle-active` | `users.manage` |
+| GET | `/usuarios` | Autenticado |
+| POST | `/usuarios` | `users.manage` |
+| DELETE | `/usuarios/{id}` | `users.manage` |
+| GET | `/usuarios/{id}` | Autenticado |
+| PUT | `/usuarios/{id}` | `users.manage` |
+| POST | `/usuarios/{id}/roles` | `users.manage` |
+| DELETE | `/usuarios/{id}/roles/{roleId}` | `users.manage` |
 
-## 📊 Seeders Creados
+## Roles y permisos
 
-### RolesAndPermissionsSeeder
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/permisos` | Autenticado |
+| GET | `/roles` | Autenticado |
+| POST | `/roles` | `roles.manage` |
+| DELETE | `/roles/{id}` | `roles.manage` |
+| GET | `/roles/{id}` | Autenticado |
+| PUT | `/roles/{id}` | `roles.manage` |
 
-Crea roles y permisos del sistema:
+## Registros (heredado)
 
-**Roles:**
+Rutas del sistema anterior. No forman parte del flujo de inspecciones.
 
--   Administrador (acceso completo)
--   Supervisor (gestiona catálogos y ve todos los registros)
--   Operador (crea y ve sus propios registros)
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/registros` | Autenticado |
+| POST | `/registros` | Autenticado |
+| GET | `/registros/estadisticas` | Autenticado |
+| DELETE | `/registros/{id}` | Autenticado |
+| GET | `/registros/{id}` | Autenticado |
+| PUT | `/registros/{id}` | Autenticado |
 
-**Permisos:**
+## Sincronización de inspecciones
 
--   `registros.*` (create, read, update, delete)
--   `campanias.manage`
--   `materiales.manage`
--   `fundos.manage`
--   `lotes.manage`
--   `motivos.manage`
--   `sync.execute`
--   `users.manage`
--   `roles.manage`
-
-### CatalogosSeeder
-
-Crea datos iniciales para los catálogos:
-
--   2 Campañas
--   5 Materiales
--   3 Fundos (cada uno con 5 lotes)
--   5 Motivos
-
-## 🚀 Características de Sincronización Offline
-
-### Campos Especiales en Registros
-
--   `local_id`: UUID generado en el cliente para identificación única
--   `synced`: Booleano que indica si está sincronizado
--   `synced_at`: Timestamp de sincronización
-
-### Flujo de Sincronización
-
-1. **Cliente crea registro offline:**
-
-    - Genera `local_id` (UUID)
-    - Marca `synced = false`
-    - Almacena en IndexedDB
-
-2. **Cliente sincroniza con servidor:**
-
-    - Envía array de registros a `/api/v1/sync/registros`
-    - Servidor valida y crea registros
-    - Servidor responde con IDs del servidor
-    - Cliente actualiza IndexedDB con `server_id` y `synced = true`
-
-3. **Descarga de catálogos:**
-    - Cliente llama `/api/v1/sync/catalogos`
-    - Recibe campañas, materiales, fundos (con lotes) y motivos
-    - Almacena en IndexedDB para uso offline
-
-## 📝 Ejemplos de Uso
-
-### Crear Registro (Online)
+`POST /sync/inspecciones` recibe `inspecciones` con un elemento por petición desde la app:
 
 ```json
-POST /api/v1/registros
-{
-  "campania_id": 1,
-  "material_id": 1,
-  "fundo_id": 1,
-  "lote_id": 1,
-  "motivo_id": 1,
-  "cantidad": 150.5,
-  "numero_tractor": "T-001",
-  "observaciones": "Aplicación normal",
-  "fecha_registro": "2025-11-26T10:30:00"
-}
-```
-
-### Sincronizar Registros Offline
-
-```json
-POST /api/v1/sync/registros
-{
-  "registros": [
-    {
-      "local_id": "550e8400-e29b-41d4-a716-446655440000",
-      "campania_id": 1,
-      "material_id": 2,
-      "fundo_id": 1,
-      "lote_id": 3,
-      "motivo_id": 1,
-      "cantidad": 200,
-      "numero_tractor": "T-002",
-      "observaciones": "Creado offline",
-      "fecha_registro": "2025-11-26T08:00:00",
-      "created_at": "2025-11-26T08:00:00",
-      "updated_at": "2025-11-26T08:00:00"
-    }
-  ]
-}
-```
-
-### Descargar Catálogos
-
-```json
-GET /api/v1/sync/catalogos
-
-Response:
 {
   "success": true,
   "data": {
-    "campanias": [...],
-    "materiales": [...],
-    "fundos": [...],
-    "motivos": [...]
-  },
-  "timestamp": "2025-11-26T10:00:00Z"
+    "sincronizados": [{ "local_id": "...", "server_id": 50 }],
+    "duplicados": [],
+    "errores": []
+  }
 }
 ```
 
-## 🔧 Próximos Pasos
+Crear exige `inspecciones.create` y actualizar exige `inspecciones.update`. Una inspección sin permiso vuelve en `errores` con `forbidden: true`. Un conflicto vuelve con `conflict: true`.
 
-1. ~~**Crear AuthController**~~ ✅ **Completado**
-
-    - ✅ Login con Microsoft OAuth
-    - ✅ Gestión de tokens Sanctum
-    - ✅ Logout y verificación de permisos
-
-2. ~~**Middleware de Permisos**~~ ✅ **Completado**
-
-    - ✅ Middleware `permission:nombre_permiso`
-    - ✅ Middleware `role:nombre_rol`
-    - ✅ Rutas protegidas por permisos
-
-3. **Frontend Ionic**
-
-    - Servicios de autenticación
-    - Servicios de sincronización
-    - Storage con Dexie.js
-    - Páginas de la aplicación
-
-4. **Testing**
-    - Tests unitarios de modelos
-    - Tests de integración de API
-    - Tests de sincronización offline
-
-## 📦 Comandos Útiles
-
-```powershell
-# Ejecutar migraciones
-php artisan migrate
-
-# Ejecutar seeders
-php artisan db:seed
-
-# Ejecutar seeder específico
-php artisan db:seed --class=RolesAndPermissionsSeeder
-php artisan db:seed --class=CatalogosSeeder
-
-# Refrescar BD con seeders
-php artisan migrate:fresh --seed
-
-# Iniciar servidor
-php artisan serve
-```
-
-## 🎯 Estado Actual
-
-✅ **Completado:**
-
--   8 Modelos con relaciones
--   7 Controllers API + AuthController
--   Rutas API versionadas (`/api/v1/`)
--   Seeders de datos iniciales
--   Sistema de roles y permisos
--   Lógica de sincronización offline-first
--   **Autenticación Microsoft OAuth + Sanctum**
--   **Middlewares de permisos y roles**
-
-⏳ **Pendiente:**
-
--   Frontend Ionic
--   Testing
+El detalle está en [OFFLINE_FIRST.md](OFFLINE_FIRST.md).
