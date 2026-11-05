@@ -104,7 +104,17 @@ cd c:\laragon\www\calibracion
 php artisan migrate
 ```
 
-### 5. Configurar CORS
+### 5. Crear el Enlace de Storage
+
+Sin este enlace las fotos de las inspecciones se guardan, pero no se ven: `/storage/...` responde 404.
+
+```powershell
+php artisan storage:link
+```
+
+Crea `public/storage` apuntando a `storage/app/public`. Git no lo guarda, así que hay que ejecutarlo en cada instalación nueva.
+
+### 6. Configurar CORS
 
 Edita `config/cors.php`:
 
@@ -113,7 +123,7 @@ Edita `config/cors.php`:
 'supports_credentials' => true,
 ```
 
-### 6. Publicar Configuración de Sanctum
+### 7. Publicar Configuración de Sanctum
 
 ```powershell
 php artisan vendor:publish --provider="Laravel\Sanctum\SanctumServiceProvider"
@@ -214,6 +224,7 @@ cd c:\laragon\www\calibracion
 php artisan serve                    # Iniciar servidor (localhost:8000)
 php artisan migrate                  # Ejecutar migraciones
 php artisan db:seed                  # Ejecutar seeders
+php artisan storage:link             # Enlazar public/storage (fotos)
 php artisan make:model NombreModelo  # Crear modelo
 php artisan make:controller Api/NombreController --api
 

@@ -227,6 +227,13 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
+### Límite de subida
+
+La sincronización envía las fotos dentro de cada inspección. Los dos límites deben permitir al menos 32 MB:
+
+- PHP (`php.ini`): `post_max_size = 32M`
+- Nginx (bloque `server`): `client_max_body_size 32M;`
+
 ### Paso 7: Configurar SSL con Let's Encrypt
 
 ```bash
