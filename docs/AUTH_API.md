@@ -83,4 +83,12 @@ Los errores siguen este formato:
 
 Con `APP_DEBUG=true`, los errores internos incluyen el detalle en `error`. Con `APP_DEBUG=false`, el campo llega vacío y el detalle queda en `storage/logs/laravel.log`.
 
+## Fotos
+
+Las fotos no tienen URL pública. Se piden con `GET /fotos?path={ruta}` y el token de la sesión. La API solo las entrega a quien puede ver la inspección y responde 404 en cualquier otro caso. En el frontend se usa el pipe `fotoPrivada`:
+
+```html
+<img [src]="(ruta | fotoPrivada | async) ?? ''" alt="Foto" />
+```
+
 Los permisos se describen en [PERMISOS.md](PERMISOS.md).

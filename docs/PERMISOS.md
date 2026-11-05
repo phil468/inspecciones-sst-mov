@@ -52,6 +52,14 @@ Route::middleware('permission:fundos.manage')->group(function () {
 });
 ```
 
+Si una ruta acepta varios permisos, se separan por coma y basta con tener uno:
+
+```php
+Route::middleware('permission:usuarios.view,users.manage')->group(function () {
+    Route::get('/usuarios', [UserController::class, 'index']);
+});
+```
+
 En controladores:
 
 ```php
@@ -61,6 +69,8 @@ if (!$request->user()->hasPermission('inspecciones.delete')) {
 ```
 
 `SyncController` y `PersonalController` validan permisos dentro de cada acción, así que no todas las restricciones aparecen en `routes/api.php`.
+
+Para consultar inspecciones se usa el scope `Inspeccion::visiblePara($user)`. Administrador, Supervisor y Operador ven todas; los demás, solo aquellas en las que participan.
 
 ## Uso en el frontend
 

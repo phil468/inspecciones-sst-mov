@@ -57,7 +57,7 @@ Carpetas y componentes mas relevantes:
 - `routes/api.php`
     - Versionado `v1`.
     - Rutas publicas: login credenciales + OAuth Microsoft callback.
-    - Rutas protegidas con `auth:sanctum` para CRUD, sync, upload, notificaciones y administracion.
+    - Rutas protegidas con `auth:sanctum` para CRUD, sync, notificaciones y administracion.
 
 - `database/migrations/`
     - Evolucion amplia del dominio (usuarios, roles/permisos, registros, inspecciones, resultados, foto approval, push tokens, logs de notificaciones).

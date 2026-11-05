@@ -58,6 +58,9 @@ MAIL_USERNAME=
 MAIL_PASSWORD=
 
 SANCTUM_EXPIRATION=43200
+
+# Contraseña del administrador inicial
+ADMIN_INITIAL_PASSWORD=
 ```
 
 El archivo `.env` no se versiona. No subas credenciales al repositorio.
@@ -68,7 +71,7 @@ El archivo `.env` no se versiona. No subas credenciales al repositorio.
 php artisan migrate --seed
 ```
 
-Los seeders crean roles, permisos, catálogos y un usuario inicial. Revisa `database/seeders/UsersSeeder.php` antes de ejecutarlos en un entorno compartido.
+Los seeders crean roles, permisos, catálogos y el administrador inicial. Antes de ejecutarlos, define `ADMIN_INITIAL_PASSWORD` en `.env`; sin ese valor, el seeder se detiene. Usa una contraseña propia para cada entorno.
 
 Para cargar personal ficticio de prueba:
 
@@ -76,17 +79,7 @@ Para cargar personal ficticio de prueba:
 php artisan db:seed --class=PersonalDemoSeeder
 ```
 
-## 5. Crear el enlace de storage
-
-Sin este enlace las fotos se guardan, pero no se ven: `/storage/...` responde 404.
-
-```bash
-php artisan storage:link
-```
-
-Crea `public/storage` apuntando a `storage/app/public`. Git no lo guarda, así que hay que ejecutarlo en cada instalación nueva.
-
-## 6. Ajustar el límite de subida
+## 5. Ajustar el límite de subida
 
 Las inspecciones viajan con sus fotos. En `php.ini`, usa al menos:
 
@@ -97,7 +90,7 @@ upload_max_filesize = 32M
 
 Reinicia la API después de cambiarlo.
 
-## 7. Levantar la aplicación
+## 6. Levantar la aplicación
 
 Usa una terminal para cada proceso:
 
@@ -111,7 +104,7 @@ Abre `http://localhost:8100`. La URL de la API se define en `frontend/src/enviro
 
 Si usas otro puerto u origen para el frontend, agrégalo en `allowed_origins` de `config/cors.php`.
 
-## 8. Compilar Android
+## 7. Compilar Android
 
 ```bash
 cd frontend
@@ -126,7 +119,7 @@ El identificador de la app es `pe.movitecnica.inspeccionessst`. El origen de la 
 
 | Síntoma | Causa probable |
 |---|---|
-| Las fotos dan 404 | Falta `php artisan storage:link` |
+| Las fotos no aparecen | La sesión no tiene acceso a esa inspección, o hay fotos antiguas sin mover: ejecuta `php artisan photos:make-private` |
 | El navegador bloquea las llamadas por CORS | El origen no está en `config/cors.php` |
 | Error 413 al sincronizar | Límite de subida bajo en PHP o Nginx |
 | No llegan los correos | `queue:work` no está corriendo o faltan datos de `MAIL_*` |

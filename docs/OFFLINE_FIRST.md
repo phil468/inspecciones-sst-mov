@@ -68,6 +68,12 @@ Una inspección local pendiente **no se sobrescribe** con la versión del servid
 
 Las inspecciones eliminadas se propagan entre dispositivos con `GET /sync/inspecciones/deleted`, que devuelve un registro de cada borrado.
 
+## Fotos
+
+Las fotos pendientes de envío están en el dispositivo y se ven sin conexión.
+
+Las que ya están en el servidor son privadas. La app las descarga desde `GET /fotos` con el token de la sesión y las guarda en memoria hasta cerrar sesión o la app. Por eso, una foto sincronizada que no se abrió en esa sesión necesita conexión para verse. Los datos de la inspección siguen disponibles sin red.
+
 ## Conflictos
 
 El servidor compara `updated_at`. Si la versión del cliente es más antigua, rechaza el cambio y lo informa con `conflict: true`. El frontend descarga la versión del servidor y publica el conflicto en `SyncService.conflicts$`.

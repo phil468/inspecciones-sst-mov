@@ -8,6 +8,7 @@ Aplicación de Movitécnica para registrar inspecciones de seguridad y salud en 
 - Seguimiento por responsables, con aprobación de fotos por los inspectores.
 - Trabajo sin conexión y sincronización automática y manual.
 - Reducción de fotos en el dispositivo antes de enviarlas.
+- Fotos privadas: solo las ve quien tiene acceso a la inspección.
 - Notificaciones por correo.
 - Acceso por roles y permisos, con login por correo o cuenta de Microsoft.
 - Mantenimiento de empresas, sedes, áreas, cargos, campañas y personal.
@@ -32,7 +33,6 @@ composer install
 cp .env.example .env
 php artisan key:generate
 php artisan migrate --seed
-php artisan storage:link
 php artisan serve
 
 # Frontend, en otra terminal

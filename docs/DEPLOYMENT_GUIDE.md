@@ -122,8 +122,8 @@ php artisan migrate --force
 # Ejecutar seeders (roles, permisos, datos iniciales)
 php artisan db:seed --force
 
-# Crear enlace simbólico para storage
-php artisan storage:link
+# Mover fotos antiguas al disco privado (solo si existen)
+php artisan photos:make-private
 
 # Optimizar para producción
 php artisan config:cache
@@ -780,10 +780,11 @@ OPTIMIZE TABLE inspeccion_areas, inspeccion_inspectores;
 - [ ] Cron de Laravel activo (`* * * * * php artisan schedule:run`) para limpiar tokens vencidos
 - [ ] SSL/HTTPS activo y funcionando
 - [ ] Contraseñas seguras en `.env`
+- [ ] `ADMIN_INITIAL_PASSWORD` definido antes de ejecutar los seeders
 - [ ] CORS configurado correctamente
 - [ ] Migraciones ejecutadas
 - [ ] Seeders de datos iniciales ejecutados
-- [ ] Storage link creado
+- [ ] Fotos en el disco privado (`storage/app/fotos`), incluidas en los backups
 - [ ] Permisos correctos en archivos
 - [ ] Cachés de configuración generados
 - [ ] Queue worker configurado (si se usa)

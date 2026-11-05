@@ -12,7 +12,7 @@ En la columna **Acceso**:
 
 - **Pública:** no requiere token.
 - **Autenticado:** requiere token, sin un permiso declarado en la ruta. Algunas acciones validan permisos dentro del controlador, como la sincronización y el acceso de personal.
-- **`permiso`:** la ruta exige ese permiso.
+- **`permiso`:** la ruta exige ese permiso. Si hay varios separados por coma, basta con tener uno.
 
 ## Autenticación
 
@@ -47,10 +47,10 @@ En la columna **Acceso**:
 | Método | Ruta | Acceso |
 |---|---|---|
 | GET | `/inspecciones` | Autenticado |
-| POST | `/inspecciones` | Autenticado |
-| DELETE | `/inspecciones/{id}` | Autenticado |
+| POST | `/inspecciones` | `inspecciones.create` |
+| DELETE | `/inspecciones/{id}` | `inspecciones.delete` |
 | GET | `/inspecciones/{id}` | Autenticado |
-| PUT | `/inspecciones/{id}` | Autenticado |
+| PUT | `/inspecciones/{id}` | `inspecciones.update` |
 | POST | `/inspecciones/{id}/notificar` | Autenticado |
 | GET | `/inspecciones/{local_id}/template` | Autenticado |
 
@@ -58,19 +58,12 @@ En la columna **Acceso**:
 
 | Método | Ruta | Acceso |
 |---|---|---|
+| GET | `/fotos` | Autenticado |
 | GET | `/resultados/{id}/aprobaciones` | Autenticado |
 | POST | `/resultados/{id}/foto-final` | Autenticado |
 | POST | `/resultados/{id}/foto-final/aprobar` | Autenticado |
 | POST | `/resultados/{id}/foto-final/validar` | Autenticado |
 | POST | `/resultados/{id}/foto-inicial/aprobar` | Autenticado |
-
-## Archivos
-
-Ninguna pantalla usa esta ruta actualmente.
-
-| Método | Ruta | Acceso |
-|---|---|---|
-| POST | `/upload/foto` | Autenticado |
 
 ## Notificaciones
 
@@ -88,8 +81,8 @@ Ninguna pantalla usa esta ruta actualmente.
 |---|---|---|
 | GET | `/personal` | Autenticado |
 | POST | `/personal` | `personal.manage` |
-| POST | `/personal/sync-from-api` | Autenticado |
-| GET | `/personal/sync-status` | Autenticado |
+| POST | `/personal/sync-from-api` | `personal.sync` |
+| GET | `/personal/sync-status` | `personal.sync` |
 | DELETE | `/personal/{id}` | `personal.manage` |
 | GET | `/personal/{id}` | Autenticado |
 | PUT | `/personal/{id}` | `personal.manage` |
@@ -159,10 +152,10 @@ Ninguna pantalla usa esta ruta actualmente.
 | POST | `/users/{id}/assign-role` | `users.manage` |
 | POST | `/users/{id}/remove-role` | `users.manage` |
 | POST | `/users/{id}/toggle-active` | `users.manage` |
-| GET | `/usuarios` | Autenticado |
+| GET | `/usuarios` | `usuarios.view,users.manage` |
 | POST | `/usuarios` | `users.manage` |
 | DELETE | `/usuarios/{id}` | `users.manage` |
-| GET | `/usuarios/{id}` | Autenticado |
+| GET | `/usuarios/{id}` | `usuarios.view,users.manage` |
 | PUT | `/usuarios/{id}` | `users.manage` |
 | POST | `/usuarios/{id}/roles` | `users.manage` |
 | DELETE | `/usuarios/{id}/roles/{roleId}` | `users.manage` |
@@ -171,11 +164,11 @@ Ninguna pantalla usa esta ruta actualmente.
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| GET | `/permisos` | Autenticado |
-| GET | `/roles` | Autenticado |
+| GET | `/permisos` | `roles.view,roles.manage` |
+| GET | `/roles` | `roles.view,roles.manage,users.manage` |
 | POST | `/roles` | `roles.manage` |
 | DELETE | `/roles/{id}` | `roles.manage` |
-| GET | `/roles/{id}` | Autenticado |
+| GET | `/roles/{id}` | `roles.view,roles.manage,users.manage` |
 | PUT | `/roles/{id}` | `roles.manage` |
 
 ## Registros (heredado)

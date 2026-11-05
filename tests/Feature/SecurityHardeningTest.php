@@ -7,10 +7,12 @@ use App\Http\Controllers\Api\InspeccionController;
 use App\Models\Inspeccion;
 use App\Models\Permission;
 use App\Models\Personal;
+use App\Models\ResultadoInspeccion;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\UsersSeeder;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -53,6 +55,22 @@ class SecurityHardeningTest extends TestCase
             $table->timestamp('last_used_at')->nullable();
             $table->timestamp('expires_at')->nullable();
             $table->timestamps();
+        });
+
+        Schema::create('resultados_inspeccion', function (Blueprint $table) {
+            $table->id();
+            $table->string('local_id')->nullable();
+            $table->foreignId('inspeccion_id');
+            $table->string('registro_fotografico_inicial')->nullable();
+            $table->string('registro_fotografico_final')->nullable();
+            foreach (['inicial', 'final'] as $foto) {
+                $table->string("foto_{$foto}_estado")->nullable();
+                $table->string("foto_{$foto}_comentario")->nullable();
+                $table->unsignedBigInteger("foto_{$foto}_aprobador_id")->nullable();
+                $table->timestamp("foto_{$foto}_aprobada_at")->nullable();
+            }
+            $table->timestamps();
+            $table->softDeletes();
         });
 
         Schema::create('roles', function (Blueprint $table) {
@@ -174,7 +192,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_el_contenido_decide_la_extension_y_no_el_cliente(): void
     {
-        Storage::fake('public');
+        Storage::fake('fotos');
 
         $path = ImageHelper::saveBase64Image('data:image/php;base64,' . self::PNG, 'inspecciones', 'x');
 
@@ -183,14 +201,14 @@ class SecurityHardeningTest extends TestCase
 
     public function test_rechaza_contenido_que_no_es_imagen(): void
     {
-        Storage::fake('public');
+        Storage::fake('fotos');
 
         $php = base64_encode('<?php echo "x"; ?>');
 
         $this->assertNull(ImageHelper::saveBase64Image("data:image/php;base64,{$php}", 'inspecciones'));
         $this->assertNull(ImageHelper::saveBase64Image("data:image/png;base64,{$php}", 'inspecciones'));
         $this->assertNull(ImageHelper::saveBase64Image('data:image/png;base64,%%%', 'inspecciones'));
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('fotos')->allFiles());
     }
 
     public function test_solo_conserva_rutas_seguras(): void
@@ -217,8 +235,8 @@ class SecurityHardeningTest extends TestCase
 
     public function test_la_plantilla_no_abre_urls_ni_rutas_locales(): void
     {
-        Storage::fake('public');
-        Storage::disk('public')->put('inspecciones/foto.jpg', 'x');
+        Storage::fake('fotos');
+        Storage::disk('fotos')->put('inspecciones/foto.jpg', 'x');
 
         $resolver = new ReflectionMethod(InspeccionController::class, 'resolveImagePath');
         $resolver->setAccessible(true);
@@ -418,24 +436,186 @@ class SecurityHardeningTest extends TestCase
         Sanctum::actingAs($this->userWith([]));
 
         $this->deleteJson('/api/v1/upload/foto', ['path' => 'inspecciones/ajena.jpg'])
-            ->assertStatus(405);
+            ->assertNotFound();
 
         Storage::disk('public')->assertExists('inspecciones/ajena.jpg');
     }
 
-    public function test_la_subida_usa_la_extension_del_contenido(): void
+    private function fotoDe(User $user, string $path = 'inspecciones/fotos_iniciales/a.png'): string
+    {
+        Storage::fake('fotos');
+        Storage::disk('fotos')->put($path, base64_decode(self::PNG));
+        ResultadoInspeccion::create([
+            'inspeccion_id' => $this->inspeccion($user)->id,
+            'registro_fotografico_inicial' => $path,
+        ]);
+
+        return '/api/v1/fotos?path=' . urlencode($path);
+    }
+
+    public function test_las_fotos_nuevas_no_quedan_en_el_disco_publico(): void
     {
         Storage::fake('public');
+        Storage::fake('fotos');
+
+        $path = ImageHelper::saveBase64Image('data:image/png;base64,' . self::PNG, 'inspecciones/fotos_iniciales');
+
+        Storage::disk('fotos')->assertExists($path);
+        Storage::disk('public')->assertMissing($path);
+    }
+
+    public function test_quien_participa_puede_ver_la_foto(): void
+    {
+        $user = $this->userWith([]);
+        $url = $this->fotoDe($user);
+        Sanctum::actingAs($user);
+
+        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function test_la_foto_exige_sesion(): void
+    {
+        $url = $this->fotoDe($this->userWith([]));
+
+        $this->getJson($url)->assertUnauthorized();
+    }
+
+    public function test_la_foto_de_una_inspeccion_ajena_no_se_entrega(): void
+    {
+        $url = $this->fotoDe($this->userWith([]));
         Sanctum::actingAs($this->userWith([]));
-        $ruta = tempnam(sys_get_temp_dir(), 'foto');
-        file_put_contents($ruta, base64_decode(self::PNG));
-        $archivo = new UploadedFile($ruta, 'foto.jpg', null, null, true);
 
-        $path = $this->post('/api/v1/upload/foto', ['foto' => $archivo, 'tipo' => 'inicial'], ['Accept' => 'application/json'])
-            ->assertOk()
-            ->json('data.path');
+        $this->getJson($url)->assertNotFound();
+    }
 
-        $this->assertStringEndsWith('.png', $path);
+    public function test_solo_se_entregan_fotos_registradas(): void
+    {
+        Storage::fake('fotos');
+        Storage::disk('fotos')->put('inspecciones/huerfana.png', base64_decode(self::PNG));
+        Sanctum::actingAs($this->userWith([]));
+
+        foreach (['inspecciones/huerfana.png', '../../.env', 'inspecciones/../../.env'] as $path) {
+            $this->getJson('/api/v1/fotos?path=' . urlencode($path))->assertNotFound();
+        }
+    }
+
+    public function test_las_fotos_no_consumen_el_limite_general(): void
+    {
+        $user = $this->userWith([]);
+        $url = $this->fotoDe($user);
+        Sanctum::actingAs($user);
+
+        foreach (range(1, 70) as $_) {
+            $this->get($url)->assertOk();
+        }
+    }
+
+    public function test_mover_fotos_al_disco_privado(): void
+    {
+        Storage::fake('public');
+        Storage::fake('fotos');
+        Storage::disk('public')->put('inspecciones/fotos_iniciales/a.jpg', 'foto');
+        Storage::disk('public')->put('inspecciones/template/plantilla.xlsx', 'x');
+
+        $this->artisan('photos:make-private', ['--dry-run' => true])->assertSuccessful();
+        Storage::disk('public')->assertExists('inspecciones/fotos_iniciales/a.jpg');
+
+        $this->artisan('photos:make-private')->assertSuccessful();
+        Storage::disk('fotos')->assertExists('inspecciones/fotos_iniciales/a.jpg');
+        Storage::disk('public')->assertMissing('inspecciones/fotos_iniciales/a.jpg');
+        Storage::disk('public')->assertExists('inspecciones/template/plantilla.xlsx');
+    }
+
+    public function test_el_seeder_crea_un_administrador_que_puede_entrar(): void
+    {
+        $_ENV['ADMIN_INITIAL_PASSWORD'] = 'clave-de-prueba';
+        Role::create(['name' => 'Administrador']);
+
+        $this->seed(UsersSeeder::class);
+        unset($_ENV['ADMIN_INITIAL_PASSWORD']);
+
+        $user = User::where('email', 'john.delacruz@movitecnica.com.pe')->firstOrFail();
+        $this->assertTrue(Hash::check('clave-de-prueba', $user->password));
+        $this->assertTrue($user->hasRole('Administrador'));
+    }
+
+    public function test_el_seeder_exige_la_contrasena_inicial(): void
+    {
+        unset($_ENV['ADMIN_INITIAL_PASSWORD']);
+
+        $this->expectExceptionMessage('ADMIN_INITIAL_PASSWORD');
+
+        (new UsersSeeder())->run();
+    }
+
+    public function test_crear_y_editar_por_api_exige_permiso(): void
+    {
+        $user = $this->userWith([]);
+        $inspeccion = $this->inspeccion($user);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/inspecciones', [])->assertForbidden();
+        $this->putJson("/api/v1/inspecciones/{$inspeccion->id}", [])->assertForbidden();
+        $this->deleteJson("/api/v1/inspecciones/{$inspeccion->id}")->assertForbidden();
+    }
+
+    public function test_la_plantilla_no_se_descarga_de_una_inspeccion_ajena(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        Sanctum::actingAs($this->userWith([]));
+
+        $this->getJson("/api/v1/inspecciones/{$inspeccion->local_id}/template")->assertNotFound();
+    }
+
+    public function test_visible_para_sigue_el_criterio_de_la_descarga(): void
+    {
+        $propia = $this->userWith([]);
+        $otra = $this->userWith([]);
+        $operador = $this->userWith([]);
+        $operador->roles()->attach(Role::create(['name' => 'Operador'])->id);
+        $inspeccion = $this->inspeccion($propia);
+
+        $this->assertTrue(Inspeccion::visiblePara($propia)->whereKey($inspeccion->id)->exists());
+        $this->assertFalse(Inspeccion::visiblePara($otra)->whereKey($inspeccion->id)->exists());
+        $this->assertTrue(Inspeccion::visiblePara($operador)->whereKey($inspeccion->id)->exists());
+    }
+
+    public function test_el_historial_de_fotos_respeta_el_acceso(): void
+    {
+        $duena = $this->userWith([]);
+        $resultado = ResultadoInspeccion::create(['inspeccion_id' => $this->inspeccion($duena)->id]);
+
+        Sanctum::actingAs($this->userWith([]));
+        $this->getJson("/api/v1/resultados/{$resultado->id}/aprobaciones")->assertForbidden();
+
+        Sanctum::actingAs($duena);
+        $this->getJson("/api/v1/resultados/{$resultado->id}/aprobaciones")->assertOk();
+    }
+
+    public function test_listar_usuarios_exige_permiso(): void
+    {
+        Sanctum::actingAs($this->userWith([]));
+        $this->getJson('/api/v1/usuarios')->assertForbidden();
+
+        Sanctum::actingAs($this->userWith(['usuarios.view']));
+        $this->getJson('/api/v1/usuarios')->assertOk();
+    }
+
+    public function test_quien_gestiona_usuarios_puede_listar_roles(): void
+    {
+        Sanctum::actingAs($this->userWith([]));
+        $this->getJson('/api/v1/roles')->assertForbidden();
+        $this->getJson('/api/v1/permisos')->assertForbidden();
+
+        Sanctum::actingAs($this->userWith(['users.manage']));
+        $this->getJson('/api/v1/roles')->assertOk();
+    }
+
+    public function test_sincronizar_personal_exige_permiso(): void
+    {
+        Sanctum::actingAs($this->userWith(['personal.view']));
+
+        $this->postJson('/api/v1/personal/sync-from-api')->assertForbidden();
     }
 
     public function test_sin_debug_no_se_expone_el_detalle_del_error(): void

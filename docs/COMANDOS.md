@@ -49,6 +49,10 @@ php artisan inspecciones:clean-duplicates --purge-trashed
 # Convierte fotos guardadas en base64 a archivos
 php artisan photos:migrate-base64 --dry-run
 php artisan photos:migrate-base64 --limit=100
+
+# Mueve las fotos del disco público antiguo al disco privado
+php artisan photos:make-private --dry-run
+php artisan photos:make-private
 ```
 
 Usa `--dry-run` antes de ejecutar estos comandos en producción.
