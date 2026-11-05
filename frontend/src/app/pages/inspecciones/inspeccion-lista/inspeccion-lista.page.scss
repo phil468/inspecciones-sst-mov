@@ -98,7 +98,7 @@ ion-badge {
 
 .deleted-item {
   opacity: 0.55;
-  background: linear-gradient(90deg, rgba(255,240,240,0.6), rgba(255,250,250,0.4));
+  background: rgba(var(--ion-color-danger-rgb), 0.08);
 }
 
 .deleted-badge {
@@ -106,13 +106,21 @@ ion-badge {
   font-size: 12px;
 }
 
+.sync-item-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ion-color-danger);
+  white-space: normal;
+}
+
 .sync-error-banner {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: rgba(255,230,230,0.95);
-  border: 1px solid rgba(200,60,60,0.2);
+  background: rgba(var(--ion-color-danger-rgb), 0.12);
+  border: 1px solid rgba(var(--ion-color-danger-rgb), 0.3);
   margin: 8px 12px;
   border-radius: 6px;
 }
@@ -133,8 +141,8 @@ ion-badge {
     padding: 0 10px;
     border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 6px;
-    color: var(--ion-color-dark);
-    background: var(--ion-color-light);
+    color: var(--ion-text-color);
+    background: var(--app-surface-muted);
   }
 }
 

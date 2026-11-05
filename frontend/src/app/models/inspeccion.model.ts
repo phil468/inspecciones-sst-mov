@@ -167,6 +167,8 @@ export interface Inspeccion {
   synced_at?: string;
   // Marca local para borrados pendientes de sincronización
   deleted?: boolean;
+  // Motivo del último intento fallido de sincronización (solo local)
+  sync_error?: string;
 
   // Relaciones (para visualización)
   empresa?: Empresa;

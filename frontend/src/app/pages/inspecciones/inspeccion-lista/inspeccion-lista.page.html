@@ -118,6 +118,10 @@
           {{ formatDateTime(inspeccion.fecha_hora_inspeccion) }}
         </p>
         <p class="tipo-text">{{ inspeccion.tipo_inspeccion }} · {{ getEstadoInspeccion(inspeccion) }}</p>
+        <p class="sync-item-error" *ngIf="inspeccion.sync_error">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          No sincronizada: {{ inspeccion.sync_error }}
+        </p>
       </ion-label>
 
       <div slot="end" class="item-end">

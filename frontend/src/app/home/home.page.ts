@@ -2,6 +2,7 @@ import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { SyncService } from '../services/sync.service';
 import { addIcons } from 'ionicons';
@@ -31,6 +32,7 @@ export class HomePage {
     sincronizados: 0,
     pendientes: 0,
   };
+  private syncSubscription?: Subscription;
 
   constructor(
     private router: Router,
@@ -51,7 +53,19 @@ export class HomePage {
 
   ionViewWillEnter() {
     this.loadUserData();
-    this.loadSyncStatus();
+
+    // Emite el estado actual al suscribirse y de nuevo al terminar cada
+    // sincronización, también las automáticas al recuperar la conexión.
+    this.syncSubscription = this.syncService.syncStatus$.subscribe((status) => {
+      if (!status.syncing) {
+        this.loadSyncStatus();
+      }
+    });
+  }
+
+  ionViewWillLeave() {
+    this.syncSubscription?.unsubscribe();
+    this.syncSubscription = undefined;
   }
 
   loadUserData() {

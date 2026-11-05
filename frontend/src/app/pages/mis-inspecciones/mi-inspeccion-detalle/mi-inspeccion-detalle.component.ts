@@ -43,6 +43,7 @@ import { AuthService } from '../../../services/auth.service';
 import { InspeccionService } from '../../../services/inspeccion.service';
 import { ApiService } from '../../../services/api.service';
 import { SyncService } from '../../../services/sync.service';
+import { ImageService } from '../../../services/image.service';
 import {
   Inspeccion,
   ResultadoInspeccion,
@@ -127,7 +128,8 @@ export class MiInspeccionDetalleComponent implements OnInit {
     private actionSheetController: ActionSheetController,
     private modalController: ModalController,
     private cdr: ChangeDetectorRef,
-    private syncService: SyncService
+    private syncService: SyncService,
+    private imageService: ImageService
   ) {
     addIcons({
       arrowBackOutline,
@@ -410,14 +412,17 @@ export class MiInspeccionDetalleComponent implements OnInit {
       });
 
       if (image.base64String) {
-        await this.enviarFotoFinal(resultado, image.base64String);
+        const foto = await this.imageService.optimizeDataUrl(
+          `data:image/${image.format || 'jpeg'};base64,${image.base64String}`
+        );
+        await this.enviarFotoFinal(resultado, foto);
       }
     } catch (error) {
       console.error('Error al tomar foto:', error);
     }
   }
 
-  async enviarFotoFinal(resultado: ResultadoConRol, base64: string) {
+  async enviarFotoFinal(resultado: ResultadoConRol, foto: string) {
     const loading = await this.loadingController.create({
       message: 'Subiendo foto...',
     });
@@ -426,9 +431,7 @@ export class MiInspeccionDetalleComponent implements OnInit {
     try {
       const response = await this.apiService.post(
         `/resultados/${resultado.id}/foto-final`,
-        {
-          foto: `data:image/jpeg;base64,${base64}`,
-        }
+        { foto }
       );
 
       if (response && response.success) {

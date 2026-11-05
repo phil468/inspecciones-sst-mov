@@ -57,6 +57,7 @@ import { ApiService } from '../../../services/api.service';
 import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { InspeccionService } from '../../../services/inspeccion.service';
+import { ImageService } from '../../../services/image.service';
 import {
   Inspeccion,
   TipoInspeccion,
@@ -179,6 +180,7 @@ export class InspeccionFormPage implements OnInit {
     private authService: AuthService,
     private networkService: NetworkService,
     private inspeccionService: InspeccionService,
+    private imageService: ImageService,
     private toastController: ToastController,
     private loadingController: LoadingController,
     private alertController: AlertController,
@@ -998,7 +1000,9 @@ export class InspeccionFormPage implements OnInit {
       });
 
       // La imagen viene como data URL (data:image/jpeg;base64,...)
-      const imageData = image.dataUrl;
+      const imageData = image.dataUrl
+        ? await this.imageService.optimizeDataUrl(image.dataUrl)
+        : undefined;
 
       if (!imageData) {
         await this.showToast('No se pudo capturar la imagen', 'danger');

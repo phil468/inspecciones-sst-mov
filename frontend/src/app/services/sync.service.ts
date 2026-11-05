@@ -11,6 +11,7 @@ import { ApiService } from './api.service';
 import { StorageService } from './storage.service';
 import { DatabaseService } from './database.service';
 import { AuthService } from './auth.service';
+import { ImageService } from './image.service';
 import { Registro, NetworkStatus, SyncStatus, SyncResult } from '../models';
 import { InspeccionSync } from '../models/inspeccion.model';
 import { environment } from '../../environments/environment';
@@ -45,6 +46,7 @@ export class SyncService {
     private storageService: StorageService,
     private databaseService: DatabaseService,
     private authService: AuthService,
+    private imageService: ImageService,
   ) {
     // Inicializar estado de red
     this.networkStatusSubject = new BehaviorSubject<NetworkStatus>({
@@ -214,7 +216,7 @@ export class SyncService {
 
       // 2. Sincronizar inspecciones pendientes (upload)
       console.log('📤 Sincronizando inspecciones pendientes...');
-      await this.syncInspecciones();
+      const inspeccionesFallidas = await this.syncInspecciones();
 
       // 3. Descargar catálogos actualizados
       console.log('📥 Descargando catálogos...');
@@ -243,16 +245,21 @@ export class SyncService {
         `✅ Sincronización completa - Registros pendientes: ${pendingRegistros}, Inspecciones pendientes: ${pendingInspecciones}`,
       );
 
+      const errorInspecciones =
+        inspeccionesFallidas > 0
+          ? `${inspeccionesFallidas} inspección(es) no se pudieron sincronizar. Se reintentará automáticamente.`
+          : null;
+
       this.updateSyncStatus({
         syncing: false,
         lastSync: new Date(),
         pendingCount,
-        error: null,
+        error: errorInspecciones,
       });
 
       return {
-        success: true,
-        message: 'Sincronización completada exitosamente',
+        success: !errorInspecciones,
+        message: errorInspecciones ?? 'Sincronización completada exitosamente',
         local_id: '',
       };
     } catch (error) {
@@ -389,12 +396,18 @@ export class SyncService {
   /**
    * Sincronizar inspecciones pendientes con el servidor
    */
-  async syncInspecciones(): Promise<void> {
+  /**
+   * Sube las inspecciones pendientes de una en una: el fallo de una no bloquea
+   * a las demás y queda registrado en `sync_error` para mostrarlo en la lista.
+   *
+   * @returns Cantidad de inspecciones que no se pudieron subir.
+   */
+  async syncInspecciones(): Promise<number> {
     const pendingInspecciones =
       await this.storageService.getPendingInspecciones();
 
     if (pendingInspecciones.length === 0) {
-      return;
+      return 0;
     }
 
     // Procesar eliminaciones locales primero (soft-deleted)
@@ -426,139 +439,203 @@ export class SyncService {
       }
     }
 
-    // Cargar relaciones para cada inspección pendiente
-    const inspeccionesConRelaciones: InspeccionSync[] = await Promise.all(
-      pendingInspecciones.map(async (inspeccion) => {
-        // IMPORTANTE: Usar local_id para buscar relaciones en IndexedDB
-        const areas = await this.databaseService.getInspeccionAreasByLocalId(
+    // Las eliminadas no se reenvían: el servidor las restauraría.
+    const porSubir = pendingInspecciones.filter((p) => p.deleted !== true);
+    let fallidas = 0;
+
+    for (const inspeccion of porSubir) {
+      try {
+        const payload = await this.prepararInspeccionParaSync(inspeccion);
+        await this.subirInspeccion(payload);
+      } catch (error) {
+        // Sin conexión con el servidor también fallarían las siguientes.
+        if (this.esErrorDeConexion(error)) {
+          throw error;
+        }
+
+        fallidas += 1;
+        console.error(
+          'Error sincronizando inspección:',
           inspeccion.local_id,
+          error,
         );
-        const inspectores =
-          await this.databaseService.getInspeccionInspectoresByLocalId(
-            inspeccion.local_id,
-          );
-        const resultados = await this.databaseService.getResultadosByLocalId(
-          inspeccion.local_id,
-        );
+        await this.registrarErrorDeSync(inspeccion.local_id, error);
+      }
+    }
 
-        // Transformar resultados para incluir visores y responsablesLevantamiento en formato correcto
-        const resultadosTransformados = resultados.map((r) => ({
-          ...r,
-          // Transformar visores: Personal[] -> { personal_id }[]
-          visores: (r.visores || []).map((v: any) => ({
-            personal_id: v.personal_id ?? v.id,
-          })),
-          // Transformar responsablesLevantamiento: Personal[] -> { personal_id }[]
-          responsablesLevantamiento: (r.responsablesLevantamiento || []).map(
-            (rl: any) => ({
-              personal_id: rl.personal_id ?? rl.id,
-            }),
-          ),
-        }));
+    return fallidas;
+  }
 
-        // Excluir el id auto-incremental de IndexedDB del payload enviado al servidor
-        // para evitar que el backend lo confunda con el id del servidor
-        const { id: _indexedDbId, ...inspeccionSinId } = inspeccion;
-
-        return {
-          ...inspeccionSinId,
-          // Transformar áreas al formato esperado por el backend: { area_id }
-          areas: areas.map((a) => ({ area_id: a.area_id })),
-          // Transformar inspectores al formato esperado: { personal_id, fecha_firma?, firma_digital? }
-          inspectores: inspectores.map((i) => ({
-            personal_id: i.personal_id,
-            fecha_firma: i.fecha_firma,
-            firma_digital: i.firma_digital,
-          })),
-          // Resultados con visores y responsables transformados
-          resultados: resultadosTransformados,
-        } as InspeccionSync;
-      }),
+  /**
+   * Arma el payload de una inspección y reduce las fotos que sigan sin optimizar.
+   */
+  private async prepararInspeccionParaSync(
+    inspeccion: any,
+  ): Promise<InspeccionSync> {
+    // IMPORTANTE: Usar local_id para buscar relaciones en IndexedDB
+    const areas = await this.databaseService.getInspeccionAreasByLocalId(
+      inspeccion.local_id,
+    );
+    const inspectores =
+      await this.databaseService.getInspeccionInspectoresByLocalId(
+        inspeccion.local_id,
+      );
+    const resultados = await this.databaseService.getResultadosByLocalId(
+      inspeccion.local_id,
     );
 
-    // LOG para depuración de relaciones
-    console.log(
-      '📤 Inspecciones a sincronizar:',
-      JSON.stringify(
-        inspeccionesConRelaciones.map((i) => ({
-          local_id: i.local_id,
-          resultados: i.resultados?.map((r) => ({
-            local_id: r.local_id,
-            responsable_id: r.responsable_id,
-            visores: r.visores,
-            responsablesLevantamiento: r.responsablesLevantamiento,
-          })),
-        })),
-        null,
-        2,
+    for (const resultado of resultados as any[]) {
+      await this.optimizarFotosDeResultado(resultado);
+    }
+
+    // Transformar resultados para incluir visores y responsablesLevantamiento en formato correcto
+    const resultadosTransformados = resultados.map((r) => ({
+      ...r,
+      // Transformar visores: Personal[] -> { personal_id }[]
+      visores: (r.visores || []).map((v: any) => ({
+        personal_id: v.personal_id ?? v.id,
+      })),
+      // Transformar responsablesLevantamiento: Personal[] -> { personal_id }[]
+      responsablesLevantamiento: (r.responsablesLevantamiento || []).map(
+        (rl: any) => ({
+          personal_id: rl.personal_id ?? rl.id,
+        }),
       ),
-    );
+    }));
 
-    try {
-      const response = await this.apiService
-        .syncInspecciones(inspeccionesConRelaciones)
-        .toPromise();
+    // Excluir el id auto-incremental de IndexedDB del payload enviado al servidor
+    // para evitar que el backend lo confunda con el id del servidor
+    const { id: _indexedDbId, sync_error: _syncError, ...inspeccionSinId } =
+      inspeccion;
 
-      if (!response) {
-        throw new Error('No se recibió respuesta del servidor');
+    return {
+      ...inspeccionSinId,
+      // Transformar áreas al formato esperado por el backend: { area_id }
+      areas: areas.map((a) => ({ area_id: a.area_id })),
+      // Transformar inspectores al formato esperado: { personal_id, fecha_firma?, firma_digital? }
+      inspectores: inspectores.map((i) => ({
+        personal_id: i.personal_id,
+        fecha_firma: i.fecha_firma,
+        firma_digital: i.firma_digital,
+      })),
+      // Resultados con visores y responsables transformados
+      resultados: resultadosTransformados,
+    } as InspeccionSync;
+  }
+
+  private async optimizarFotosDeResultado(resultado: any): Promise<void> {
+    const cambios: any = {};
+
+    for (const campo of [
+      'registro_fotografico_inicial',
+      'registro_fotografico_final',
+    ]) {
+      const original = resultado[campo];
+      if (!original) {
+        continue;
       }
 
-      // Marcar inspecciones exitosas como sincronizadas
-      if (
-        response.data?.sincronizados &&
-        response.data.sincronizados.length > 0
-      ) {
-        for (const exitoso of response.data.sincronizados) {
-          await this.storageService.markInspeccionAsSynced(
-            exitoso.local_id,
-            exitoso.server_id!,
-          );
-        }
+      const optimizada = await this.imageService.optimizeDataUrl(original);
+      if (optimizada !== original) {
+        resultado[campo] = optimizada;
+        cambios[campo] = optimizada;
+      }
+    }
+
+    if (resultado.id && Object.keys(cambios).length > 0) {
+      await this.databaseService.resultados_inspeccion.update(
+        resultado.id,
+        cambios,
+      );
+    }
+  }
+
+  private async subirInspeccion(payload: InspeccionSync): Promise<void> {
+    const response = await this.apiService
+      .syncInspecciones([payload])
+      .toPromise();
+
+    if (!response) {
+      throw new Error('No se recibió respuesta del servidor');
+    }
+
+    // Marcar inspecciones exitosas como sincronizadas
+    for (const exitoso of response.data?.sincronizados ?? []) {
+      await this.storageService.markInspeccionAsSynced(
+        exitoso.local_id,
+        exitoso.server_id!,
+      );
+      await this.limpiarErrorDeSync(exitoso.local_id);
+    }
+
+    const errores = response.data?.errores ?? [];
+    const conflictos: SyncConflict[] = [];
+
+    for (const error of errores as any[]) {
+      if (!error.conflict) {
+        throw new Error(error.message || 'El servidor rechazó la inspección');
       }
 
       // Manejar conflictos (inspecciones rechazadas por ser más antiguas)
-      if (response.data?.errores && response.data.errores.length > 0) {
-        const conflictos: SyncConflict[] = [];
+      console.warn(
+        `⚠️ Conflicto detectado en inspección ${error.local_id}:`,
+        error.message,
+      );
 
-        for (const error of response.data.errores) {
-          if ((error as any).conflict) {
-            console.warn(
-              `⚠️ Conflicto detectado en inspección ${error.local_id}:`,
-              error.message,
-            );
+      conflictos.push({
+        local_id: error.local_id,
+        server_id: error.server_id,
+        message:
+          error.message || 'La inspección en el servidor es más reciente',
+        server_updated_at: error.server_updated_at,
+        client_updated_at: error.client_updated_at,
+      });
 
-            const conflicto: SyncConflict = {
-              local_id: error.local_id,
-              server_id: (error as any).server_id,
-              message:
-                error.message || 'La inspección en el servidor es más reciente',
-              server_updated_at: (error as any).server_updated_at,
-              client_updated_at: (error as any).client_updated_at,
-            };
-
-            conflictos.push(conflicto);
-
-            // Descargar la versión del servidor para actualizar la inspección local
-            try {
-              await this.downloadAndUpdateConflictedInspeccion(error.local_id);
-            } catch (downloadError) {
-              console.error(
-                'Error descargando inspección en conflicto:',
-                downloadError,
-              );
-            }
-          }
-        }
-
-        // Emitir conflictos para que la UI los maneje
-        if (conflictos.length > 0) {
-          this.conflictsSubject.next(conflictos);
-        }
+      // Descargar la versión del servidor para actualizar la inspección local
+      try {
+        await this.downloadAndUpdateConflictedInspeccion(error.local_id);
+      } catch (downloadError) {
+        console.error(
+          'Error descargando inspección en conflicto:',
+          downloadError,
+        );
       }
-    } catch (error) {
-      console.error('Error sincronizando inspecciones:', error);
-      throw error;
     }
+
+    // Emitir conflictos para que la UI los maneje
+    if (conflictos.length > 0) {
+      this.conflictsSubject.next(conflictos);
+    }
+  }
+
+  private esErrorDeConexion(error: unknown): boolean {
+    const nombre = (error as any)?.name ?? '';
+    const mensaje = (error as any)?.message ?? '';
+    return nombre === 'TimeoutError' || /^Error 0\b/.test(mensaje);
+  }
+
+  private async registrarErrorDeSync(
+    localId: string,
+    error: unknown,
+  ): Promise<void> {
+    const mensaje = (error as any)?.message ?? 'Error desconocido';
+    const sync_error = /\b413\b/.test(mensaje)
+      ? 'Las fotos superan el tamaño que admite el servidor.'
+      : mensaje;
+
+    await this.databaseService.inspecciones
+      .where('local_id')
+      .equals(localId)
+      .modify({ sync_error });
+  }
+
+  private async limpiarErrorDeSync(localId: string): Promise<void> {
+    await this.databaseService.inspecciones
+      .where('local_id')
+      .equals(localId)
+      .modify((inspeccion: any) => {
+        delete inspeccion.sync_error;
+      });
   }
 
   /**
@@ -682,6 +759,17 @@ export class SyncService {
         const inspeccionesLocales =
           await this.storageService.getAllInspecciones();
 
+        // Las pendientes no se tocan: la versión del servidor borraría sus
+        // cambios locales. Se actualizarán cuando logren subirse.
+        const pendientes = new Set(
+          inspeccionesLocales
+            .filter((local: any) => !local.synced)
+            .map((local: any) => local.local_id),
+        );
+        const inspeccionesDelServidor = inspecciones.filter(
+          (i: any) => !pendientes.has(i.local_id),
+        );
+
         // Limpiar duplicados por local_id (mantener el más reciente)
         const localIdsVistos = new Set<string>();
         const duplicados: number[] = [];
@@ -706,7 +794,7 @@ export class SyncService {
         }
 
         // Mapear inspecciones del servidor con los datos locales
-        const inspeccionesParaGuardar = inspecciones.map((i: any) => {
+        const inspeccionesParaGuardar = inspeccionesDelServidor.map((i: any) => {
           // Buscar si ya existe localmente por local_id
           const existente = inspeccionesLocales.find(
             (local: any) => local.local_id === i.local_id,
@@ -750,7 +838,7 @@ export class SyncService {
         );
 
         // Guardar las relaciones en sus tablas separadas
-        await this.guardarRelacionesInspecciones(inspecciones);
+        await this.guardarRelacionesInspecciones(inspeccionesDelServidor);
       }
 
       // ── Procesar tombstones (inspecciones eliminadas en el servidor) ──
