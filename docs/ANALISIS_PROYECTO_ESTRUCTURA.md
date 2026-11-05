@@ -33,7 +33,7 @@ Patron clave:
 - `routes/`: rutas API y web.
 - `database/`: migraciones y seeders.
 - `frontend/`: app Ionic/Angular.
-- `docs` y `*.md`: guias tecnicas, despliegue y funcionales.
+- `docs/`: guias tecnicas, despliegue y funcionales.
 
 ### Backend (Laravel)
 
@@ -111,7 +111,7 @@ Implementacion observada:
 
 ## 7) Notificaciones y aprobaciones
 
-- Push notifications con FCM (registro y desactivacion de tokens por usuario/dispositivo).
+- Push notifications: aun no implementadas de punta a punta (ver `PUSH_NOTIFICATIONS.md`).
 - Endpoints dedicados en `push-notifications/*`.
 - Flujo de aprobacion de fotos inicial/final en resultados de inspeccion.
 
@@ -134,7 +134,6 @@ Frontend:
 
 ## 9) Observaciones importantes
 
-- El repositorio contiene documentacion historica de "calibracion" y documentacion actual de "inspecciones SST".
 - El codigo activo (rutas, modelos y frontend) confirma que el foco actual es Inspecciones SST con capacidades offline-first y notificaciones.
 - Hay una base madura para operacion en campo con baja conectividad.
 
