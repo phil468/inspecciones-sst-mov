@@ -20,7 +20,7 @@
   </div>
 
   <div *ngIf="!loading && inspecciones.length > 0">
-    <ion-card *ngFor="let inspeccion of inspecciones" class="inspeccion-card" (click)="verDetalle(inspeccion)">
+    <ion-card *ngFor="let inspeccion of inspeccionesVisibles" class="inspeccion-card" (click)="verDetalle(inspeccion)">
       <ion-card-content>
         <ion-grid class="ion-no-padding">
           <ion-row>
@@ -76,6 +76,10 @@
       </div> -->
     </ion-card>
   </div>
+
+  <ion-infinite-scroll [disabled]="!hayMasInspecciones" (ionInfinite)="mostrarMas($event)">
+    <ion-infinite-scroll-content loadingText="Cargando más inspecciones..."></ion-infinite-scroll-content>
+  </ion-infinite-scroll>
 
   <div class="ion-padding ion-text-center" *ngIf="!loading && inspecciones.length === 0">
     <ion-icon name="document-outline" size="large" color="medium"></ion-icon>

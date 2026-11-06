@@ -22,6 +22,8 @@ import {
   IonIcon,
   IonTitle,
   IonContent,
+  IonInfiniteScroll,
+  IonInfiniteScrollContent,
   IonRefresher,
   IonRefresherContent,
   IonSpinner,
@@ -33,6 +35,8 @@ import {
   IonRow,
   IonText,
 } from '@ionic/angular/standalone';
+
+const INSPECCIONES_POR_TANDA = 20;
 
 interface InspeccionConResultados extends Inspeccion {
   resultados?: ResultadoInspeccion[];
@@ -53,6 +57,8 @@ interface InspeccionConResultados extends Inspeccion {
     IonIcon,
     IonTitle,
     IonContent,
+    IonInfiniteScroll,
+    IonInfiniteScrollContent,
     IonRefresher,
     IonRefresherContent,
     IonSpinner,
@@ -67,6 +73,7 @@ interface InspeccionConResultados extends Inspeccion {
 })
 export class MisInspeccionesComponent implements OnInit {
   inspecciones: InspeccionConResultados[] = [];
+  inspeccionesVisibles: InspeccionConResultados[] = [];
   loading = true;
   currentUser: any;
 
@@ -106,6 +113,7 @@ export class MisInspeccionesComponent implements OnInit {
 
       // Filtrar según el rol del usuario
       this.inspecciones = this.filtrarInspeccionesPorRol(inspeccionesConResultados);
+      this.inspeccionesVisibles = this.inspecciones.slice(0, INSPECCIONES_POR_TANDA);
     } catch (error) {
       console.error('Error al cargar inspecciones:', error);
     } finally {
@@ -212,6 +220,19 @@ export class MisInspeccionesComponent implements OnInit {
 
   verDetalle(inspeccion: Inspeccion) {
     this.navController.navigateForward(`/mis-inspecciones/${inspeccion.server_id}`);
+  }
+
+  get hayMasInspecciones(): boolean {
+    return this.inspeccionesVisibles.length < this.inspecciones.length;
+  }
+
+  /** Los datos ya están en el dispositivo: solo se limita cuántas tarjetas se dibujan. */
+  mostrarMas(event: any) {
+    this.inspeccionesVisibles = this.inspecciones.slice(
+      0,
+      this.inspeccionesVisibles.length + INSPECCIONES_POR_TANDA,
+    );
+    event.target.complete();
   }
 
   async doRefresh(event: any) {

@@ -83,6 +83,7 @@ La regla es simple: gana la versión más reciente del servidor. No hay una fusi
 ## Límites conocidos
 
 - La descarga no es incremental: trae el conjunto completo cada vez.
+- Mis Inspecciones lee todo desde IndexedDB y dibuja 20 tarjetas por tanda al hacer scroll. No pagina en el servidor, para seguir funcionando sin conexión.
 - La API admite 60 peticiones por minuto por usuario. Una sincronización muy grande puede cortarse con 429 y continuar después.
 - IndexedDB puede vaciarse si el sistema se queda sin espacio o el usuario borra los datos del navegador.
 
