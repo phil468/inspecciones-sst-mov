@@ -9,7 +9,7 @@ import {
 import { Network } from '@capacitor/network';
 import { ApiService } from './api.service';
 import { StorageService } from './storage.service';
-import { DatabaseService } from './database.service';
+import { CATALOGOS_DESCARGA_KEY, DatabaseService } from './database.service';
 import { AuthService } from './auth.service';
 import { ImageService } from './image.service';
 import { Registro, NetworkStatus, SyncStatus, SyncResult } from '../models';
@@ -24,6 +24,10 @@ export interface SyncConflict {
   client_updated_at: string;
   registro?: any;
 }
+
+const DESCARGA_KEY = 'inspecciones_descarga';
+const DESCARGA_COMPLETA_CADA_MS = 24 * 60 * 60 * 1000;
+const CATALOGOS_CADA_MS = 60 * 60 * 1000;
 
 @Injectable({
   providedIn: 'root',
@@ -185,7 +189,9 @@ export class SyncService {
   /**
    * Sincronizar todos los datos
    */
-  async syncAll(): Promise<SyncResult> {
+  async syncAll(
+    { completa = false }: { completa?: boolean } = {},
+  ): Promise<SyncResult> {
     const now = new Date().toLocaleTimeString();
     console.log(`🔄 [${now}] Iniciando sincronización completa...`);
 
@@ -219,8 +225,10 @@ export class SyncService {
       const inspeccionesFallidas = await this.syncInspecciones();
 
       // 3. Descargar catálogos actualizados
-      console.log('📥 Descargando catálogos...');
-      await this.downloadCatalogos();
+      if (completa || this.catalogosVencidos()) {
+        console.log('📥 Descargando catálogos...');
+        await this.downloadCatalogos({ completa });
+      }
 
       // 4. Propagar eliminaciones entre dispositivos (tombstones)
       // Endpoint ligero que descarga solo los local_id de inspecciones eliminadas
@@ -233,7 +241,7 @@ export class SyncService {
       // Se ejecuta DESPUÉS de subir y procesar tombstones para que el estado local
       // refleje los datos más recientes del servidor (incluye cambios de otros dispositivos)
       console.log('📥 Descargando inspecciones del servidor...');
-      await this.downloadInspecciones();
+      await this.downloadInspecciones({ completa });
 
       // 6. Actualizar contador de pendientes
       const pendingRegistros =
@@ -377,20 +385,81 @@ export class SyncService {
   /**
    * Descargar catálogos actualizados del servidor
    */
-  async downloadCatalogos(): Promise<boolean> {
+  async downloadCatalogos(
+    { completa = false }: { completa?: boolean } = {},
+  ): Promise<boolean> {
     try {
-      const response = await this.apiService.getCatalogos().toPromise();
+      const guardado = this.leerCatalogos();
+      const usarVersiones =
+        !completa &&
+        !!guardado &&
+        Date.now() - guardado.ultimaCompleta <= DESCARGA_COMPLETA_CADA_MS;
+      const versiones = usarVersiones
+        ? await this.versionesConDatosLocales(guardado.versiones)
+        : {};
+
+      const response: any = await this.apiService
+        .getCatalogos(versiones)
+        .toPromise();
 
       if (!response || !response.data) {
         throw new Error('No se recibieron catálogos del servidor');
       }
 
       await this.storageService.saveCatalogos(response.data);
+
+      if (response.versiones) {
+        localStorage.setItem(
+          CATALOGOS_DESCARGA_KEY,
+          JSON.stringify({
+            versiones: response.versiones,
+            ultima: Date.now(),
+            ultimaCompleta: usarVersiones
+              ? guardado.ultimaCompleta
+              : Date.now(),
+          }),
+        );
+      }
+
       return true;
     } catch (error) {
       console.error('Error descargando catálogos:', error);
       return false;
     }
+  }
+
+  private catalogosVencidos(): boolean {
+    const guardado = this.leerCatalogos();
+    return !guardado || Date.now() - guardado.ultima > CATALOGOS_CADA_MS;
+  }
+
+  private leerCatalogos(): {
+    versiones: Record<string, string>;
+    ultima: number;
+    ultimaCompleta: number;
+  } | null {
+    try {
+      return JSON.parse(localStorage.getItem(CATALOGOS_DESCARGA_KEY) ?? 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  /** Si una tabla local quedó vacía, se omite su versión para volver a pedirla. */
+  private async versionesConDatosLocales(
+    versiones: Record<string, string>,
+  ): Promise<Record<string, string>> {
+    const validas: Record<string, string> = {};
+
+    for (const [nombre, version] of Object.entries(versiones)) {
+      const tabla = (this.databaseService as any)[nombre];
+
+      if (tabla && (await tabla.count()) > 0) {
+        validas[nombre] = version;
+      }
+    }
+
+    return validas;
   }
 
   /**
@@ -721,8 +790,12 @@ export class SyncService {
   /**
    * Descargar inspecciones del servidor
    */
-  async downloadInspecciones(): Promise<void> {
+  async downloadInspecciones(
+    { completa = false }: { completa?: boolean } = {},
+  ): Promise<void> {
     try {
+      const desde = await this.cursorDeDescarga(completa);
+      let cursor: string | undefined;
       const perPage = 250;
       let page = 1;
       let lastPage = 1;
@@ -731,8 +804,11 @@ export class SyncService {
 
       do {
         const response: any = await this.apiService
-          .downloadInspecciones(page, perPage)
+          .downloadInspecciones(page, perPage, desde)
           .toPromise();
+
+        // El de la primera página: lo que cambie después entra en la siguiente descarga.
+        cursor ??= response?.timestamp;
 
         if (response?.data?.length) {
           inspecciones.push(...response.data);
@@ -851,10 +927,57 @@ export class SyncService {
       if (deletedList && Array.isArray(deletedList) && deletedList.length > 0) {
         await this.processDeletedTombstones(deletedList);
       }
+
+      // Solo al terminar: si algo falla, se reintenta desde el cursor anterior.
+      this.guardarDescarga(cursor, !desde);
     } catch (error) {
       console.error('Error descargando inspecciones:', error);
       throw error;
     }
+  }
+
+  /**
+   * Devuelve desde cuándo pedir cambios, o undefined para una descarga completa.
+   * La completa cubre lo que un cursor no detecta, como acceso nuevo a inspecciones
+   * antiguas por un cambio de rol.
+   */
+  private async cursorDeDescarga(completa: boolean): Promise<string | undefined> {
+    const guardado = this.leerDescarga();
+
+    if (completa || !guardado?.cursor) {
+      return undefined;
+    }
+
+    if (Date.now() - guardado.ultimaCompleta > DESCARGA_COMPLETA_CADA_MS) {
+      return undefined;
+    }
+
+    const locales = await this.databaseService.inspecciones.count();
+    return locales > 0 ? guardado.cursor : undefined;
+  }
+
+  private leerDescarga(): { cursor: string; ultimaCompleta: number } | null {
+    try {
+      return JSON.parse(localStorage.getItem(DESCARGA_KEY) ?? 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  private guardarDescarga(cursor: string | undefined, completa: boolean): void {
+    if (!cursor) {
+      return;
+    }
+
+    localStorage.setItem(
+      DESCARGA_KEY,
+      JSON.stringify({
+        cursor,
+        ultimaCompleta: completa
+          ? Date.now()
+          : (this.leerDescarga()?.ultimaCompleta ?? 0),
+      }),
+    );
   }
 
   /**
@@ -1286,7 +1409,7 @@ export class SyncService {
    * Forzar sincronización manual
    */
   async forceSyncNow(): Promise<SyncResult> {
-    return await this.syncAll();
+    return await this.syncAll({ completa: true });
   }
 
   /**
@@ -1321,6 +1444,8 @@ export class SyncService {
   async clearSyncData(): Promise<void> {
     await this.storageService.clearAll();
     localStorage.removeItem('last_sync');
+    localStorage.removeItem(DESCARGA_KEY);
+    localStorage.removeItem(CATALOGOS_DESCARGA_KEY);
     this.updateSyncStatus({
       lastSync: null,
       pendingCount: 0,
@@ -1375,7 +1500,7 @@ export class SyncService {
 
       // Descargar todas las inspecciones y actualizar
       // (Una optimización sería tener un endpoint para obtener una sola inspección)
-      await this.downloadInspecciones();
+      await this.downloadInspecciones({ completa: true });
 
       console.log(
         `✅ Inspección ${localId} actualizada con la versión del servidor`,

@@ -425,7 +425,8 @@ export class InspeccionListaPage implements OnInit {
     await loading.present();
 
     try {
-      const result: any = await this.syncService.syncAll();
+      // Manual: descarga todo, por si el usuario detecta datos desactualizados.
+      const result: any = await this.syncService.syncAll({ completa: true });
 
       if (result && result.success) {
         await this.showToast('Sincronización completa', 'success');

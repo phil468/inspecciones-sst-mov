@@ -108,6 +108,7 @@ export class AreasListaPage implements OnInit {
         }>('/areas?solo_activas=false');
         if (response.success) {
           this.areas = response.data;
+          this.databaseService.invalidarVersionesCatalogos();
           await this.databaseService.areas.clear();
           await this.databaseService.areas.bulkAdd(this.areas);
         }

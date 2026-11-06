@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\Log;
 
 class SyncController extends Controller
 {
+    /** Repite este margen en cada descarga para no perder transacciones que confirmaron tarde. */
+    private const MARGEN_DESCARGA_MINUTOS = 5;
+
     /**
      * Sincronizar registros pendientes desde el cliente
      * Recibe un array de registros creados offline y los almacena en el servidor
@@ -250,10 +253,14 @@ class SyncController extends Controller
                     ->get(),
             ];
 
+            $recibidas = $request->input('versiones', []);
+            [$cambiados, $versiones] = $this->filtrarCatalogosCambiados($catalogos, is_array($recibidas) ? $recibidas : []);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Catálogos descargados exitosamente',
-                'data' => $catalogos,
+                'data' => (object) $cambiados,
+                'versiones' => $versiones,
                 'timestamp' => now()->toIso8601String(),
             ]);
         } catch (\Exception $e) {
@@ -621,6 +628,12 @@ class SyncController extends Controller
         }
 
         try {
+            // Antes de consultar: lo que cambie durante la descarga entra en la siguiente.
+            $inicioDescarga = now();
+            $desde = $request->filled('ultima_sincronizacion')
+                ? \Carbon\Carbon::parse($request->ultima_sincronizacion)->subMinutes(self::MARGEN_DESCARGA_MINUTOS)
+                : null;
+
             // Verificar si el usuario tiene rol de administrador, supervisor o operador
             $esAdminOSupervisor = $user->hasRole('administrador') || $user->hasRole('supervisor') || $user->hasRole('operador');
 
@@ -650,9 +663,9 @@ class SyncController extends Controller
             ])
                 ->orderBy('fecha_hora_inspeccion', 'desc');
 
-            // Si se proporciona última sincronización, solo enviar las más recientes
-            if ($request->filled('ultima_sincronizacion')) {
-                $query->where('updated_at', '>', $request->ultima_sincronizacion);
+            // Si se proporciona última sincronización, solo enviar lo que cambió en el servidor
+            if ($desde) {
+                $query->modificadasDesde($desde);
             }
 
             $perPage = (int) $request->input('per_page', $request->input('limit', 250));
@@ -661,15 +674,13 @@ class SyncController extends Controller
             $inspecciones = collect($inspeccionesPaginator->items());
 
             // ── Tombstones: inspecciones eliminadas para propagar deletes a otros dispositivos ──
+            // Para todos los usuarios: solo son identificadores, y cualquier
+            // participante puede tener una copia local que debe eliminar.
             $deletedQuery = Inspeccion::onlyTrashed()
                 ->select('local_id', 'deleted_at');
 
-            if (!$esAdminOSupervisor) {
-                $deletedQuery->where('user_id', $user->id);
-            }
-
-            if ($request->filled('ultima_sincronizacion')) {
-                $deletedQuery->where('deleted_at', '>', $request->ultima_sincronizacion);
+            if ($desde) {
+                $deletedQuery->where('deleted_at', '>', $desde);
             }
 
             $deletedInspecciones = $deletedQuery
@@ -689,7 +700,7 @@ class SyncController extends Controller
                     'current_page' => $inspeccionesPaginator->currentPage(),
                     'last_page' => $inspeccionesPaginator->lastPage(),
                 ],
-                'timestamp' => now()->toIso8601String(),
+                'timestamp' => $inicioDescarga->toIso8601String(),
             ]);
         } catch (\Exception $e) {
             return response()->json([
@@ -768,17 +779,9 @@ class SyncController extends Controller
      */
     public function getDeletedInspecciones(Request $request)
     {
-        $user = $request->user();
-
         try {
-            $esAdminOSupervisor = $user->hasRole('administrador') || $user->hasRole('supervisor') || $user->hasRole('operador');
-
             $query = Inspeccion::onlyTrashed()
                 ->select('local_id', 'deleted_at');
-
-            if (!$esAdminOSupervisor) {
-                $query->where('user_id', $user->id);
-            }
 
             // Filtrar por fecha para no devolver tombstones antiguos innecesariamente
             if ($request->filled('since')) {
@@ -802,9 +805,39 @@ class SyncController extends Controller
     }
 
     /**
+     * Compara la huella de cada catálogo con la que tiene el dispositivo. Al usar
+     * el contenido detecta cualquier cambio, también bajas y escrituras directas.
+     *
+     * @return array{0: array, 1: array<string, string>} Catálogos cambiados y todas las versiones
+     */
+    private function filtrarCatalogosCambiados(array $catalogos, array $recibidas): array
+    {
+        $cambiados = [];
+        $versiones = [];
+
+        foreach ($catalogos as $nombre => $items) {
+            $versiones[$nombre] = md5($items->toJson());
+
+            if (($recibidas[$nombre] ?? null) !== $versiones[$nombre]) {
+                $cambiados[$nombre] = $items;
+            }
+        }
+
+        return [$cambiados, $versiones];
+    }
+
+    /**
      * Sincronizar relaciones de una inspección (áreas, inspectores, resultados)
      */
     private function sincronizarRelaciones(Inspeccion $inspeccion, array $data)
+    {
+        $this->guardarRelaciones($inspeccion, $data);
+
+        // Las relaciones no pasan por los eventos del modelo Inspeccion.
+        Inspeccion::marcarCambio($inspeccion->id);
+    }
+
+    private function guardarRelaciones(Inspeccion $inspeccion, array $data)
     {
         // 1. Sincronizar áreas
         if (isset($data['areas']) && is_array($data['areas'])) {

@@ -150,7 +150,7 @@ export class AuthCallbackPage implements OnInit {
         console.log('✅ Catálogos descargados');
 
         loading.message = 'Descargando inspecciones...';
-        await this.syncService.downloadInspecciones();
+        await this.syncService.downloadInspecciones({ completa: true });
         console.log('✅ Inspecciones descargadas');
 
         loading.message = 'Descargando registros...';

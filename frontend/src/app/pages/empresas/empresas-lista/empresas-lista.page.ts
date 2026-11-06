@@ -91,6 +91,7 @@ export class EmpresasListaPage implements OnInit {
           this.empresas = response.data;
           // Guardar en IndexedDB para uso offline
           await this.databaseService.transaction('rw', this.databaseService.empresas, async () => {
+            this.databaseService.invalidarVersionesCatalogos();
             await this.databaseService.empresas.clear();
             await this.databaseService.empresas.bulkPut(response.data);
           });

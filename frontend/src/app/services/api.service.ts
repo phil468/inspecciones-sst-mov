@@ -172,10 +172,19 @@ export class ApiService {
   /**
    * Obtener todos los catálogos
    */
-  getCatalogos(): Observable<ApiResponse<Catalogos>> {
+  getCatalogos(
+    versiones: Record<string, string> = {},
+  ): Observable<ApiResponse<Partial<Catalogos>>> {
+    let params = new HttpParams();
+
+    for (const [nombre, version] of Object.entries(versiones)) {
+      params = params.set(`versiones[${nombre}]`, version);
+    }
+
     return this.http
-      .get<ApiResponse<Catalogos>>(`${this.baseUrl}/sync/catalogos`, {
+      .get<ApiResponse<Partial<Catalogos>>>(`${this.baseUrl}/sync/catalogos`, {
         headers: this.getHeaders(),
+        params,
       })
       .pipe(
         timeout(this.timeout),
@@ -426,10 +435,15 @@ export class ApiService {
   downloadInspecciones(
     page: number = 1,
     perPage: number = 250,
+    desde?: string,
   ): Observable<ApiResponse<Inspeccion[]>> {
-    const params = new HttpParams()
+    let params = new HttpParams()
       .set('page', page.toString())
       .set('per_page', perPage.toString());
+
+    if (desde) {
+      params = params.set('ultima_sincronizacion', desde);
+    }
 
     return this.http
       .get<ApiResponse<Inspeccion[]>>(`${this.baseUrl}/sync/inspecciones`, {

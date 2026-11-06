@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Helpers\ImageHelper;
 use App\Http\Controllers\Api\InspeccionController;
+use App\Http\Controllers\Api\SyncController;
 use App\Models\Inspeccion;
 use App\Models\Permission;
 use App\Models\Personal;
@@ -114,6 +115,7 @@ class SecurityHardeningTest extends TestCase
             $table->id();
             $table->string('local_id')->unique();
             $table->foreignId('user_id');
+            $table->timestamp('server_updated_at')->nullable();
             foreach (['empresa_id', 'area_id', 'fundo_id'] as $column) {
                 $table->unsignedBigInteger($column)->nullable();
             }
@@ -574,6 +576,100 @@ class SecurityHardeningTest extends TestCase
         $this->expectExceptionMessage('ADMIN_INITIAL_PASSWORD');
 
         $this->conClaveInicial(null, fn () => (new UsersSeeder())->run());
+    }
+
+    public function test_editar_una_inspeccion_entra_en_la_descarga(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $this->travel(1)->hours();
+        $cursor = now();
+        $this->travel(1)->minutes();
+
+        $inspeccion->update(['comentario' => 'editada']);
+
+        $this->assertTrue(Inspeccion::modificadasDesde($cursor)->whereKey($inspeccion->id)->exists());
+    }
+
+    public function test_cambiar_solo_las_relaciones_entra_en_la_descarga(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $updatedAt = $inspeccion->fresh()->updated_at;
+        $this->travel(1)->hours();
+        $cursor = now();
+        $this->travel(1)->minutes();
+
+        // Es lo que hace la sincronización al terminar de guardar las relaciones.
+        Inspeccion::marcarCambio($inspeccion->id);
+
+        $this->assertTrue(Inspeccion::modificadasDesde($cursor)->whereKey($inspeccion->id)->exists());
+        $this->assertEquals($updatedAt, $inspeccion->fresh()->updated_at);
+    }
+
+    public function test_cambiar_un_resultado_entra_en_la_descarga_sin_tocar_updated_at(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $resultado = ResultadoInspeccion::create(['inspeccion_id' => $inspeccion->id]);
+        $updatedAt = $inspeccion->fresh()->updated_at;
+        $this->travel(1)->hours();
+        $cursor = now();
+        $this->travel(1)->minutes();
+
+        $resultado->update(['foto_inicial_estado' => 'aprobada']);
+
+        $this->assertTrue(Inspeccion::modificadasDesde($cursor)->whereKey($inspeccion->id)->exists());
+        $this->assertEquals($updatedAt, $inspeccion->fresh()->updated_at);
+    }
+
+    public function test_eliminar_un_resultado_entra_en_la_descarga(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $resultado = ResultadoInspeccion::create(['inspeccion_id' => $inspeccion->id]);
+        $this->travel(1)->hours();
+        $cursor = now();
+        $this->travel(1)->minutes();
+
+        $resultado->delete();
+
+        $this->assertTrue(Inspeccion::modificadasDesde($cursor)->whereKey($inspeccion->id)->exists());
+    }
+
+    public function test_una_inspeccion_sin_cambios_no_entra_en_la_descarga(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $this->travel(1)->hours();
+
+        $this->assertFalse(Inspeccion::modificadasDesde(now())->whereKey($inspeccion->id)->exists());
+    }
+
+    public function test_un_borrado_llega_a_quien_no_creo_la_inspeccion(): void
+    {
+        $inspeccion = $this->inspeccion($this->userWith([]));
+        $inspeccion->delete();
+        Sanctum::actingAs($this->userWith([]));
+
+        $this->getJson('/api/v1/sync/inspecciones/deleted')
+            ->assertOk()
+            ->assertJsonPath('data.0.local_id', $inspeccion->local_id)
+            ->assertJsonMissingPath('data.0.numero_registro');
+    }
+
+    public function test_solo_se_devuelven_los_catalogos_cambiados(): void
+    {
+        $filtrar = new ReflectionMethod(SyncController::class, 'filtrarCatalogosCambiados');
+        $filtrar->setAccessible(true);
+        $controller = app(SyncController::class);
+        $catalogos = ['areas' => collect([['id' => 1]]), 'cargos' => collect([['id' => 2]])];
+
+        [$primera, $versiones] = $filtrar->invoke($controller, $catalogos, []);
+        $this->assertSame(['areas', 'cargos'], array_keys($primera));
+
+        [$sinCambios] = $filtrar->invoke($controller, $catalogos, $versiones);
+        $this->assertSame([], $sinCambios);
+
+        $catalogos['cargos'] = collect();
+        [$conBaja, $nuevas] = $filtrar->invoke($controller, $catalogos, $versiones);
+        $this->assertSame(['cargos'], array_keys($conBaja));
+        $this->assertNotSame($versiones['cargos'], $nuevas['cargos']);
     }
 
     public function test_crear_y_editar_por_api_exige_permiso(): void

@@ -64,9 +64,26 @@ El error se guarda en `sync_error` y se muestra en la lista de inspecciones. Se 
 
 La descarga trae inspecciones de `GET /sync/inspecciones`, página por página, y catálogos de `GET /sync/catalogos`.
 
+La descarga de inspecciones es incremental: la app envía `ultima_sincronizacion` y recibe solo lo que cambió. Se apoya en dos reglas:
+
+- **Marca propia:** el filtro usa `server_updated_at`, que cambia con la inspección, sus resultados y sus relaciones. `updated_at` no sirve para esto, porque no cambia al aprobar una foto ni al modificar relaciones. Se conserva para detectar conflictos.
+- **Cursor del servidor:** la app guarda el `timestamp` de la respuesta, tomado antes de consultar, en `inspecciones_descarga`. El cursor solo avanza si la descarga termina bien, y el servidor repite 5 minutos para no perder transacciones que confirmaron tarde.
+
+La descarga es completa al iniciar sesión, si no hay inspecciones locales, ante un conflicto, una vez al día y al pulsar **Sincronizar** en la lista de inspecciones. Así se cubren casos que un cursor no detecta, como un cambio de rol que da acceso a inspecciones antiguas.
+
+### Catálogos
+
+Los catálogos no usan cursor, porque sus registros también desaparecen al desactivarse o cesar. Se usa una huella por catálogo:
+
+1. El servidor calcula una huella del contenido de cada catálogo.
+2. La app envía las huellas que tiene, guardadas en `catalogos_descarga`.
+3. El servidor devuelve solo los catálogos que cambiaron, cada uno completo.
+
+Se consultan una vez por hora, además de al iniciar sesión y al sincronizar a mano. Se ignoran las huellas una vez al día, en la sincronización manual y para cualquier tabla local vacía. Si una pantalla de mantenimiento reescribe un catálogo local, se borran las huellas y el siguiente ciclo lo restaura.
+
 Una inspección local pendiente **no se sobrescribe** con la versión del servidor: primero tiene que subir.
 
-Las inspecciones eliminadas se propagan entre dispositivos con `GET /sync/inspecciones/deleted`, que devuelve un registro de cada borrado.
+Las inspecciones eliminadas se propagan entre dispositivos con `GET /sync/inspecciones/deleted`, que devuelve un registro de cada borrado. Llega a todos los usuarios, porque solo contiene identificadores y cualquier participante puede tener una copia local.
 
 ## Fotos
 
@@ -82,7 +99,6 @@ La regla es simple: gana la versión más reciente del servidor. No hay una fusi
 
 ## Límites conocidos
 
-- La descarga no es incremental: trae el conjunto completo cada vez.
 - Mis Inspecciones lee todo desde IndexedDB y dibuja 20 tarjetas por tanda al hacer scroll. No pagina en el servidor, para seguir funcionando sin conexión.
 - La API admite 60 peticiones por minuto por usuario. Una sincronización muy grande puede cortarse con 429 y continuar después.
 - IndexedDB puede vaciarse si el sistema se queda sin espacio o el usuario borra los datos del navegador.

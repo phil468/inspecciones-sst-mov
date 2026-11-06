@@ -86,7 +86,7 @@ export class LoginPage implements OnInit {
       await this.syncService.downloadCatalogos();
 
       loading.message = 'Descargando inspecciones...';
-      await this.syncService.downloadInspecciones();
+      await this.syncService.downloadInspecciones({ completa: true });
 
       loading.message = 'Descargando registros...';
       await this.syncService.downloadRegistros();

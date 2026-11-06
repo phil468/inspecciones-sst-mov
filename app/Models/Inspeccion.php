@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class Inspeccion extends Model
@@ -12,6 +13,29 @@ class Inspeccion extends Model
     use HasFactory, SoftDeletes;
 
     protected $table = 'inspecciones';
+
+    protected $hidden = ['server_updated_at'];
+
+    protected static function booted(): void
+    {
+        static::saved(fn (Inspeccion $inspeccion) => self::marcarCambio($inspeccion->id));
+    }
+
+    /**
+     * Registra un cambio para la descarga incremental, sin tocar updated_at:
+     * esa columna se usa para detectar conflictos.
+     */
+    public static function marcarCambio(int $inspeccionId): void
+    {
+        DB::table('inspecciones')->where('id', $inspeccionId)->update(['server_updated_at' => now()]);
+    }
+
+    public function scopeModificadasDesde($query, $fecha)
+    {
+        return $query->where(function ($q) use ($fecha) {
+            $q->where('server_updated_at', '>', $fecha)->orWhereNull('server_updated_at');
+        });
+    }
 
     protected $fillable = [
         'local_id',

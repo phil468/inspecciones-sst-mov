@@ -25,6 +25,8 @@ import {
 } from '../models/catalogo.model';
 import { environment } from '../../environments/environment';
 
+export const CATALOGOS_DESCARGA_KEY = 'catalogos_descarga';
+
 @Injectable({
   providedIn: 'root',
 })
@@ -178,6 +180,14 @@ export class DatabaseService extends Dexie {
    */
   async getCampanias(): Promise<Campania[]> {
     return await this.campanias.toArray();
+  }
+
+  /**
+   * Las pantallas de mantenimiento guardan datos distintos a los del catálogo,
+   * como registros inactivos. Sin versiones, el siguiente ciclo lo restaura.
+   */
+  invalidarVersionesCatalogos(): void {
+    localStorage.removeItem(CATALOGOS_DESCARGA_KEY);
   }
 
   async getFundos(): Promise<Fundo[]> {

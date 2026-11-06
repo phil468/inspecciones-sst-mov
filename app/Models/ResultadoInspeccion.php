@@ -11,6 +11,13 @@ class ResultadoInspeccion extends Model
 {
     use HasFactory, SoftDeletes;
 
+    protected static function booted(): void
+    {
+        // Aprobar una foto cambia el resultado: la inspección debe volver a descargarse.
+        static::saved(fn (ResultadoInspeccion $resultado) => Inspeccion::marcarCambio($resultado->inspeccion_id));
+        static::deleted(fn (ResultadoInspeccion $resultado) => Inspeccion::marcarCambio($resultado->inspeccion_id));
+    }
+
     protected $table = 'resultados_inspeccion';
 
     protected $fillable = [

@@ -5,6 +5,13 @@ const vm = require('node:vm');
 const path = require('node:path');
 const ts = require('../frontend/node_modules/typescript');
 
+const almacen = new Map();
+const localStorage = {
+  getItem: (key) => almacen.get(key) ?? null,
+  setItem: (key, value) => almacen.set(key, value),
+  removeItem: (key) => almacen.delete(key),
+};
+
 function loadSyncService() {
   const file = path.join(__dirname, '../frontend/src/app/services/sync.service.ts');
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -15,8 +22,14 @@ function loadSyncService() {
   vm.runInNewContext(code, {
     exports,
     console: {log() {}, warn() {}, error() {}},
-    require: () => new Proxy({}, {get: (_, key) => (key === 'Injectable' ? () => () => undefined : stub())}),
+    require: () => new Proxy({}, {get: (_, key) => {
+      if (key === 'CATALOGOS_DESCARGA_KEY') {
+        return 'catalogos_descarga';
+      }
+      return key === 'Injectable' ? () => () => undefined : stub();
+    }}),
     Set, Map, Promise, Object, Array, Date, Error, JSON,
+    localStorage,
   });
   return exports.SyncService;
 }
@@ -181,4 +194,173 @@ test('la descarga no sobrescribe inspecciones pendientes', async () => {
 
   assert.deepEqual(guardadas.map((i) => i.local_id), ['al-dia']);
   assert.deepEqual(relaciones.map((i) => i.local_id), ['al-dia']);
+});
+
+function descarga({locales = 1, fallaAlGuardar = false} = {}) {
+  const service = Object.create(SyncService.prototype);
+  const pedidos = [];
+  let hora = 0;
+  service.apiService = {
+    downloadInspecciones: (page, perPage, desde) => ({
+      toPromise: async () => {
+        pedidos.push(desde);
+        hora += 1;
+        return {data: [{id: 1, local_id: 'a'}], pagination: {last_page: 1}, timestamp: `servidor-${hora}`};
+      },
+    }),
+  };
+  service.storageService = {
+    getAllInspecciones: async () => [],
+    saveInspecciones: async () => {
+      if (fallaAlGuardar) {
+        throw new Error('sin espacio');
+      }
+    },
+  };
+  service.databaseService = {inspecciones: {count: async () => locales}};
+  service.guardarRelacionesInspecciones = async () => {};
+  return {service, pedidos};
+}
+
+test('la primera descarga es completa y las siguientes usan el cursor del servidor', async () => {
+  almacen.clear();
+  const {service, pedidos} = descarga();
+
+  await service.downloadInspecciones();
+  await service.downloadInspecciones();
+  await service.downloadInspecciones();
+
+  assert.deepEqual(pedidos, [undefined, 'servidor-1', 'servidor-2']);
+});
+
+test('una descarga fallida no avanza el cursor', async () => {
+  almacen.clear();
+  await descarga().service.downloadInspecciones();
+  const {service, pedidos} = descarga({fallaAlGuardar: true});
+
+  await assert.rejects(service.downloadInspecciones());
+  await assert.rejects(service.downloadInspecciones());
+
+  assert.deepEqual(pedidos, ['servidor-1', 'servidor-1']);
+});
+
+test('sin inspecciones locales la descarga es completa', async () => {
+  almacen.clear();
+  await descarga().service.downloadInspecciones();
+  const {service, pedidos} = descarga({locales: 0});
+
+  await service.downloadInspecciones();
+
+  assert.deepEqual(pedidos, [undefined]);
+});
+
+test('al iniciar sesión la descarga es completa', async () => {
+  almacen.clear();
+  await descarga().service.downloadInspecciones();
+  const {service, pedidos} = descarga();
+
+  await service.downloadInspecciones({completa: true});
+
+  assert.deepEqual(pedidos, [undefined]);
+});
+
+test('una vez al día la descarga es completa', async () => {
+  almacen.clear();
+  almacen.set('inspecciones_descarga', JSON.stringify({cursor: 'viejo', ultimaCompleta: Date.now() - 25 * 60 * 60 * 1000}));
+  const {service, pedidos} = descarga();
+
+  await service.downloadInspecciones();
+
+  assert.deepEqual(pedidos, [undefined]);
+});
+
+function catalogos({vacias = [], respuesta, falla = false} = {}) {
+  const service = Object.create(SyncService.prototype);
+  const pedidos = [];
+  const guardados = [];
+  const tabla = (nombre) => ({count: async () => (vacias.includes(nombre) ? 0 : 3)});
+  service.apiService = {
+    getCatalogos: (versiones) => ({
+      toPromise: async () => {
+        pedidos.push(JSON.parse(JSON.stringify(versiones)));
+        return respuesta ?? {data: {}, versiones: {areas: 'a2', cargos: 'c2'}};
+      },
+    }),
+  };
+  service.storageService = {
+    saveCatalogos: async (data) => {
+      if (falla) {
+        throw new Error('sin espacio');
+      }
+      guardados.push(data);
+    },
+  };
+  service.databaseService = {areas: tabla('areas'), cargos: tabla('cargos')};
+  return {service, pedidos, guardados};
+}
+
+const guardarCatalogos = (extra = {}) => almacen.set('catalogos_descarga', JSON.stringify({
+  versiones: {areas: 'a1', cargos: 'c1'}, ultima: Date.now(), ultimaCompleta: Date.now(), ...extra,
+}));
+
+test('los catálogos envían las versiones guardadas', async () => {
+  almacen.clear();
+  guardarCatalogos();
+  const {service, pedidos} = catalogos();
+
+  assert.equal(await service.downloadCatalogos(), true);
+
+  assert.deepEqual(pedidos, [{areas: 'a1', cargos: 'c1'}]);
+  assert.deepEqual(JSON.parse(almacen.get('catalogos_descarga')).versiones, {areas: 'a2', cargos: 'c2'});
+});
+
+test('un catálogo local vacío se vuelve a pedir', async () => {
+  almacen.clear();
+  guardarCatalogos();
+  const {service, pedidos} = catalogos({vacias: ['areas']});
+
+  await service.downloadCatalogos();
+
+  assert.deepEqual(pedidos, [{cargos: 'c1'}]);
+});
+
+test('la sincronización manual ignora las versiones de catálogos', async () => {
+  almacen.clear();
+  guardarCatalogos();
+  const {service, pedidos} = catalogos();
+
+  await service.downloadCatalogos({completa: true});
+
+  assert.deepEqual(pedidos, [{}]);
+});
+
+test('una vez al día los catálogos ignoran las versiones', async () => {
+  almacen.clear();
+  guardarCatalogos({ultimaCompleta: Date.now() - 25 * 60 * 60 * 1000});
+  const {service, pedidos} = catalogos();
+
+  await service.downloadCatalogos();
+
+  assert.deepEqual(pedidos, [{}]);
+});
+
+test('si falla el guardado no se actualizan las versiones', async () => {
+  almacen.clear();
+  guardarCatalogos();
+  const {service} = catalogos({falla: true});
+
+  assert.equal(await service.downloadCatalogos(), false);
+
+  assert.deepEqual(JSON.parse(almacen.get('catalogos_descarga')).versiones, {areas: 'a1', cargos: 'c1'});
+});
+
+test('los catálogos se consultan solo una vez por hora', () => {
+  almacen.clear();
+  const {service} = catalogos();
+
+  assert.equal(service.catalogosVencidos(), true);
+  guardarCatalogos();
+  assert.equal(service.catalogosVencidos(), false);
+  guardarCatalogos({ultima: Date.now() - 61 * 60 * 1000});
+  assert.equal(service.catalogosVencidos(), true);
 });

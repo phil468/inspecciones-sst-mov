@@ -200,6 +200,7 @@ export class CargosFormPage implements OnInit {
     try {
       const response = await this.apiService.get('/sync/catalogos');
       if (response.cargos) {
+        this.databaseService.invalidarVersionesCatalogos();
         await this.databaseService.cargos.clear();
         await this.databaseService.cargos.bulkAdd(response.cargos);
       }

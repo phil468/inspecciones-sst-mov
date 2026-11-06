@@ -291,67 +291,30 @@ export class StorageService {
   /**
    * Guardar catálogos completos
    */
-  async saveCatalogos(catalogos: Catalogos): Promise<void> {
-    await this.db.transaction(
-      'rw',
-      [
-        this.db.campanias,
-        this.db.fundos,
-        this.db.empresas,
-        this.db.areas,
-        this.db.cargos,
-        this.db.tipos_trabajador,
-        this.db.tipos_personal,
-        this.db.planillas,
-        this.db.personal,
-      ],
-      async () => {
-        // Limpiar catálogos existentes
-        await this.db.campanias.clear();
-        await this.db.fundos.clear();
-        await this.db.empresas.clear();
-        await this.db.areas.clear();
-        await this.db.cargos.clear();
-        await this.db.tipos_trabajador.clear();
-        await this.db.tipos_personal.clear();
-        await this.db.planillas.clear();
-        await this.db.personal.clear();
+  /** Reemplaza solo los catálogos recibidos: los demás no cambiaron. */
+  async saveCatalogos(catalogos: Partial<Catalogos>): Promise<void> {
+    const tablas = {
+      campanias: this.db.campanias,
+      fundos: this.db.fundos,
+      empresas: this.db.empresas,
+      areas: this.db.areas,
+      cargos: this.db.cargos,
+      tipos_trabajador: this.db.tipos_trabajador,
+      tipos_personal: this.db.tipos_personal,
+      planillas: this.db.planillas,
+      personal: this.db.personal,
+    };
 
-        // Guardar nuevos catálogos
-        if (catalogos.campanias && catalogos.campanias.length > 0) {
-          await this.db.campanias.bulkAdd(catalogos.campanias);
+    await this.db.transaction('rw', Object.values(tablas), async () => {
+      for (const [nombre, tabla] of Object.entries(tablas)) {
+        const items = catalogos[nombre as keyof Catalogos];
+
+        if (items) {
+          await tabla.clear();
+          await (tabla as any).bulkAdd(items);
         }
-        if (catalogos.fundos && catalogos.fundos.length > 0) {
-          await this.db.fundos.bulkAdd(catalogos.fundos);
-        }
-        if (catalogos.empresas && catalogos.empresas.length > 0) {
-          await this.db.empresas.bulkAdd(catalogos.empresas);
-        }
-        if (catalogos.areas && catalogos.areas.length > 0) {
-          await this.db.areas.bulkAdd(catalogos.areas);
-        }
-        if (catalogos.cargos && catalogos.cargos.length > 0) {
-          await this.db.cargos.bulkAdd(catalogos.cargos);
-        }
-        if (
-          catalogos.tipos_trabajador &&
-          catalogos.tipos_trabajador.length > 0
-        ) {
-          await this.db.tipos_trabajador.bulkAdd(catalogos.tipos_trabajador);
-        }
-        if (catalogos.tipos_personal && catalogos.tipos_personal.length > 0) {
-          await this.db.tipos_personal.bulkAdd(catalogos.tipos_personal);
-        }
-        if (catalogos.planillas && catalogos.planillas.length > 0) {
-          await this.db.planillas.bulkAdd(catalogos.planillas);
-        }
-        // Guardar personal
-        if (catalogos.personal && catalogos.personal.length > 0) {
-          await this.db.personal.bulkAdd(catalogos.personal);
-          console.log(`📥 ${catalogos.personal.length} personal guardado`);
-        }
-      },
-    );
+      }
+    });
   }
 
   /**
