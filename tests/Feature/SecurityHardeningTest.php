@@ -526,13 +526,43 @@ class SecurityHardeningTest extends TestCase
         Storage::disk('public')->assertExists('inspecciones/template/plantilla.xlsx');
     }
 
+    /** Fija la clave inicial sin depender del .env de cada equipo. */
+    private function conClaveInicial(?string $valor, callable $accion): void
+    {
+        $nombre = 'ADMIN_INITIAL_PASSWORD';
+        $antes = [$_ENV[$nombre] ?? null, $_SERVER[$nombre] ?? null, getenv($nombre)];
+        unset($_ENV[$nombre], $_SERVER[$nombre]);
+        putenv($nombre);
+
+        if ($valor !== null) {
+            $_ENV[$nombre] = $_SERVER[$nombre] = $valor;
+        }
+
+        try {
+            $accion();
+        } finally {
+            unset($_ENV[$nombre], $_SERVER[$nombre]);
+            putenv($nombre);
+
+            if ($antes[0] !== null) {
+                $_ENV[$nombre] = $antes[0];
+            }
+
+            if ($antes[1] !== null) {
+                $_SERVER[$nombre] = $antes[1];
+            }
+
+            if ($antes[2] !== false) {
+                putenv("{$nombre}={$antes[2]}");
+            }
+        }
+    }
+
     public function test_el_seeder_crea_un_administrador_que_puede_entrar(): void
     {
-        $_ENV['ADMIN_INITIAL_PASSWORD'] = 'clave-de-prueba';
         Role::create(['name' => 'Administrador']);
 
-        $this->seed(UsersSeeder::class);
-        unset($_ENV['ADMIN_INITIAL_PASSWORD']);
+        $this->conClaveInicial('clave-de-prueba', fn () => $this->seed(UsersSeeder::class));
 
         $user = User::where('email', 'john.delacruz@movitecnica.com.pe')->firstOrFail();
         $this->assertTrue(Hash::check('clave-de-prueba', $user->password));
@@ -541,11 +571,9 @@ class SecurityHardeningTest extends TestCase
 
     public function test_el_seeder_exige_la_contrasena_inicial(): void
     {
-        unset($_ENV['ADMIN_INITIAL_PASSWORD']);
-
         $this->expectExceptionMessage('ADMIN_INITIAL_PASSWORD');
 
-        (new UsersSeeder())->run();
+        $this->conClaveInicial(null, fn () => (new UsersSeeder())->run());
     }
 
     public function test_crear_y_editar_por_api_exige_permiso(): void
