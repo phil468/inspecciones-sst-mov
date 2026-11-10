@@ -135,18 +135,19 @@ export class AuthService {
    * Logout
    */
   async logout(): Promise<void> {
-    try {
-      await this.apiService.post('/auth/logout', {});
-    } catch (error) {
-      console.error('Error during logout:', error);
-    } finally {
-      this.clearSession();
-      this.router.navigate(['/login']);
-    }
+    // La petición ya lleva el token: las cabeceras se arman al llamar a post. Así la sesión local
+    // se borra al instante y el login no ve una sesión a medio cerrar (antes devolvía a /home
+    // mientras el servidor respondía, y se veía la pantalla anterior antes del login).
+    const revocar = this.apiService
+      .post('/auth/logout', {})
+      .catch((error) => console.error('Error during logout:', error));
+    this.clearSession();
+    await this.router.navigate(['/login'], { replaceUrl: true });
+    await revocar;
   }
 
   /**
-   * Limpiar sesión local (público para uso desde logoutAndClearDB)
+   * Limpiar sesión local
    */
   clearSession(): void {
     localStorage.removeItem(this.tokenKey);

@@ -78,7 +78,7 @@ export class UsuariosListaPage implements OnInit {
   }
 
   nuevo() {
-    if (!this.authService.hasPermission('users.manage')) {
+    if (!this.authService.hasPermission('users.create')) {
       this.showAlert('No tienes permisos para crear usuarios');
       return;
     }
@@ -86,7 +86,7 @@ export class UsuariosListaPage implements OnInit {
   }
 
   editar(id: number) {
-    if (!this.authService.hasPermission('users.manage')) {
+    if (!this.authService.hasPermission('users.update')) {
       this.showAlert('No tienes permisos para editar usuarios');
       return;
     }
@@ -94,7 +94,7 @@ export class UsuariosListaPage implements OnInit {
   }
 
   async eliminar(usuario: Usuario) {
-    if (!this.authService.hasPermission('users.manage')) {
+    if (!this.authService.hasPermission('users.delete')) {
       this.showAlert('No tienes permisos para eliminar usuarios');
       return;
     }

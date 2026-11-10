@@ -81,11 +81,11 @@
           <ion-label>Administración</ion-label>
         </ion-item>
         <div slot="content" class="submenu">
-          <ion-item *ngIf="hasPermission('users.manage')" button (click)="navigateTo('/usuarios')" lines="none">
+          <ion-item *ngIf="hasPermission('users.view')" button (click)="navigateTo('/usuarios')" lines="none">
             <ion-icon slot="start" name="people-outline"></ion-icon>
             <ion-label>Usuarios</ion-label>
           </ion-item>
-          <ion-item *ngIf="hasPermission('roles.manage')" button (click)="navigateTo('/roles')" lines="none">
+          <ion-item *ngIf="hasPermission('roles.view')" button (click)="navigateTo('/roles')" lines="none">
             <ion-icon slot="start" name="key-outline"></ion-icon>
             <ion-label>Roles y Permisos</ion-label>
           </ion-item>

@@ -77,7 +77,7 @@ export class RolesListaPage implements OnInit {
   }
 
   nuevo() {
-    if (!this.authService.hasPermission('roles.manage')) {
+    if (!this.authService.hasPermission('roles.create')) {
       this.showAlert('No tienes permisos para crear roles');
       return;
     }
@@ -85,7 +85,7 @@ export class RolesListaPage implements OnInit {
   }
 
   editar(id: number) {
-    if (!this.authService.hasPermission('roles.manage')) {
+    if (!this.authService.hasPermission('roles.update')) {
       this.showAlert('No tienes permisos para editar roles');
       return;
     }
@@ -93,7 +93,7 @@ export class RolesListaPage implements OnInit {
   }
 
   async eliminar(rol: Rol) {
-    if (!this.authService.hasPermission('roles.manage')) {
+    if (!this.authService.hasPermission('roles.delete')) {
       this.showAlert('No tienes permisos para eliminar roles');
       return;
     }

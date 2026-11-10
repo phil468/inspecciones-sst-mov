@@ -103,7 +103,6 @@ export class InspeccionListaPage implements OnInit {
   private readonly pageSize = 25;
   private visibleCount = this.pageSize;
   isOnline = true; // Inicializar como true, se actualizará inmediatamente con el valor real
-  isProd = environment.production;
   syncStatus = {
     total: 0,
     sincronizados: 0,
@@ -264,6 +263,50 @@ export class InspeccionListaPage implements OnInit {
 
   hasPermission(permission: string): boolean {
     return this.authService.hasPermission(permission);
+  }
+
+  async resolverConflicto(inspeccion: any, event: Event) {
+    event.stopPropagation();
+
+    if (!this.isOnline) {
+      await this.showToast('Necesitas conexión para resolver el conflicto', 'warning');
+      return;
+    }
+
+    const alert = await this.alertController.create({
+      header: `Conflicto en ${inspeccion.numero_registro || 'la inspección'}`,
+      message:
+        'Otra persona cambió esta inspección mientras trabajabas. "Conservar la mía" reemplaza lo que hizo la otra persona. "Usar la del servidor" descarta tus cambios en este dispositivo.',
+      buttons: [
+        { text: 'Decidir después', role: 'cancel' },
+        {
+          text: 'Usar la del servidor',
+          handler: () => this.aplicarResolucion(inspeccion.local_id, 'servidor'),
+        },
+        {
+          text: 'Conservar la mía',
+          handler: () => this.aplicarResolucion(inspeccion.local_id, 'mia'),
+        },
+      ],
+    });
+
+    await alert.present();
+  }
+
+  private async aplicarResolucion(localId: string, opcion: 'mia' | 'servidor') {
+    const loading = await this.loadingController.create({ message: 'Resolviendo...' });
+    await loading.present();
+
+    try {
+      const ok = await this.syncService.resolverConflicto(localId, opcion);
+      await this.showToast(
+        ok ? 'Conflicto resuelto' : 'No se pudo resolver. Inténtalo de nuevo.',
+        ok ? 'success' : 'danger',
+      );
+    } finally {
+      await loading.dismiss();
+      await this.loadInspecciones();
+    }
   }
 
   async loadInspecciones() {
@@ -627,18 +670,6 @@ export class InspeccionListaPage implements OnInit {
     });
 
     await alert.present();
-  }
-
-  // Método de ayuda para pruebas: simular un error de sincronización y probar el banner/alert
-  simularError() {
-    const sampleDetail = `Simulación de error de sincronización:\nHTTP 500 - Error interno\nRequest: POST /v1/sync/inspecciones\nResponse: {"message":"Simulated server failure","code":500}`;
-
-    // Actualizar estado local para mostrar banner inmediatamente
-    this.syncStatus.error = 'Error simulado de sincronización';
-    this.syncStatus.error_detail = sampleDetail;
-
-    // También mostrar un toast para feedback rápido
-    this.showToast('Error simulado activado (ver detalles)', 'warning');
   }
 
   async verDetallesError() {

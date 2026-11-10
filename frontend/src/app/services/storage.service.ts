@@ -180,6 +180,7 @@ export class StorageService {
   async markInspeccionAsSynced(
     localId: string,
     serverId?: number,
+    version?: number,
   ): Promise<number> {
     const inspeccion = await this.getInspeccionByLocalId(localId);
     if (!inspeccion) {
@@ -204,6 +205,9 @@ export class StorageService {
     };
     if (serverId) {
       updateData.server_id = serverId;
+    }
+    if (version) {
+      updateData.version = version;
     }
     return await this.db.inspecciones.update(dbKey, updateData);
   }

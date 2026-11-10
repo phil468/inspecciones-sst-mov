@@ -12,9 +12,6 @@
       <ion-button (click)="nuevaInspeccion()">
         <ion-icon slot="icon-only" name="add-outline"></ion-icon>
       </ion-button>
-      <ion-button *ngIf="!isProd" (click)="simularError()" color="danger" fill="clear" size="default" title="Simular error">
-        Simular error
-      </ion-button>
     </ion-buttons>
   </ion-toolbar>
   
@@ -122,6 +119,10 @@
           <ion-icon name="alert-circle-outline"></ion-icon>
           No sincronizada: {{ inspeccion.sync_error }}
         </p>
+        <ion-button *ngIf="inspeccion.sync_conflict" size="small" fill="outline" color="warning"
+          (click)="resolverConflicto(inspeccion, $event)">
+          Resolver
+        </ion-button>
       </ion-label>
 
       <div slot="end" class="item-end">

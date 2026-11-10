@@ -169,6 +169,10 @@ export interface Inspeccion {
   deleted?: boolean;
   // Motivo del último intento fallido de sincronización (solo local)
   sync_error?: string;
+  /** Versión del servidor sobre la que se trabajó. */
+  version?: number;
+  /** Otra persona cambió la inspección: hay que elegir qué versión conservar. */
+  sync_conflict?: { server_version: number };
 
   // Relaciones (para visualización)
   empresa?: Empresa;

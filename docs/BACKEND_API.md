@@ -186,19 +186,19 @@ Rutas del sistema anterior. No forman parte del flujo de inspecciones.
 
 ## Sincronización de inspecciones
 
-`POST /sync/inspecciones` recibe `inspecciones` con un elemento por petición desde la app:
+`POST /sync/inspecciones` recibe `inspecciones` con un elemento por petición desde la app. Cada elemento incluye la `version` sobre la que trabajó:
 
 ```json
 {
   "success": true,
   "data": {
-    "sincronizados": [{ "local_id": "...", "server_id": 50 }],
+    "sincronizados": [{ "local_id": "...", "server_id": 50, "version": 7 }],
     "duplicados": [],
     "errores": []
   }
 }
 ```
 
-Crear exige `inspecciones.create` y actualizar exige `inspecciones.update`. Una inspección sin permiso vuelve en `errores` con `forbidden: true`. Un conflicto vuelve con `conflict: true`.
+Crear exige `inspecciones.create` y actualizar exige `inspecciones.update`. Una inspección sin permiso vuelve en `errores` con `forbidden: true`. Un conflicto vuelve con `conflict: true` y `server_version`.
 
 El detalle está en [OFFLINE_FIRST.md](OFFLINE_FIRST.md).

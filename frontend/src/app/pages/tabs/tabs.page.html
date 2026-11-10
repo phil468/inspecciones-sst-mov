@@ -59,12 +59,12 @@
       <span>Personal</span>
     </div>
 
-    <div class="menu-section" *ngIf="hasAnyPermission(['users.manage', 'roles.manage'])">Administración</div>
-    <div [class.active]="isActive('/usuarios')" class="menu-item sub" *ngIf="hasPermission('users.manage')" (click)="navigateTo('/usuarios')">
+    <div class="menu-section" *ngIf="hasAnyPermission(['users.view', 'roles.view'])">Administración</div>
+    <div [class.active]="isActive('/usuarios')" class="menu-item sub" *ngIf="hasPermission('users.view')" (click)="navigateTo('/usuarios')">
       <ion-icon name="people-outline"></ion-icon>
       <span>Usuarios</span>
     </div>
-    <div [class.active]="isActive('/roles')" class="menu-item sub" *ngIf="hasPermission('roles.manage')" (click)="navigateTo('/roles')">
+    <div [class.active]="isActive('/roles')" class="menu-item sub" *ngIf="hasPermission('roles.view')" (click)="navigateTo('/roles')">
       <ion-icon name="key-outline"></ion-icon>
       <span>Roles y Permisos</span>
     </div>
@@ -74,10 +74,6 @@
     <ion-button expand="block" color="danger" (click)="logout()">
       <ion-icon slot="start" name="log-out-outline"></ion-icon>
       Cerrar Sesión
-    </ion-button>
-    <ion-button expand="block" color="warning" (click)="logoutAndClearDB()" class="ion-margin-top">
-      <ion-icon slot="start" name="trash-outline"></ion-icon>
-      Cerrar Sesión y Limpiar BD Local
     </ion-button>
   </div>
 </div>

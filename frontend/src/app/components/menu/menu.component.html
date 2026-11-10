@@ -114,7 +114,7 @@
           <div slot="content" class="submenu">
             <!-- Usuarios -->
             <ion-item
-              *ngIf="hasPermission('users.manage')"
+              *ngIf="hasPermission('users.view')"
               button
               (click)="navigateTo('/usuarios')"
               lines="none"
@@ -125,7 +125,7 @@
 
             <!-- Roles y Permisos -->
             <ion-item
-              *ngIf="hasPermission('roles.manage')"
+              *ngIf="hasPermission('roles.view')"
               button
               (click)="navigateTo('/roles')"
               lines="none"

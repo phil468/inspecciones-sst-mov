@@ -109,7 +109,6 @@ export class HomePage {
 
   async logout() {
     await this.authService.logout();
-    this.router.navigate(['/login']);
   }
 
   hasPermission(permission: string): boolean {

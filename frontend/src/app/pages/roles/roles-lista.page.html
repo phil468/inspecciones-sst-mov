@@ -4,7 +4,7 @@
       <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
     </ion-buttons>
     <ion-title>Roles y Permisos</ion-title>
-    <ion-buttons slot="end" *ngIf="hasPermission('roles.manage')">
+    <ion-buttons slot="end" *ngIf="hasPermission('roles.create')">
       <ion-button (click)="nuevo()">
         <ion-icon slot="icon-only" name="add"></ion-icon>
       </ion-button>
@@ -36,11 +36,11 @@
           </ion-badge>
         </p>
       </ion-label>
-      <ion-buttons slot="end" *ngIf="hasPermission('roles.manage')">
-        <ion-button fill="clear" color="primary" (click)="editar(rol.id!)">
+      <ion-buttons slot="end" *ngIf="hasPermission('roles.update') || hasPermission('roles.delete')">
+        <ion-button fill="clear" color="primary" (click)="editar(rol.id!)" *ngIf="hasPermission('roles.update')">
           <ion-icon slot="icon-only" name="create-outline"></ion-icon>
         </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminar(rol)">
+        <ion-button fill="clear" color="danger" (click)="eliminar(rol)" *ngIf="hasPermission('roles.delete')">
           <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
         </ion-button>
       </ion-buttons>
@@ -51,7 +51,7 @@
     <ion-icon name="shield-outline" class="empty-icon"></ion-icon>
     <h2>No hay roles</h2>
     <p>{{ searchTerm ? 'No se encontraron resultados' : 'Agrega el primer rol' }}</p>
-    <ion-button *ngIf="!searchTerm && hasPermission('roles.manage')" (click)="nuevo()">
+    <ion-button *ngIf="!searchTerm && hasPermission('roles.create')" (click)="nuevo()">
       <ion-icon slot="start" name="add"></ion-icon>
       Nuevo Rol
     </ion-button>

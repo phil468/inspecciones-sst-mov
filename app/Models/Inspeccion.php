@@ -22,12 +22,15 @@ class Inspeccion extends Model
     }
 
     /**
-     * Registra un cambio para la descarga incremental, sin tocar updated_at:
-     * esa columna se usa para detectar conflictos.
+     * Registra un cambio: sube la versión que detecta conflictos y marca la
+     * inspección para la descarga incremental.
      */
     public static function marcarCambio(int $inspeccionId): void
     {
-        DB::table('inspecciones')->where('id', $inspeccionId)->update(['server_updated_at' => now()]);
+        DB::table('inspecciones')->where('id', $inspeccionId)->update([
+            'server_updated_at' => now(),
+            'version' => DB::raw('version + 1'),
+        ]);
     }
 
     public function scopeModificadasDesde($query, $fecha)
@@ -119,7 +122,7 @@ class Inspeccion extends Model
     {
         return $this->belongsToMany(Personal::class, 'inspeccion_inspectores', 'inspeccion_id', 'personal_id')
             ->wherePivotNull('deleted_at')
-            ->select(['personal.id', 'personal.nombres', 'personal.apellido_paterno', 'personal.apellido_materno', 'personal.dni', 'cargos.name as cargo_name'])
+            ->select(['personal.id', 'personal.nombres', 'personal.apellido_paterno', 'personal.apellido_materno', 'cargos.name as cargo_name'])
             ->join('cargos', 'personal.cargo_id', '=', 'cargos.id')
             ->withPivot('local_id', 'fecha_firma', 'firma_digital')
             ->withTimestamps();

@@ -1,0 +1,462 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Insst.Api.Auth;
+using Insst.Api.Data;
+using Insst.Api.Dtos;
+using Insst.Api.Models;
+using Insst.Api.Serialization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Insst.Api.Controllers;
+
+public record RegistroSimple(long Id, string? LocalId, long UserId, long CampaniaId, long FundoId,
+    [property: JsonConverter(typeof(DecimalTextoConverter))] decimal Cantidad,
+    string? NumeroTractor, string? Observaciones, DateTime FechaRegistro, bool Synced, DateTime? SyncedAt,
+    DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt);
+
+public record PermisoSimple(long Id, string Name, string? Description, string Resource, string Action);
+
+public record RolConPermisos(long Id, string Name, string? Description, List<PermisoSimple> Permissions,
+    DateTime? CreatedAt, DateTime? UpdatedAt);
+
+public record RolDetalle(long Id, string Name, string? Description, List<PermisoSimple> Permissions, int UsersCount,
+    DateTime? CreatedAt, DateTime? UpdatedAt);
+
+/// <summary>Rol recién guardado: como $role->load('permissions') de Laravel (permisos con pivot).</summary>
+public record RolGuardado(long Id, string Name, string? Description, DateTime? CreatedAt, DateTime? UpdatedAt,
+    List<PermissionDto> Permissions);
+
+/// <summary>Reglas comunes de usuarios y roles: nadie puede dar ni tocar más permisos de los que tiene.</summary>
+public static class Privilegios
+{
+    /// <summary>Roles que el código busca por nombre: no se pueden borrar ni renombrar.</summary>
+    public static readonly HashSet<string> RolesDelSistema = ["Administrador", "Supervisor", "Operador", "Personal"];
+
+    public const string RolAdministrador = "Administrador";
+
+    public static HashSet<string> DelActor(ClaimsPrincipal user) =>
+        user.FindAll(TokenAuthenticationHandler.ClaimPermiso).Select(c => c.Value).ToHashSet();
+
+    /// <summary>Permisos que dan los roles indicados.</summary>
+    public static async Task<HashSet<string>> DeRolesAsync(AppDbContext db, IEnumerable<long> roleIds, CancellationToken ct)
+    {
+        var ids = roleIds.ToList();
+        return (await db.RolePermissions.Where(rp => ids.Contains(rp.RoleId)).Select(rp => rp.Permission!.Name)
+            .Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
+    public static async Task<HashSet<string>> DeUsuarioAsync(AppDbContext db, long userId, CancellationToken ct) =>
+        (await db.UserRoles.Where(ur => ur.UserId == userId)
+            .SelectMany(ur => ur.Role!.RolePermissions.Select(rp => rp.Permission!.Name))
+            .Distinct().ToListAsync(ct)).ToHashSet();
+
+    /// <summary>Hash bcrypt con el prefijo $2y$ de PHP, para que Laravel también lo acepte.</summary>
+    public static string HashClave(string clave) =>
+        BCrypt.Net.BCrypt.HashPassword(clave, BCrypt.Net.BCrypt.GenerateSalt(12, 'y'));
+}
+
+/// <summary>
+/// Usuarios del sistema (pantalla Usuarios). Mismas rutas y JSON que UserController de Laravel.
+/// Ver y listar pide users.view; crear, editar y borrar, users.create, users.update y users.delete.
+///
+/// Corregido respecto a Laravel:
+/// - Nadie puede asignar un rol con permisos que él no tiene, ni modificar o borrar a un usuario
+///   con más permisos que los suyos (antes users.manage permitía tomar cualquier cuenta).
+/// - Nadie puede desactivarse ni cambiarse los roles a sí mismo (evita quedarse sin administrador).
+/// - Cambiar la contraseña o desactivar a un usuario cierra sus sesiones abiertas.
+/// - Un usuario con inspecciones o registros no se borra (antes daba error 500): se desactiva.
+/// - Quitar un rol lee el id de la ruta (antes lo pedía en el cuerpo y siempre fallaba).
+/// - Las contraseñas no pueden superar 72 bytes, el límite de bcrypt.
+/// </summary>
+public class UsuariosController(AppDbContext db) : CatalogoControllerBase(db)
+{
+    [HttpGet("usuarios")]
+    [RequierePermiso("users.view")]
+    public async Task<IActionResult> Lista(CancellationToken ct)
+    {
+        var q = Db.Users.AsNoTracking().Include(u => u.UserRoles).ThenInclude(ur => ur.Role).AsQueryable();
+        if (Request.Query.ContainsKey("activo"))
+        {
+            var activo = Consulta("activo", false);
+            q = q.Where(u => u.Activo == activo);
+        }
+        var buscar = Request.Query["buscar"].ToString().Trim();
+        if (buscar.Length > 0) q = q.Where(u => u.Name.Contains(buscar) || u.Email.Contains(buscar));
+
+        var data = await q.OrderBy(u => u.Name).ThenBy(u => u.Id).AsSplitQuery().ToListAsync(ct);
+        return Ok(new { success = true, data = data.Select(u => UsuarioCuenta.De(u, conRoles: true)) });
+    }
+
+    [HttpGet("usuarios/{id:long}")]
+    [RequierePermiso("users.view")]
+    public async Task<IActionResult> Detalle(long id, CancellationToken ct)
+    {
+        var usuario = await CargarAsync(id, ct);
+        if (usuario is null) return NoEncontrado("Usuario no encontrado");
+        var registros = await Db.Registros.AsNoTracking().Where(r => r.UserId == id).OrderBy(r => r.Id)
+            .Select(r => new RegistroSimple(r.Id, r.LocalId, r.UserId, r.CampaniaId, r.FundoId, r.Cantidad,
+                r.NumeroTractor, r.Observaciones, r.FechaRegistro, r.Synced, r.SyncedAt, r.CreatedAt,
+                r.UpdatedAt, r.DeletedAt))
+            .ToListAsync(ct);
+        var dto = UsuarioDto.Desde(usuario, incluirPersonal: false);
+        return Ok(new { success = true, data = new Dictionary<string, object?>(Campos(dto)) { ["registros"] = registros } });
+    }
+
+    [HttpPost("usuarios")]
+    [RequierePermiso("users.create")]
+    public Task<IActionResult> Crear([FromBody] JsonElement cuerpo, CancellationToken ct) => Guardar(null, cuerpo, ct);
+
+    [HttpPut("usuarios/{id:long}")]
+    [RequierePermiso("users.update")]
+    public Task<IActionResult> Editar(long id, [FromBody] JsonElement cuerpo, CancellationToken ct) => Guardar(id, cuerpo, ct);
+
+    private async Task<IActionResult> Guardar(long? id, JsonElement cuerpo, CancellationToken ct)
+    {
+        var nuevo = id is null;
+        var usuario = nuevo ? new User { Activo = true } : await Db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (usuario is null) return NoEncontrado("Usuario no encontrado");
+        var actorId = User.UserId();
+        var propio = usuario.Id == actorId;
+        if (!nuevo && await SuperaAlActorAsync(usuario.Id, ct)) return Prohibido("No puedes modificar a un usuario con más permisos que los tuyos");
+
+        var (e, errores) = Leer(cuerpo);
+        string? name = null, email = null, clave = null;
+        if (nuevo || e.Tiene("name")) name = e.Texto("name", requerido: true, max: 255)?.Trim();
+        if (nuevo || e.Tiene("email"))
+        {
+            email = e.Texto("email", requerido: true, max: 255)?.Trim();
+            if (email is not null && !new EmailAddressAttribute().IsValid(email)) e.Error("email", "El campo email debe ser un correo válido.");
+            else if (email is not null && await Db.Users.AnyAsync(u => u.Email == email && u.Id != usuario.Id, ct))
+                e.Error("email", "El email ya está registrado.");
+        }
+        // Como Laravel, la contraseña no se recorta; vacía al editar significa "no cambiarla".
+        if (nuevo || e.Tiene("password"))
+        {
+            clave = e.Texto("password", requerido: nuevo);
+            if (clave is not null && clave.Trim().Length == 0 && !nuevo) clave = null;
+            if (clave is not null && clave.Length < 6) e.Error("password", "El campo password debe tener al menos 6 caracteres.");
+            else if (clave is not null && Encoding.UTF8.GetByteCount(clave) > 72) e.Error("password", "El campo password no debe superar 72 bytes.");
+        }
+        bool? activo = e.Tiene("activo") ? e.Booleano("activo") : null;
+
+        // role_id: con un valor reemplaza los roles; con null los quita (en Laravel null no hacía nada
+        // al editar). Al crear, null o ausente deja al usuario sin rol, como en Laravel.
+        var cambiaRol = e.Tiene("role_id");
+        var roleId = cambiaRol ? e.Entero("role_id") : null;
+        if (roleId is { } r && !await Db.Roles.AnyAsync(x => x.Id == r, ct)) e.Error("role_id", "El campo role_id seleccionado no es válido.");
+        if (errores.Count > 0) return Invalido(errores);
+
+        if (propio && activo == false) return Prohibido("No puedes desactivar tu propio usuario");
+        if (propio && cambiaRol && !(usuario.UserRoles.Count == 1 && usuario.UserRoles[0].RoleId == roleId))
+            return Prohibido("No puedes cambiar tus propios roles");
+        if (roleId is { } rol && !await PuedeAsignarAsync([rol], ct)) return Prohibido("No puedes asignar un rol con permisos que tú no tienes");
+
+        if (name is not null) usuario.Name = name;
+        if (email is not null) usuario.Email = email;
+        if (activo is { } a) usuario.Activo = a;
+        if (clave is not null) usuario.Password = Privilegios.HashClave(clave);
+        if (cambiaRol)
+        {
+            usuario.UserRoles.RemoveAll(ur => ur.RoleId != roleId);
+            if (roleId is { } nuevoRol && usuario.UserRoles.Count == 0) usuario.UserRoles.Add(new UserRole { RoleId = nuevoRol });
+        }
+
+        if (nuevo) Db.Users.Add(usuario);
+        var cerrar = !nuevo && (clave is not null || activo == false);
+        await EnTransaccionAsync(async () =>
+        {
+            await Db.SaveChangesAsync(ct);
+            if (cerrar) await CerrarSesionesAsync(usuario.Id, conservarActual: propio, ct);
+        }, ct);
+
+        var data = UsuarioDto.Desde((await CargarAsync(usuario.Id, ct))!, incluirPersonal: false);
+        return nuevo
+            ? StatusCode(StatusCodes.Status201Created, new { success = true, message = "Usuario creado exitosamente", data })
+            : Ok(new { success = true, message = "Usuario actualizado exitosamente", data });
+    }
+
+    [HttpDelete("usuarios/{id:long}")]
+    [RequierePermiso("users.delete")]
+    public async Task<IActionResult> Borrar(long id, CancellationToken ct)
+    {
+        var usuario = await Db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (usuario is null) return NoEncontrado("Usuario no encontrado");
+        if (usuario.Id == User.UserId()) return Prohibido("No puedes eliminar tu propio usuario");
+        if (await SuperaAlActorAsync(usuario.Id, ct)) return Prohibido("No puedes eliminar a un usuario con más permisos que los tuyos");
+
+        // IgnoreQueryFilters: también cuentan las inspecciones y registros borrados, que siguen en la tabla.
+        if (await Db.Inspecciones.IgnoreQueryFilters().AnyAsync(i => i.UserId == id, ct)
+            || await Db.Registros.IgnoreQueryFilters().AnyAsync(r => r.UserId == id, ct))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "No se puede eliminar el usuario porque tiene inspecciones o registros. Desactívalo en su lugar.",
+            });
+        }
+
+        Db.Users.Remove(usuario);
+        await EnTransaccionAsync(async () =>
+        {
+            await CerrarSesionesAsync(id, conservarActual: false, ct);
+            await Db.SaveChangesAsync(ct);
+        }, ct);
+        return Ok(new { success = true, message = "Usuario eliminado exitosamente" });
+    }
+
+    [HttpPost("usuarios/{id:long}/roles")]
+    [RequierePermiso("users.update")]
+    public async Task<IActionResult> AsignarRol(long id, [FromBody] JsonElement cuerpo, CancellationToken ct)
+    {
+        var (e, errores) = Leer(cuerpo);
+        var roleId = e.Entero("role_id", requerido: true);
+        if (roleId is { } r && !await Db.Roles.AnyAsync(x => x.Id == r, ct)) e.Error("role_id", "El campo role_id seleccionado no es válido.");
+        return await CambiarRol(id, roleId, asignar: true, errores, ct);
+    }
+
+    [HttpDelete("usuarios/{id:long}/roles/{roleId:long}")]
+    [RequierePermiso("users.update")]
+    public async Task<IActionResult> QuitarRol(long id, long roleId, CancellationToken ct)
+    {
+        var errores = new Dictionary<string, string[]>();
+        if (!await Db.Roles.AnyAsync(x => x.Id == roleId, ct)) errores["role_id"] = ["El campo role_id seleccionado no es válido."];
+        return await CambiarRol(id, roleId, asignar: false, errores, ct);
+    }
+
+    private async Task<IActionResult> CambiarRol(long id, long? roleId, bool asignar, Dictionary<string, string[]> errores, CancellationToken ct)
+    {
+        var usuario = await Db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (usuario is null) return NoEncontrado("Usuario no encontrado");
+        if (errores.Count > 0) return Invalido(errores);
+        if (usuario.Id == User.UserId()) return Prohibido("No puedes cambiar tus propios roles");
+        if (await SuperaAlActorAsync(usuario.Id, ct)) return Prohibido("No puedes modificar a un usuario con más permisos que los tuyos");
+
+        var rol = roleId!.Value;
+        if (asignar)
+        {
+            if (!await PuedeAsignarAsync([rol], ct)) return Prohibido("No puedes asignar un rol con permisos que tú no tienes");
+            if (usuario.UserRoles.All(ur => ur.RoleId != rol)) usuario.UserRoles.Add(new UserRole { RoleId = rol });
+        }
+        else
+        {
+            usuario.UserRoles.RemoveAll(ur => ur.RoleId == rol);
+        }
+        await Db.SaveChangesAsync(ct);
+
+        var data = UsuarioDto.Desde((await CargarAsync(id, ct))!, incluirPersonal: false);
+        return Ok(new { success = true, message = asignar ? "Rol asignado exitosamente" : "Rol removido exitosamente", data });
+    }
+
+    private Task<User?> CargarAsync(long id, CancellationToken ct) =>
+        Db.Users.AsNoTracking()
+            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).ThenInclude(r => r!.RolePermissions).ThenInclude(rp => rp.Permission)
+            .AsSplitQuery().FirstOrDefaultAsync(u => u.Id == id, ct);
+
+    /// <summary>True si el usuario tiene algún permiso que el actor no tiene.</summary>
+    private async Task<bool> SuperaAlActorAsync(long userId, CancellationToken ct)
+    {
+        var actor = Privilegios.DelActor(User);
+        return !(await Privilegios.DeUsuarioAsync(Db, userId, ct)).IsSubsetOf(actor);
+    }
+
+    private async Task<bool> PuedeAsignarAsync(IEnumerable<long> roleIds, CancellationToken ct) =>
+        (await Privilegios.DeRolesAsync(Db, roleIds, ct)).IsSubsetOf(Privilegios.DelActor(User));
+
+    /// <summary>Transacción compatible con la estrategia de reintentos de SQL Server.</summary>
+    private Task EnTransaccionAsync(Func<Task> trabajo, CancellationToken ct) =>
+        Db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await Db.Database.BeginTransactionAsync(ct);
+            await trabajo();
+            await tx.CommitAsync(ct);
+        });
+
+    private async Task CerrarSesionesAsync(long userId, bool conservarActual, CancellationToken ct)
+    {
+        var actual = conservarActual ? User.TokenId() : 0;
+        await Db.PersonalAccessTokens
+            .Where(t => t.TokenableType == TokenService.TipoUsuario && t.TokenableId == userId && t.Id != actual)
+            .ExecuteDeleteAsync(ct);
+    }
+
+    private static IEnumerable<KeyValuePair<string, object?>> Campos(UsuarioDto u) =>
+    [
+        new("id", u.Id), new("personal_id", u.PersonalId), new("name", u.Name), new("email", u.Email),
+        new("microsoft_id", u.MicrosoftId), new("avatar", u.Avatar), new("activo", u.Activo),
+        new("email_verified_at", u.EmailVerifiedAt), new("created_at", u.CreatedAt), new("updated_at", u.UpdatedAt),
+        new("roles", u.Roles),
+    ];
+
+    private ObjectResult Prohibido(string mensaje) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { success = false, message = mensaje });
+}
+
+/// <summary>
+/// Roles y permisos (pantalla Roles y Permisos). Mismas rutas y JSON que RoleController de Laravel.
+/// Ver pide roles.view (el formulario de usuarios también lo usa: basta users.create o users.update);
+/// crear, editar y borrar, roles.create, roles.update y roles.delete.
+///
+/// Corregido respecto a Laravel:
+/// - Nadie puede dar a un rol permisos que él no tiene.
+/// - El rol Administrador conserva siempre todos los permisos.
+/// - Los roles que usa el código (Administrador, Supervisor, Operador y Personal) no se renombran
+///   ni se borran (antes Personal se podía borrar y Operador renombrar).
+/// - Un rol con usuarios asignados no se borra: antes los usuarios se quedaban sin rol sin aviso.
+/// - La descripción se valida contra el largo de la columna (antes daba error 500).
+/// </summary>
+public class RolesController(AppDbContext db) : CatalogoControllerBase(db)
+{
+    [HttpGet("roles")]
+    [RequierePermiso("roles.view", "users.create", "users.update")]
+    public async Task<IActionResult> Lista(CancellationToken ct)
+    {
+        var roles = await Db.Roles.AsNoTracking().Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .OrderBy(r => r.Name).ThenBy(r => r.Id).AsSplitQuery().ToListAsync(ct);
+        return Ok(new
+        {
+            success = true,
+            data = roles.Select(r => new RolConPermisos(r.Id, r.Name, r.Description, Permisos(r), r.CreatedAt, r.UpdatedAt)),
+        });
+    }
+
+    [HttpGet("roles/{id:long}")]
+    [RequierePermiso("roles.view", "users.create", "users.update")]
+    public async Task<IActionResult> Detalle(long id, CancellationToken ct)
+    {
+        var r = await Db.Roles.AsNoTracking().Include(x => x.RolePermissions).ThenInclude(rp => rp.Permission)
+            .AsSplitQuery().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (r is null) return NoEncontrado("Rol no encontrado");
+        var usuarios = await Db.UserRoles.CountAsync(ur => ur.RoleId == id, ct);
+        return Ok(new { success = true, data = new RolDetalle(r.Id, r.Name, r.Description, Permisos(r), usuarios, r.CreatedAt, r.UpdatedAt) });
+    }
+
+    [HttpGet("permisos")]
+    [RequierePermiso("roles.view")]
+    public async Task<IActionResult> ListaPermisos(CancellationToken ct)
+    {
+        var data = await Db.Permissions.AsNoTracking().OrderBy(p => p.Resource).ThenBy(p => p.Action).ThenBy(p => p.Id)
+            .Select(p => new PermisoSimple(p.Id, p.Name, p.Description, p.Resource, p.Action)).ToListAsync(ct);
+        return Ok(new { success = true, data });
+    }
+
+    [HttpPost("roles")]
+    [RequierePermiso("roles.create")]
+    public Task<IActionResult> Crear([FromBody] JsonElement cuerpo, CancellationToken ct) => Guardar(null, cuerpo, ct);
+
+    [HttpPut("roles/{id:long}")]
+    [RequierePermiso("roles.update")]
+    public Task<IActionResult> Editar(long id, [FromBody] JsonElement cuerpo, CancellationToken ct) => Guardar(id, cuerpo, ct);
+
+    private async Task<IActionResult> Guardar(long? id, JsonElement cuerpo, CancellationToken ct)
+    {
+        var nuevo = id is null;
+        var rol = nuevo ? new Role() : await Db.Roles.Include(r => r.RolePermissions).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (rol is null) return NoEncontrado("Rol no encontrado");
+
+        var (e, errores) = Leer(cuerpo);
+        string? name = null;
+        if (nuevo || e.Tiene("name"))
+        {
+            name = e.Texto("name", requerido: true, max: 255)?.Trim();
+            if (name is not null && await Db.Roles.AnyAsync(r => r.Name == name && r.Id != rol.Id, ct))
+                e.Error("name", "El nombre ya está registrado.");
+        }
+        var cambiaDescripcion = e.Tiene("description");
+        var descripcion = cambiaDescripcion ? e.Texto("description", max: 255)?.Trim() : null;
+
+        List<long>? permisos = null;
+        if (e.Tiene("permissions"))
+        {
+            var lista = e.Lista("permissions");
+            if (lista is not null)
+            {
+                var leidos = new List<(int Indice, long? Valor)>();
+                for (var i = 0; i < lista.Count; i++)
+                {
+                    var item = lista[i].Objeto;
+                    long valor = 0;
+                    var valido = (item.ValueKind == JsonValueKind.Number && item.TryGetInt64(out valor))
+                        || (item.ValueKind == JsonValueKind.String && long.TryParse(item.GetString(), out valor));
+                    leidos.Add((i, valido ? valor : null));
+                }
+                var candidatos = leidos.Where(x => x.Valor is not null).Select(x => x.Valor!.Value).Distinct().ToList();
+                var existentes = (await Db.Permissions.Where(p => candidatos.Contains(p.Id)).Select(p => p.Id)
+                    .ToListAsync(ct)).ToHashSet();
+                foreach (var (indice, valor) in leidos.Where(x => x.Valor is null || !existentes.Contains(x.Valor.Value)))
+                    errores[$"permissions.{indice}"] = [$"El campo permissions.{indice} seleccionado no es válido."];
+                permisos = candidatos.Where(existentes.Contains).ToList();
+            }
+        }
+        if (errores.Count > 0) return Invalido(errores);
+
+        if (!nuevo && name is not null && name != rol.Name && Privilegios.RolesDelSistema.Contains(rol.Name))
+            return Prohibido("No se puede renombrar un rol del sistema");
+        if (permisos is not null)
+        {
+            var actuales = rol.RolePermissions.Select(rp => rp.PermissionId).ToHashSet();
+            var agregados = permisos.Where(p => !actuales.Contains(p)).ToList();
+            var nombres = await Db.Permissions.Where(p => agregados.Contains(p.Id)).Select(p => p.Name).ToListAsync(ct);
+            if (!nombres.ToHashSet().IsSubsetOf(Privilegios.DelActor(User)))
+                return Prohibido("No puedes dar a un rol permisos que tú no tienes");
+            if (!nuevo && rol.Name == Privilegios.RolAdministrador && actuales.Except(permisos).Any())
+                return Prohibido("No se pueden quitar permisos al rol Administrador");
+        }
+
+        if (name is not null) rol.Name = name;
+        if (cambiaDescripcion) rol.Description = descripcion;
+        if (permisos is not null)
+        {
+            rol.RolePermissions.RemoveAll(rp => !permisos.Contains(rp.PermissionId));
+            foreach (var p in permisos.Where(p => rol.RolePermissions.All(rp => rp.PermissionId != p)))
+                rol.RolePermissions.Add(new RolePermission { PermissionId = p });
+        }
+        if (nuevo) Db.Roles.Add(rol);
+        await Db.SaveChangesAsync(ct);
+
+        var guardado = await Db.Roles.AsNoTracking().Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .AsSplitQuery().FirstAsync(r => r.Id == rol.Id, ct);
+        var data = new RolGuardado(guardado.Id, guardado.Name, guardado.Description, guardado.CreatedAt, guardado.UpdatedAt,
+            guardado.RolePermissions.Where(rp => rp.Permission is not null).OrderBy(rp => rp.PermissionId)
+                .Select(rp => new PermissionDto(rp.Permission!.Id, rp.Permission.Name, rp.Permission.Description,
+                    rp.Permission.Resource, rp.Permission.Action, rp.Permission.CreatedAt, rp.Permission.UpdatedAt,
+                    new PivotRolePermission(rp.RoleId, rp.PermissionId)))
+                .ToList());
+        return nuevo
+            ? StatusCode(StatusCodes.Status201Created, new { success = true, message = "Rol creado exitosamente", data })
+            : Ok(new { success = true, message = "Rol actualizado exitosamente", data });
+    }
+
+    [HttpDelete("roles/{id:long}")]
+    [RequierePermiso("roles.delete")]
+    public async Task<IActionResult> Borrar(long id, CancellationToken ct)
+    {
+        var rol = await Db.Roles.FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (rol is null) return NoEncontrado("Rol no encontrado");
+        if (Privilegios.RolesDelSistema.Contains(rol.Name)) return Prohibido("No se puede eliminar un rol del sistema");
+        var usuarios = await Db.UserRoles.CountAsync(ur => ur.RoleId == id, ct);
+        if (usuarios > 0)
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = $"No se puede eliminar el rol porque tiene {usuarios} usuario(s) asignado(s)",
+            });
+        }
+        Db.Roles.Remove(rol);
+        await Db.SaveChangesAsync(ct);
+        return Ok(new { success = true, message = "Rol eliminado exitosamente" });
+    }
+
+    private static List<PermisoSimple> Permisos(Role r) =>
+        r.RolePermissions.Where(rp => rp.Permission is not null).OrderBy(rp => rp.PermissionId)
+            .Select(rp => new PermisoSimple(rp.Permission!.Id, rp.Permission.Name, rp.Permission.Description,
+                rp.Permission.Resource, rp.Permission.Action))
+            .ToList();
+
+    private ObjectResult Prohibido(string mensaje) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { success = false, message = mensaje });
+}

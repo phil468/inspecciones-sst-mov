@@ -97,8 +97,7 @@ export class SideMenuComponent implements OnInit {
           role: 'destructive',
           handler: async () => {
             await this.modalController.dismiss();
-            this.authService.logout();
-            this.router.navigate(['/login']);
+            await this.authService.logout();
           },
         },
       ],

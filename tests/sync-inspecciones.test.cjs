@@ -38,7 +38,7 @@ const SyncService = loadSyncService();
 
 function fixture({pending = [], responses = {}, resultados = {}}) {
   const service = Object.create(SyncService.prototype);
-  const log = {enviadas: [], eliminadas: [], synced: [], errores: {}, limpiadas: [], fotos: []};
+  const log = {enviadas: [], eliminadas: [], synced: [], errores: {}, conflictos: {}, avisos: [], limpiadas: [], fotos: []};
   const whereLocalId = (localId) => ({
     equals: () => ({
       first: async () => ({id: 1, local_id: localId}),
@@ -47,6 +47,7 @@ function fixture({pending = [], responses = {}, resultados = {}}) {
           log.limpiadas.push(localId);
         } else {
           log.errores[localId] = changes.sync_error;
+          log.conflictos[localId] = changes.sync_conflict;
         }
       },
     }),
@@ -79,7 +80,7 @@ function fixture({pending = [], responses = {}, resultados = {}}) {
       };
     },
   };
-  service.conflictsSubject = {next() {}};
+  service.conflictsSubject = {next: (lista) => log.avisos.push(...lista)};
   return {service, log};
 }
 
@@ -363,4 +364,75 @@ test('los catálogos se consultan solo una vez por hora', () => {
   assert.equal(service.catalogosVencidos(), false);
   guardarCatalogos({ultima: Date.now() - 61 * 60 * 1000});
   assert.equal(service.catalogosVencidos(), true);
+});
+
+const conflicto = {data: {sincronizados: [], errores: [{local_id: 'a', conflict: true, server_version: 9, message: 'Conflicto'}]}};
+
+test('un conflicto conserva los cambios locales y avisa', async () => {
+  const {service, log} = fixture({pending: [{local_id: 'a', version: 3}], responses: {a: conflicto}});
+
+  await service.syncInspecciones();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(log.conflictos.a)), {server_version: 9});
+  assert.deepEqual(log.synced, []);
+  assert.equal(log.avisos.length, 1);
+});
+
+test('una inspección en conflicto no se reenvía ni repite el aviso', async () => {
+  const {service, log} = fixture({pending: [{local_id: 'a', sync_conflict: {server_version: 9}}, {local_id: 'b'}]});
+
+  assert.equal(await service.syncInspecciones(), 1);
+
+  assert.deepEqual(log.enviadas.map((p) => p.local_id), ['b']);
+  assert.equal(log.avisos.length, 0);
+});
+
+test('la versión local se envía y el marcador de conflicto no', async () => {
+  const {service, log} = fixture({pending: [{local_id: 'a', version: 4}]});
+
+  await service.syncInspecciones();
+
+  assert.equal(log.enviadas[0].version, 4);
+  assert.equal('sync_conflict' in log.enviadas[0], false);
+});
+
+function resolucion(refresco = true) {
+  const service = Object.create(SyncService.prototype);
+  const inspeccion = {local_id: 'a', version: 3, sync_conflict: {server_version: 9}, sync_error: 'Conflicto'};
+  let sincronizaciones = 0;
+  service.databaseService = {inspecciones: {where: () => ({equals: () => ({modify: async (fn) => fn(inspeccion)})})}};
+  service.refreshSingleInspeccion = async () => refresco;
+  service.syncAll = async () => {
+    sincronizaciones += 1;
+    return {success: true};
+  };
+  return {service, inspeccion, sincronizaciones: () => sincronizaciones};
+}
+
+test('conservar la mía adopta la versión del servidor y vuelve a subir', async () => {
+  const {service, inspeccion, sincronizaciones} = resolucion();
+
+  assert.equal(await service.resolverConflicto('a', 'mia'), true);
+
+  assert.equal(inspeccion.version, 9);
+  assert.equal('sync_conflict' in inspeccion, false);
+  assert.equal('sync_error' in inspeccion, false);
+  assert.equal(sincronizaciones(), 1);
+});
+
+test('usar la del servidor limpia el conflicto sin subir nada', async () => {
+  const {service, inspeccion, sincronizaciones} = resolucion();
+
+  assert.equal(await service.resolverConflicto('a', 'servidor'), true);
+
+  assert.equal('sync_conflict' in inspeccion, false);
+  assert.equal(sincronizaciones(), 0);
+});
+
+test('si no se puede traer la versión del servidor el conflicto sigue', async () => {
+  const {service, inspeccion} = resolucion(false);
+
+  assert.equal(await service.resolverConflicto('a', 'servidor'), false);
+
+  assert.deepEqual(inspeccion.sync_conflict, {server_version: 9});
 });

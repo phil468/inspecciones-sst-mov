@@ -4,7 +4,7 @@
       <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
     </ion-buttons>
     <ion-title>Usuarios</ion-title>
-    <ion-buttons slot="end" *ngIf="hasPermission('users.manage')">
+    <ion-buttons slot="end" *ngIf="hasPermission('users.create')">
       <ion-button (click)="nuevo()">
         <ion-icon slot="icon-only" name="add"></ion-icon>
       </ion-button>
@@ -41,11 +41,11 @@
           </ion-badge>
         </p>
       </ion-label>
-      <ion-buttons slot="end" *ngIf="hasPermission('users.manage')">
-        <ion-button fill="clear" color="primary" (click)="editar(usuario.id!)">
+      <ion-buttons slot="end" *ngIf="hasPermission('users.update') || hasPermission('users.delete')">
+        <ion-button fill="clear" color="primary" (click)="editar(usuario.id!)" *ngIf="hasPermission('users.update')">
           <ion-icon name="create-outline"></ion-icon>
         </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminar(usuario)">
+        <ion-button fill="clear" color="danger" (click)="eliminar(usuario)" *ngIf="hasPermission('users.delete')">
           <ion-icon name="trash-outline"></ion-icon>
         </ion-button>
       </ion-buttons>
@@ -55,7 +55,7 @@
     <ion-icon name="people-outline" class="empty-icon"></ion-icon>
     <h2>No hay usuarios</h2>
     <p>{{ searchTerm ? 'No se encontraron resultados' : 'Agrega el primer usuario' }}</p>
-    <ion-button *ngIf="!searchTerm && hasPermission('users.manage')" (click)="nuevo()">
+    <ion-button *ngIf="!searchTerm && hasPermission('users.create')" (click)="nuevo()">
       <ion-icon slot="start" name="add"></ion-icon>
       Nuevo Usuario
     </ion-button>

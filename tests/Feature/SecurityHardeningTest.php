@@ -116,6 +116,7 @@ class SecurityHardeningTest extends TestCase
             $table->string('local_id')->unique();
             $table->foreignId('user_id');
             $table->timestamp('server_updated_at')->nullable();
+            $table->unsignedBigInteger('version')->default(1);
             foreach (['empresa_id', 'area_id', 'fundo_id'] as $column) {
                 $table->unsignedBigInteger($column)->nullable();
             }
@@ -672,6 +673,72 @@ class SecurityHardeningTest extends TestCase
         $this->assertNotSame($versiones['cargos'], $nuevas['cargos']);
     }
 
+    private function enviarInspeccion(Inspeccion $inspeccion, array $extra): array
+    {
+        return $this->postJson('/api/v1/sync/inspecciones', [
+            'inspecciones' => [array_merge($this->syncPayload($inspeccion->local_id)['inspecciones'][0], $extra)],
+        ])->assertOk()->json('data');
+    }
+
+    public function test_el_reloj_atrasado_no_provoca_un_conflicto_falso(): void
+    {
+        $user = $this->userWith(['inspecciones.update']);
+        $inspeccion = $this->inspeccion($user);
+        Sanctum::actingAs($user);
+
+        $data = $this->enviarInspeccion($inspeccion, [
+            'version' => $inspeccion->fresh()->version,
+            'updated_at' => now()->subYear()->toISOString(),
+        ]);
+
+        $this->assertSame([], $data['errores']);
+        $this->assertSame($inspeccion->fresh()->version, $data['sincronizados'][0]['version']);
+    }
+
+    public function test_el_reloj_adelantado_no_sobrescribe_el_trabajo_de_otro(): void
+    {
+        $user = $this->userWith(['inspecciones.update']);
+        $inspeccion = $this->inspeccion($user);
+        $versionVieja = $inspeccion->fresh()->version;
+        $inspeccion->update(['comentario' => 'de otra persona']);
+        Sanctum::actingAs($user);
+
+        $data = $this->enviarInspeccion($inspeccion, [
+            'version' => $versionVieja,
+            'updated_at' => now()->addYear()->toISOString(),
+            'comentario' => 'mia',
+        ]);
+
+        $this->assertTrue($data['errores'][0]['conflict']);
+        $this->assertSame($inspeccion->fresh()->version, $data['errores'][0]['server_version']);
+        $this->assertSame('de otra persona', $inspeccion->fresh()->comentario);
+    }
+
+    public function test_aprobar_una_foto_genera_conflicto_con_una_copia_vieja(): void
+    {
+        $user = $this->userWith(['inspecciones.update']);
+        $inspeccion = $this->inspeccion($user);
+        $resultado = ResultadoInspeccion::create(['inspeccion_id' => $inspeccion->id]);
+        $versionVieja = $inspeccion->fresh()->version;
+        $resultado->update(['foto_inicial_estado' => 'aprobada']);
+        Sanctum::actingAs($user);
+
+        $data = $this->enviarInspeccion($inspeccion, ['version' => $versionVieja]);
+
+        $this->assertTrue($data['errores'][0]['conflict']);
+    }
+
+    public function test_las_copias_sin_version_siguen_comparando_fechas(): void
+    {
+        $user = $this->userWith(['inspecciones.update']);
+        $inspeccion = $this->inspeccion($user);
+        Sanctum::actingAs($user);
+
+        $data = $this->enviarInspeccion($inspeccion, ['updated_at' => now()->subYear()->toISOString()]);
+
+        $this->assertTrue($data['errores'][0]['conflict']);
+    }
+
     public function test_crear_y_editar_por_api_exige_permiso(): void
     {
         $user = $this->userWith([]);
@@ -681,6 +748,57 @@ class SecurityHardeningTest extends TestCase
         $this->postJson('/api/v1/inspecciones', [])->assertForbidden();
         $this->putJson("/api/v1/inspecciones/{$inspeccion->id}", [])->assertForbidden();
         $this->deleteJson("/api/v1/inspecciones/{$inspeccion->id}")->assertForbidden();
+    }
+
+    public function test_la_plantilla_guarda_todo_como_texto_y_el_domicilio_visible(): void
+    {
+        $user = $this->userWith([]);
+        $inspeccion = $this->inspeccion($user, [
+            'objetivo' => '=HYPERLINK("http://atacante.test","clic")',
+            'domicilio' => 'Av. Real 123',
+            'actividad_economica' => 'Minería',
+        ]);
+        $this->esquemaDePlantilla();
+        Sanctum::actingAs($user);
+
+        $response = $this->get("/api/v1/inspecciones/{$inspeccion->local_id}/template")->assertOk();
+        $hoja = \PhpOffice\PhpSpreadsheet\IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet();
+
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $hoja->getCell('A19')->getDataType());
+        $this->assertSame('=HYPERLINK("http://atacante.test","clic")', $hoja->getCell('A19')->getValue());
+        $this->assertSame('Av. Real 123', $hoja->getCell('F12')->getValue());
+        $this->assertSame('Minería', $hoja->getCell('I12')->getValue());
+    }
+
+    /** Tablas que la plantilla consulta y que el esquema mínimo no trae. */
+    private function esquemaDePlantilla(): void
+    {
+        Schema::table('personal', fn (Blueprint $table) => $table->foreignId('cargo_id')->nullable());
+        Schema::create('cargos', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('areas', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        foreach (['inspeccion_areas', 'inspeccion_inspectores', 'inspeccion_responsables_area', 'responsable_registro'] as $nombre) {
+            Schema::create($nombre, function (Blueprint $table) {
+                $table->id();
+                $table->string('local_id')->nullable();
+                $table->foreignId('inspeccion_id');
+                $table->foreignId('area_id')->nullable();
+                $table->foreignId('personal_id')->nullable();
+                $table->date('fecha_firma')->nullable();
+                $table->text('firma_digital')->nullable();
+                $table->timestamps();
+                $table->softDeletes();
+            });
+        }
     }
 
     public function test_la_plantilla_no_se_descarga_de_una_inspeccion_ajena(): void
@@ -733,6 +851,14 @@ class SecurityHardeningTest extends TestCase
 
         Sanctum::actingAs($this->userWith(['users.manage']));
         $this->getJson('/api/v1/roles')->assertOk();
+    }
+
+    public function test_los_inspectores_de_una_inspeccion_no_incluyen_el_dni(): void
+    {
+        $columnas = (new Inspeccion())->inspectores()->getQuery()->getQuery()->columns;
+
+        $this->assertContains('personal.id', $columnas);
+        $this->assertNotContains('personal.dni', $columnas);
     }
 
     public function test_sincronizar_personal_exige_permiso(): void

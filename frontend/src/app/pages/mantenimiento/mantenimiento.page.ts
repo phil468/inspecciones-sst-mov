@@ -76,7 +76,7 @@ export class MantenimientoPage {
       title: 'Usuarios',
       icon: 'people-outline',
       route: '/usuarios',
-      permission: 'usuarios.view',
+      permission: 'users.view',
       description: 'Gestionar usuarios del sistema',
     },
     {

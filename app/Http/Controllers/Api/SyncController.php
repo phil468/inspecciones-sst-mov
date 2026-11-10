@@ -460,16 +460,24 @@ class SyncController extends Controller
                         ? \Carbon\Carbon::parse($inspeccionData['updated_at'])->setTimezone('UTC')
                         : null;
 
+                    // La versión no depende del reloj del dispositivo. Las copias locales
+                    // anteriores a esta columna aún no la tienen y usan la fecha.
+                    $versionCliente = $inspeccionData['version'] ?? null;
+                    $hayConflicto = $versionCliente !== null
+                        ? (int) $versionCliente !== (int) $existente->version
+                        : $updatedAtCliente && $updatedAtCliente->lt($updatedAtServidor);
+
                     // Solo verificar conflicto si NO estaba eliminado.
                     // Si estaba eliminado, el cliente no sabía del delete, así que aceptamos su update.
-                    if (!$wasTrashed && $updatedAtCliente && $updatedAtCliente->lt($updatedAtServidor)) {
+                    if (!$wasTrashed && $hayConflicto) {
                         $resultados['errores'][] = [
                             'local_id' => $localId,
                             'server_id' => $existente->id,
                             'message' => 'Conflicto: la inspección ' . $existente->numero_registro . ' en el servidor es más reciente',
                             'conflict' => true,
+                            'server_version' => (int) $existente->version,
                             'server_updated_at' => $updatedAtServidor->toISOString(),
-                            'client_updated_at' => $updatedAtCliente->format('c'),
+                            'client_updated_at' => $updatedAtCliente?->format('c'),
                         ];
                         continue;
                     }
@@ -508,6 +516,7 @@ class SyncController extends Controller
                     $resultados['sincronizados'][] = [
                         'local_id' => $localId,
                         'server_id' => $existente->id,
+                        'version' => (int) Inspeccion::whereKey($existente->id)->value('version'),
                         'message' => 'Inspección actualizada exitosamente',
                     ];
                     continue;
@@ -556,6 +565,7 @@ class SyncController extends Controller
                 $resultados['sincronizados'][] = [
                     'local_id' => $localId,
                     'server_id' => $nuevaInspeccion->id,
+                    'version' => (int) Inspeccion::whereKey($nuevaInspeccion->id)->value('version'),
                     'message' => 'Inspección sincronizada exitosamente',
                 ];
             }
@@ -650,7 +660,7 @@ class SyncController extends Controller
                 'area:id,name,empresa_id',
                 'areas:id,name',
                 'fundo:id,nombre',
-                'inspectores:id,nombres,apellido_paterno,apellido_materno,dni',
+                'inspectores:id,nombres,apellido_paterno,apellido_materno',
                 'resultados' => function ($q) {
                     $q->orderBy('nivel_riesgo', 'asc'); // Alto primero
                 },
@@ -741,7 +751,7 @@ class SyncController extends Controller
                 'area:id,name,empresa_id',
                 'areas:id,name',
                 'fundo:id,nombre',
-                'inspectores:id,nombres,apellido_paterno,apellido_materno,dni',
+                'inspectores:id,nombres,apellido_paterno,apellido_materno',
                 'resultados' => function ($q) {
                     $q->orderBy('nivel_riesgo', 'asc');
                 },

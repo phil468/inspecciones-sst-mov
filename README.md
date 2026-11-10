@@ -47,6 +47,8 @@ La API queda en `http://localhost:8000/api/v1` y la app en `http://localhost:810
 
 | Documento | Contenido |
 |---|---|
+| [Manual de usuario](docs/MANUAL_USUARIO.md) | Cómo usar el sistema |
+| [Documento técnico](docs/DOCUMENTO_TECNICO.md) | Cómo está construido y por qué |
 | [Instalación](docs/INSTALACION.md) | Entorno local paso a paso |
 | [Despliegue](docs/DEPLOYMENT_GUIDE.md) | Servidor de producción y lista final |
 | [Comandos](docs/COMANDOS.md) | Comandos del proyecto y de uso frecuente |

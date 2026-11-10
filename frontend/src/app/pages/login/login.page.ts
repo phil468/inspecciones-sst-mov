@@ -62,6 +62,18 @@ export class LoginPage implements OnInit {
     if (isAuthenticated) {
       const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/home';
       this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+      return;
+    }
+
+    // Errores con los que vuelve el inicio de sesión con Microsoft.
+    const error = this.route.snapshot.queryParams['error'];
+    const mensajes: Record<string, string> = {
+      usuario_inactivo: 'Tu usuario está inactivo. Contacta al administrador.',
+      cuenta_no_autorizada: 'Tu cuenta de Microsoft no tiene acceso a esta aplicación. Contacta al administrador.',
+      error_autenticacion: 'No se pudo iniciar sesión con Microsoft. Inténtalo de nuevo.',
+    };
+    if (error) {
+      this.showToast(mensajes[error] ?? 'No se pudo iniciar sesión. Inténtalo de nuevo.', 'danger');
     }
   }
 

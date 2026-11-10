@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>ab4c6efe-1e5c-4dc1-9805-9a3b6f257c5c</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Logo del correo de notificación, incrustado en el ensamblado. -->
+    <EmbeddedResource Include="Recursos\logo-movitecnica.png" LogicalName="logo-movitecnica.png" />
+    <!-- Plantilla del formato de inspección (copia de public/inspecciones_internas.xlsx). -->
+    <EmbeddedResource Include="Recursos\inspecciones_internas.xlsx" LogicalName="inspecciones_internas.xlsx" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="MailKit" Version="4.18.2" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="9.0.22" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.22">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.22" />
+  </ItemGroup>
+
+</Project>

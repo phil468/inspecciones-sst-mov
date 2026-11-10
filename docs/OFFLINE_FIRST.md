@@ -93,9 +93,20 @@ Las que ya están en el servidor son privadas. La app las descarga desde `GET /f
 
 ## Conflictos
 
-El servidor compara `updated_at`. Si la versión del cliente es más antigua, rechaza el cambio y lo informa con `conflict: true`. El frontend descarga la versión del servidor y publica el conflicto en `SyncService.conflicts$`.
+Cada inspección tiene un número `version` que sube con cualquier cambio en el servidor. La app envía la versión sobre la que trabajó, y si no coincide con la actual, hay conflicto. No depende del reloj de cada dispositivo.
 
-La regla es simple: gana la versión más reciente del servidor. No hay una fusión campo por campo.
+Cuando hay conflicto:
+
+1. El servidor rechaza el envío con `conflict: true` y `server_version`.
+2. La app conserva los cambios locales y marca la inspección con `sync_conflict`.
+3. Avisa una sola vez y deja de reenviarla.
+4. El usuario pulsa **Resolver** en la lista de inspecciones y elige:
+   - **Conservar la mía:** adopta la versión del servidor y sube los cambios locales, que reemplazan a los del servidor.
+   - **Usar la del servidor:** descarta los cambios locales.
+
+La elección es por inspección completa. No hay una fusión campo por campo.
+
+Las copias locales anteriores a `version` usan todavía la comparación de fechas, hasta que reciben la versión en una descarga.
 
 ## Límites conocidos
 

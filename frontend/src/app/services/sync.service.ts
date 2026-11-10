@@ -509,8 +509,11 @@ export class SyncService {
     }
 
     // Las eliminadas no se reenvían: el servidor las restauraría.
-    const porSubir = pendingInspecciones.filter((p) => p.deleted !== true);
-    let fallidas = 0;
+    const noEliminadas = pendingInspecciones.filter((p) => p.deleted !== true);
+
+    // Las que están en conflicto esperan la decisión del usuario.
+    const porSubir = noEliminadas.filter((p) => !p.sync_conflict);
+    let fallidas = noEliminadas.length - porSubir.length;
 
     for (const inspeccion of porSubir) {
       try {
@@ -574,8 +577,12 @@ export class SyncService {
 
     // Excluir el id auto-incremental de IndexedDB del payload enviado al servidor
     // para evitar que el backend lo confunda con el id del servidor
-    const { id: _indexedDbId, sync_error: _syncError, ...inspeccionSinId } =
-      inspeccion;
+    const {
+      id: _indexedDbId,
+      sync_error: _syncError,
+      sync_conflict: _syncConflict,
+      ...inspeccionSinId
+    } = inspeccion;
 
     return {
       ...inspeccionSinId,
@@ -633,6 +640,7 @@ export class SyncService {
       await this.storageService.markInspeccionAsSynced(
         exitoso.local_id,
         exitoso.server_id!,
+        (exitoso as any).version,
       );
       await this.limpiarErrorDeSync(exitoso.local_id);
     }
@@ -660,15 +668,14 @@ export class SyncService {
         client_updated_at: error.client_updated_at,
       });
 
-      // Descargar la versión del servidor para actualizar la inspección local
-      try {
-        await this.downloadAndUpdateConflictedInspeccion(error.local_id);
-      } catch (downloadError) {
-        console.error(
-          'Error descargando inspección en conflicto:',
-          downloadError,
-        );
-      }
+      // Los cambios locales se conservan hasta que el usuario decida.
+      await this.databaseService.inspecciones
+        .where('local_id')
+        .equals(error.local_id)
+        .modify({
+          sync_conflict: { server_version: error.server_version },
+          sync_error: 'Otra persona cambió esta inspección.',
+        });
     }
 
     // Emitir conflictos para que la UI los maneje
@@ -687,6 +694,41 @@ export class SyncService {
   private esErrorDeSesionOLimite(error: unknown): boolean {
     const status = (error as any)?.status;
     return status === 401 || status === 429;
+  }
+
+  /**
+   * Resuelve un conflicto con la decisión del usuario.
+   * Devuelve false si no se pudo completar, por ejemplo sin conexión.
+   */
+  async resolverConflicto(
+    localId: string,
+    opcion: 'mia' | 'servidor',
+  ): Promise<boolean> {
+    const inspecciones = this.databaseService.inspecciones
+      .where('local_id')
+      .equals(localId);
+
+    if (opcion === 'servidor') {
+      if (!(await this.refreshSingleInspeccion(localId))) {
+        return false;
+      }
+
+      await inspecciones.modify((inspeccion: any) => {
+        delete inspeccion.sync_conflict;
+        delete inspeccion.sync_error;
+      });
+      return true;
+    }
+
+    // Trabajar sobre la versión actual del servidor permite subir los cambios locales.
+    await inspecciones.modify((inspeccion: any) => {
+      inspeccion.version = inspeccion.sync_conflict?.server_version;
+      delete inspeccion.sync_conflict;
+      delete inspeccion.sync_error;
+    });
+
+    const resultado = await this.syncAll();
+    return !!resultado.success;
   }
 
   private async registrarErrorDeSync(
@@ -1485,29 +1527,4 @@ export class SyncService {
   /**
    * Descargar y actualizar una inspección que tuvo conflicto
    */
-  private async downloadAndUpdateConflictedInspeccion(
-    localId: string,
-  ): Promise<void> {
-    try {
-      // Obtener la inspección local para tener el server_id
-      const inspeccionLocal =
-        await this.storageService.getInspeccionByLocalId(localId);
-
-      if (!inspeccionLocal || !inspeccionLocal.id) {
-        console.error('No se pudo encontrar la inspección local con conflicto');
-        return;
-      }
-
-      // Descargar todas las inspecciones y actualizar
-      // (Una optimización sería tener un endpoint para obtener una sola inspección)
-      await this.downloadInspecciones({ completa: true });
-
-      console.log(
-        `✅ Inspección ${localId} actualizada con la versión del servidor`,
-      );
-    } catch (error) {
-      console.error('Error actualizando inspección con conflicto:', error);
-      throw error;
-    }
-  }
 }

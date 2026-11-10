@@ -1,0 +1,212 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Insst.Api.Auth;
+using Insst.Api.Data;
+using Insst.Api.Dtos;
+using Insst.Api.Models;
+using Insst.Api.Services.Entra;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Options;
+
+namespace Insst.Api.Controllers;
+
+/// <summary>
+/// Inicio de sesión con Microsoft. Mismas rutas y respuestas que Laravel (Socialite), para que la
+/// app funcione sin cambios: auth/microsoft da la dirección de Microsoft, auth/microsoft/callback
+/// recibe la respuesta y vuelve a la app con una clave de un solo uso, y auth/session cambia esa
+/// clave por el usuario y su token.
+///
+/// Corregido respecto a Laravel:
+/// - Se valida el state (Laravel usaba Socialite "stateless" y aceptaba cualquier respuesta, lo que
+///   permitía iniciar la sesión de otra persona en el navegador de la víctima), con PKCE y nonce.
+/// - Solo se aceptan cuentas del tenant de la empresa. Laravel usaba "common": cualquier cuenta de
+///   Microsoft podía entrar, y al buscar por correo podía quedarse con una cuenta existente.
+/// - Una cuenta ya vinculada a otra identidad de Microsoft no se vuelve a vincular.
+/// - returnUrl no acepta "//otro-sitio" (Laravel lo aceptaba como ruta relativa).
+/// - Crear cuentas nuevas se puede apagar o limitar por dominio.
+/// </summary>
+[ApiController]
+[Route("api/v1/auth")]
+[EnableRateLimiting(LimiteMicrosoft)]
+public class MicrosoftController(
+    AppDbContext db,
+    TokenService tokens,
+    IDistributedCache cache,
+    IClienteMicrosoft cliente,
+    IOptions<OpcionesMicrosoft> opciones,
+    ILogger<MicrosoftController> log) : ControllerBase
+{
+    public const string LimiteMicrosoft = "microsoft";
+    private const string RolPorDefecto = "Personal";
+    private static readonly TimeSpan VidaState = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan VidaSesion = TimeSpan.FromMinutes(5);
+
+    private readonly OpcionesMicrosoft _o = opciones.Value;
+
+    private record DatosState(string Verificador, string Nonce, string? ReturnUrl);
+    private record DatosSesion(long UserId, string Token);
+
+    [HttpGet("microsoft")]
+    public async Task<IActionResult> Redirigir([FromQuery] string? returnUrl, CancellationToken ct)
+    {
+        if (!_o.Configurado) return NoConfigurado();
+
+        var state = Base64Url.Aleatorio();
+        var nonce = Base64Url.Aleatorio();
+        var verificador = Base64Url.Aleatorio();
+        var desafio = Base64Url.Codificar(SHA256.HashData(Encoding.ASCII.GetBytes(verificador)));
+
+        await Guardar("ms_state:" + state, new DatosState(verificador, nonce, ReturnUrlSegura(returnUrl)), VidaState, ct);
+        return Ok(new { success = true, redirect_url = cliente.UrlAutorizacion(state, nonce, desafio) });
+    }
+
+    [HttpGet("microsoft/callback")]
+    public async Task<IActionResult> Callback([FromQuery] string? code, [FromQuery] string? state,
+        [FromQuery] string? error, CancellationToken ct)
+    {
+        if (!_o.Configurado) return NoConfigurado();
+
+        // El state es de un solo uso: se borra aunque la respuesta traiga un error.
+        var datos = string.IsNullOrEmpty(state) ? null : await Sacar<DatosState>("ms_state:" + state, ct);
+        if (datos is null)
+        {
+            log.LogWarning("Callback de Microsoft con state desconocido o vencido.");
+            return VolverConError("error_autenticacion");
+        }
+        if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
+        {
+            log.LogInformation("Microsoft no completó el inicio de sesión ({Error}).", error ?? "sin código");
+            return VolverConError("error_autenticacion");
+        }
+
+        IdentidadMicrosoft identidad;
+        try
+        {
+            identidad = await cliente.CanjearCodigoAsync(code, datos.Verificador, datos.Nonce, ct);
+        }
+        catch (Exception e) when (e is ErrorMicrosoft or HttpRequestException or TaskCanceledException or JsonException)
+        {
+            log.LogWarning("No se pudo validar la respuesta de Microsoft: {Motivo}", e.Message);
+            return VolverConError("error_autenticacion");
+        }
+
+        var (user, motivo) = await ResolverUsuarioAsync(identidad, ct);
+        if (user is null) return VolverConError(motivo!);
+        if (!user.Activo) return VolverConError("usuario_inactivo");
+
+        var token = await tokens.CrearAsync(user, ct);
+        var clave = Base64Url.Aleatorio();
+        await Guardar("ms_sesion:" + clave, new DatosSesion(user.Id, token), VidaSesion, ct);
+
+        var destino = $"{_o.FrontendUrl.TrimEnd('/')}/auth/callback?session={Uri.EscapeDataString(clave)}";
+        if (datos.ReturnUrl is not null) destino += "&returnUrl=" + Uri.EscapeDataString(datos.ReturnUrl);
+        return Redirect(destino);
+    }
+
+    [HttpGet("session")]
+    public async Task<IActionResult> Sesion([FromQuery] string? session, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(session))
+            return BadRequest(new { success = false, message = "Session key requerida" });
+
+        var datos = await Sacar<DatosSesion>("ms_sesion:" + session, ct);
+        if (datos is null) return NotFound(new { success = false, message = "Sesión expirada o inválida" });
+
+        var user = await db.Users.AsNoTracking()
+            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).ThenInclude(r => r!.RolePermissions).ThenInclude(rp => rp.Permission)
+            .AsSplitQuery().FirstOrDefaultAsync(u => u.Id == datos.UserId, ct);
+        if (user is null) return NotFound(new { success = false, message = "Usuario no encontrado" });
+
+        return Ok(new { success = true, data = new { user = UsuarioDto.Desde(user, incluirPersonal: false), token = datos.Token } });
+    }
+
+    /// <summary>
+    /// Busca por microsoft_id y luego por correo, como Laravel. Devuelve el motivo para la app si no
+    /// se permite entrar.
+    /// </summary>
+    private async Task<(User? User, string? Motivo)> ResolverUsuarioAsync(IdentidadMicrosoft id, CancellationToken ct)
+    {
+        var user = await db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.MicrosoftId == id.Oid, ct);
+        if (user is null && id.Email is not null)
+        {
+            user = await db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.Email == id.Email, ct);
+            if (user is not null && user.MicrosoftId is not null && user.MicrosoftId != id.Oid)
+            {
+                log.LogWarning("El usuario {UserId} ya está vinculado a otra cuenta de Microsoft.", user.Id);
+                return (null, "cuenta_no_autorizada");
+            }
+        }
+
+        if (user is null)
+        {
+            if (!_o.CrearUsuarios || id.Email is null || !DominioPermitido(id.Email)) return (null, "cuenta_no_autorizada");
+            user = new User
+            {
+                Email = id.Email, Name = id.Nombre ?? id.Email, Activo = true,
+                Password = Privilegios.HashClave(Base64Url.Aleatorio(30)),
+            };
+            db.Users.Add(user);
+        }
+
+        user.MicrosoftId = id.Oid;
+        if (!string.IsNullOrWhiteSpace(id.Nombre)) user.Name = id.Nombre.Length > 255 ? id.Nombre[..255] : id.Nombre;
+        if (user.UserRoles.Count == 0 && await db.Roles.FirstOrDefaultAsync(r => r.Name == RolPorDefecto, ct) is { } rol)
+            user.UserRoles.Add(new UserRole { RoleId = rol.Id });
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Dos inicios de sesión a la vez para la misma persona: el otro ya creó o vinculó la cuenta.
+            db.ChangeTracker.Clear();
+            user = await db.Users.FirstOrDefaultAsync(u => u.MicrosoftId == id.Oid, ct);
+            if (user is null) return (null, "error_autenticacion");
+        }
+        return (user, null);
+    }
+
+    private bool DominioPermitido(string email)
+    {
+        if (_o.DominiosPermitidos.Length == 0) return true;
+        var dominio = email[(email.LastIndexOf('@') + 1)..];
+        return _o.DominiosPermitidos.Any(d => string.Equals(d.Trim().TrimStart('@'), dominio, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Solo rutas de la app ("/x", no "//x" ni "/\x") o direcciones del mismo host que la app.</summary>
+    private string? ReturnUrlSegura(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.Length > 2000) return null;
+        if (url.StartsWith('/')) return url.Length > 1 && (url[1] == '/' || url[1] == '\\') ? null : url;
+        return Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https"
+            && Uri.TryCreate(_o.FrontendUrl, UriKind.Absolute, out var app)
+            && string.Equals(u.Host, app.Host, StringComparison.OrdinalIgnoreCase)
+            ? url : null;
+    }
+
+    private RedirectResult VolverConError(string codigo) =>
+        Redirect($"{_o.FrontendUrl.TrimEnd('/')}/login?error={codigo}");
+
+    private ObjectResult NoConfigurado() => StatusCode(StatusCodes.Status501NotImplemented, new
+    {
+        success = false,
+        message = "El inicio de sesión con Microsoft no está configurado en este servidor.",
+    });
+
+    private Task Guardar<T>(string clave, T valor, TimeSpan vida, CancellationToken ct) =>
+        cache.SetStringAsync(clave, JsonSerializer.Serialize(valor),
+            new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = vida }, ct);
+
+    private async Task<T?> Sacar<T>(string clave, CancellationToken ct) where T : class
+    {
+        var texto = await cache.GetStringAsync(clave, ct);
+        if (texto is null) return null;
+        await cache.RemoveAsync(clave, ct);
+        return JsonSerializer.Deserialize<T>(texto);
+    }
+}

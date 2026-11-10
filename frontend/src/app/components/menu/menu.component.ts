@@ -97,13 +97,13 @@ export class MenuComponent implements OnInit {
           title: 'Usuarios',
           icon: 'people-outline',
           route: '/usuarios',
-          permission: 'users.manage',
+          permission: 'users.view',
         },
         {
           title: 'Roles y Permisos',
           icon: 'key-outline',
           route: '/roles',
-          permission: 'roles.manage',
+          permission: 'roles.view',
         },
       ],
     },
@@ -181,8 +181,7 @@ export class MenuComponent implements OnInit {
           role: 'destructive',
           handler: async () => {
             await this.menuController.close();
-            this.authService.logout();
-            this.router.navigate(['/login']);
+            await this.authService.logout();
           },
         },
       ],

@@ -83,52 +83,17 @@ export class AppComponent implements OnInit {
       if (conflicts.length > 0) {
         const mensaje =
           conflicts.length === 1
-            ? '1 registro no se pudo sincronizar porque existe una versión más reciente en el servidor.'
-            : `${conflicts.length} registros no se pudieron sincronizar porque existen versiones más recientes en el servidor.`;
+            ? 'Otra persona cambió un registro en el que trabajabas.'
+            : `Otra persona cambió ${conflicts.length} registros en los que trabajabas.`;
 
         const alert = await this.alertController.create({
-          header: '⚠️ Conflicto de Sincronización',
-          message: `${mensaje}\n\nTus cambios locales se han descartado para mantener la versión más reciente del servidor.`,
-          buttons: [
-            {
-              text: 'Ver Detalles',
-              handler: () => {
-                this.showConflictDetails(conflicts);
-              },
-            },
-            {
-              text: 'Entendido',
-              role: 'cancel',
-            },
-          ],
+          header: 'Cambios en conflicto',
+          message: `${mensaje} Tus cambios siguen guardados en este dispositivo. Abre la lista de inspecciones y pulsa "Resolver" para elegir qué versión conservar.`,
+          buttons: ['Entendido'],
         });
 
         await alert.present();
       }
     });
-  }
-
-  private async showConflictDetails(conflicts: any[]) {
-    const detalles = conflicts
-      .map(
-        (c, i) =>
-          `${i + 1}. Registro con ID ${
-            c.local_id
-          }...\n   Servidor actualizado: ${new Date(
-            c.server_updated_at,
-          ).toLocaleString()}\n   Tu cambio: ${new Date(
-            c.client_updated_at,
-          ).toLocaleString()}`,
-      )
-      .join('\n\n');
-
-    const alert = await this.alertController.create({
-      header: 'Detalles de Conflictos',
-      message: detalles,
-      buttons: ['Cerrar'],
-      cssClass: 'conflict-details-alert',
-    });
-
-    await alert.present();
   }
 }
