@@ -95,7 +95,13 @@ API de Inspecciones SST reescrita en **C# con ASP.NET Core MVC 9** y **Entity Fr
      - El personal, las áreas y los responsables se validan antes de guardar.
      - Un registro de otro usuario no se puede sobrescribir.
      - El catálogo de personal solo incluye DNI y correo para quien tiene `inspecciones.create`, `inspecciones.update`, `personal.create` o `personal.update`.
-   - Se mantiene como en Laravel: una inspección borrada que vuelve a llegar desde un dispositivo se restaura, y el formulario puede marcar un hallazgo como "Ejecutado" sin pasar por la aprobación de la foto.
+   - Se mantiene como en Laravel: una inspección borrada que vuelve a llegar desde un dispositivo se restaura, y el formulario puede marcar un hallazgo como "Ejecutado" sin pasar por la aprobación de la foto (decidido: se deja así, el inspector puede subir la foto inicial y la final).
+   - Reglas de planificación por rol (nuevas, solo en C#; la app las aplica en el formulario y el servidor al sincronizar):
+     - Administrador: inspecciones planeadas o no planeadas; la planeada exige al menos un inspector y la vigencia.
+     - Supervisor: planeadas o no planeadas, siempre con vigencia; elige los inspectores.
+     - Cualquier otro rol (inspector u Operador): solo no planeadas, sin vigencia, y queda él mismo como único inspector (su usuario debe estar vinculado a una ficha de personal). En una inspección existente firma, pero no cambia el tipo, la vigencia ni los inspectores.
+   - Avisos en tiempo real (SignalR, `/hubs/avisos`): cuando cambian inspecciones, las apps abiertas sincronizan solo los cambios al instante; cuando a un usuario le cambian la contraseña, los roles o el estado, sus apps comprueban la sesión y, si ya no vale, vuelven al login. El aviso no lleva datos: cada app los pide por las rutas normales, que aplican permisos y visibilidad. El token va en la URL solo en esa ruta (el navegador no permite cabeceras en un WebSocket). Si el canal falla, queda la sincronización periódica.
+   - `personal/sync-from-api` y `personal/sync-status` responden 501 con un mensaje claro hasta que se migre la sincronización con la API externa de personal.
 6. **Migración de datos** de MariaDB a SQL Server, y pruebas comparando ambos backends.
 7. **Cambio:** apuntar la app al backend nuevo y retirar Laravel.
 
@@ -183,6 +189,107 @@ Para cambiar el modelo:
 dotnet tool run dotnet-ef migrations add NombreDelCambio -p src/Insst.Api -o Data/Migrations
 ```
 
+## Despliegue en el servidor
+
+La API y la app Ionic se publican juntas: la API sirve la app compilada desde `wwwroot`, en la misma dirección (`https://sst.movitecnica.pe/`), así que no hace falta CORS. Las rutas de la app (`/personal`, `/inspecciones/...`) devuelven `index.html`; las que empiezan por `api/` u `hubs/` nunca.
+
+**Modo Servicio (el que se usa):** la app corre como **servicio de Windows** con **HTTP.sys**, el componente de Windows que IIS usa por debajo. HTTP.sys reparte los puertos 80 y 443 por nombre de dominio, así que la app convive con los sitios de IIS **sin instalar nada en IIS ni reiniciarlo** (ni Hosting Bundle, ni ARR, ni WebSocket Protocol). Se publica con su propio .NET incluido (*self-contained*): no depende de lo que haya instalado en el servidor.
+
+| Pieza | Dónde |
+|---|---|
+| Servidor | 192.168.200.71 (Windows Server 2022), servicio `InsstSst` (cuenta virtual `NT SERVICE\InsstSst`) |
+| App | `C:\inetpub\wwwroot\app_sst_sig` (desde el equipo de desarrollo: `\\192.168.200.71\wwwroot\app_sst_sig`). Como está dentro de `wwwroot`, que IIS publica, lleva un `web.config` ([deploy/web.servicio.config](deploy/web.servicio.config)) que le prohíbe a IIS servir cualquier archivo de ella; sin él, `appsettings.Production.json` sería descargable. **No borrarlo.** |
+| Direcciones | `http://192.168.200.71:8006/` (red interna) y `sst.movitecnica.pe` en 80/443 |
+| Base de datos | SQL Server 2019 en 192.168.200.95, base `MVT_SST`, usuario `MVT_SST_USER` (solo lectura y escritura) |
+| Fotos | `C:\apps\sst_datos\fotos` |
+| Claves | `appsettings.Production.json`, que solo existe en el servidor (nunca en el repositorio) y solo leen el servicio y los administradores |
+| Errores | Visor de eventos → Aplicación, origen `Insst.Api` |
+
+**SQL Server 2019:** la API usa el nivel de compatibilidad 150 (`Database:CompatibilityLevel`), para que EF no genere funciones de versiones posteriores, y las pruebas corren con su base en ese nivel. Con un servidor más nuevo se puede subir el valor.
+
+### Primera vez
+
+1. **Base de datos** (SSMS en el .95, con una cuenta administradora). La intercalación debe ser `Modern_Spanish_CI_AI` y el servidor debe aceptar autenticación de SQL Server:
+
+   ```sql
+   CREATE DATABASE MVT_SST COLLATE Modern_Spanish_CI_AI;
+   CREATE LOGIN MVT_SST_USER WITH PASSWORD = N'<clave>', DEFAULT_DATABASE = MVT_SST, CHECK_POLICY = ON, CHECK_EXPIRATION = OFF;
+   USE MVT_SST;
+   CREATE USER MVT_SST_USER FOR LOGIN MVT_SST_USER;
+   ALTER ROLE db_datareader ADD MEMBER MVT_SST_USER;
+   ALTER ROLE db_datawriter ADD MEMBER MVT_SST_USER;
+   ```
+
+2. **Tablas, roles y permisos.** En el equipo de desarrollo, `.\backend-net\deploy\deploy.ps1 -ScriptBaseDatos` genera `backend-net/publish/esquema.sql`. En SSMS, sobre `MVT_SST` y con la cuenta administradora, ejecutar ese script y después `backend-net/deploy/sembrar-roles-permisos.sql`. Los dos se pueden repetir sin problema.
+
+3. **Primera publicación** (equipo de desarrollo). Conectarse al servidor con una cuenta administradora y publicar:
+
+   ```powershell
+   net use \\192.168.200.71\wwwroot /user:WIN-FJJF9F4BEUV\Administrador
+   net use \\192.168.200.71\IPC$ /user:WIN-FJJF9F4BEUV\Administrador
+   .\backend-net\deploy\deploy.ps1
+   ```
+
+   Pone el `web.config` de protección, copia la app y pregunta los datos de la base (la clave se escribe oculta) para crear `appsettings.Production.json` en el servidor. El modelo está en `deploy/appsettings.Production.ejemplo.json`. Como el servicio aún no existe, no arranca nada.
+
+4. **Servicio** (en el servidor, PowerShell como administrador). Copiar `backend-net/deploy/instalar-servicio.ps1` al servidor y ejecutarlo:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar-servicio.ps1
+   ```
+
+   Detiene el sitio de IIS `app_sst_sig` (solo ese, que estaba vacío, para liberar el puerto 8006), crea el servicio `InsstSst` (inicio automático, se reinicia solo si falla), da los permisos, reserva las direcciones en HTTP.sys, arranca el servicio y comprueba `/api/health`.
+
+5. **Primer administrador** (en el servidor, dentro de `C:\inetpub\wwwroot\app_sst_sig`). Pide la clave sin mostrarla (mínimo 12 caracteres):
+
+   ```powershell
+   cd C:\inetpub\wwwroot\app_sst_sig
+   .\Insst.Api.exe crear-admin --email admin@movitecnica.pe --nombre "Administrador"
+   ```
+
+   Con `--restablecer` cambia la clave de una cuenta existente, la activa y le da el rol Administrador (sirve para recuperar el acceso).
+
+### Cada versión nueva
+
+```powershell
+.\backend-net\deploy\deploy.ps1                 # pruebas, compilación, copia y comprobación
+.\backend-net\deploy\deploy.ps1 -SinPruebas     # más rápido, si ya se probó
+.\backend-net\deploy\deploy.ps1 -SoloPreparar   # solo arma backend-net/publish/app_sst_sig
+```
+
+El script detiene el servicio (con `sc.exe \\192.168.200.71`, por eso la conexión a `IPC$`), deja el servidor igual que el paquete (sin tocar `appsettings.Production.json` ni `logs`), escribe `version.txt` con el commit publicado, arranca el servicio y comprueba `/api/health`. Solo esta app se detiene unos segundos; IIS y los demás sitios no se enteran. Si la carpeta tiene archivos que no son de esta app, se detiene en lugar de borrarlos.
+
+Si hay migraciones nuevas, **antes** de publicar: `deploy.ps1 -ScriptBaseDatos` y ejecutar el script en SSMS con la cuenta administradora (el usuario de la app no puede cambiar tablas).
+
+### HTTPS
+
+La cámara del navegador, la app instalable y el inicio de sesión con Microsoft necesitan HTTPS. Hace falta:
+
+1. **DNS:** un registro `sst.movitecnica.pe` hacia la misma IP pública que los demás subdominios (`sig`, `induccion`…), con el 80 y el 443 reenviados al .71 como ellos.
+2. **Certificado** de Let's Encrypt para `sst.movitecnica.pe` en *Equipo local → Personal*. Como el nombre no es de un sitio de IIS, la validación no puede ser la de IIS: con win-acme sirve la validación *selfhosting* (escucha en el 80 por HTTP.sys solo durante la validación) o la validación por DNS.
+3. **Enlazarlo** (en el servidor, como administrador), con la huella del certificado:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar-servicio.ps1 -SoloCertificado -HuellaCertificado <huella>
+   ```
+
+   Enlaza el certificado a `sst.movitecnica.pe:443` (SNI: los certificados de los otros sitios no cambian), agrega `https` a `Urls`, activa la redirección de `http://sst.movitecnica.pe` a `https` (la IP interna sigue por http) y reinicia el servicio.
+
+4. **Renovación:** cada renovación trae un certificado nuevo con otra huella; hay que volver a ejecutar el paso 3. Con win-acme se automatiza como script de instalación: `instalar-servicio.ps1 -SoloCertificado -HuellaCertificado {CertThumbprint}`.
+
+`Notificaciones:FrontendUrl` y `Microsoft:RedirectUri` en `appsettings.Production.json` ya apuntan a `https://sst.movitecnica.pe`.
+
+### Si algo falla
+
+- **El servicio no arranca:** Visor de eventos → Registros de Windows → Aplicación (orígenes `Insst.Api` y *Service Control Manager*). Para ver el error en pantalla: detener el servicio y, dentro de `C:\inetpub\wwwroot\app_sst_sig`, ejecutar `.\Insst.Api.exe` como administrador.
+- **Error al registrar una dirección (acceso denegado o en uso):** falta la reserva en HTTP.sys (volver a ejecutar `instalar-servicio.ps1`) u otro programa ya usa esa dirección (`netsh http show servicestate`).
+- **deploy.ps1 no puede detener el servicio:** conectar `\\192.168.200.71\IPC$` con una cuenta administradora, o detenerlo en el servidor (`Stop-Service InsstSst`) y volver a publicar.
+- **Probar el paquete en local:** dentro de `backend-net/publish/app_sst_sig`, `.\Insst.Api.exe` con `ConnectionStrings__Default`, y para HTTP.sys `HttpSys__Activo=true` y `Urls=http://localhost:8098/`.
+
+### Alternativa: aplicación de IIS
+
+`deploy.ps1 -Modo IIS` publica como aplicación de IIS en la misma carpeta, con el `web.config` del módulo de ASP.NET Core y `app_offline.htm`. Exige el *ASP.NET Core 9.0 Hosting Bundle* en el servidor, cuyo instalador obliga a reiniciar IIS (corta unos segundos todos los sitios), y preparar el sitio con `configurar-iis.ps1`, que indica al final si hace falta un único `iisreset`. Si alguna vez se publica como subaplicación (`/nombre`), `PathBase=/nombre` reproduce esa ruta y hay que compilar Angular con ese `baseHref` y `apiUrl`.
+
 ## Estructura
 
 ```
@@ -200,5 +307,6 @@ backend-net/
 │   ├── Services/Notificaciones/  correo, cola de envío, plantilla y push
 │   └── Serialization/          formato de fechas igual al de Laravel
 ├── tests/Insst.Api.Tests/      pruebas de integración (xUnit)
+├── deploy/                     despliegue: deploy.ps1, instalar-servicio.ps1, configurar-iis.ps1, roles y permisos
 └── tools/exportar-mariadb.php  copia de datos desde MariaDB
 ```

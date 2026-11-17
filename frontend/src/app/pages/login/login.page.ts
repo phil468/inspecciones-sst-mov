@@ -71,6 +71,7 @@ export class LoginPage implements OnInit {
       usuario_inactivo: 'Tu usuario está inactivo. Contacta al administrador.',
       cuenta_no_autorizada: 'Tu cuenta de Microsoft no tiene acceso a esta aplicación. Contacta al administrador.',
       error_autenticacion: 'No se pudo iniciar sesión con Microsoft. Inténtalo de nuevo.',
+      sesion_cerrada: 'Tu sesión se cerró: cambiaron tu contraseña o tu acceso. Vuelve a iniciar sesión.',
     };
     if (error) {
       this.showToast(mensajes[error] ?? 'No se pudo iniciar sesión. Inténtalo de nuevo.', 'danger');

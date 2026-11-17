@@ -83,6 +83,33 @@
                   "with": "src/environments/environment.csharp.ts"
                 }
               ]
+            },
+            "iis": {
+              "baseHref": "/",
+              "outputPath": {
+                "base": "www-iis",
+                "browser": ""
+              },
+              "optimization": true,
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "2mb",
+                  "maximumError": "5mb"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "2kb",
+                  "maximumError": "4kb"
+                }
+              ],
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.iis.ts"
+                }
+              ],
+              "outputHashing": "all"
             }
           },
           "defaultConfiguration": "production"

@@ -6,6 +6,7 @@ import { SyncService } from './services/sync.service';
 import { AuthService } from './services/auth.service';
 import { PushNotificationService } from './services/push-notification.service';
 import { DatabaseService } from './services/database.service';
+import { AvisosEnVivoService } from './services/avisos-en-vivo.service';
 
 @Component({
   selector: 'app-root',
@@ -21,6 +22,7 @@ export class AppComponent implements OnInit {
     private pushNotificationService: PushNotificationService,
     private alertController: AlertController,
     private databaseService: DatabaseService,
+    private avisosEnVivo: AvisosEnVivoService,
   ) {}
 
   async ngOnInit() {
@@ -47,6 +49,9 @@ export class AppComponent implements OnInit {
 
     // Inicializar push notifications
     this.initializePushNotifications();
+
+    // Avisos en tiempo real: inspecciones nuevas o cambiadas y sesiones cerradas.
+    this.avisosEnVivo.iniciar();
   }
 
   private async initializeAutoSync() {

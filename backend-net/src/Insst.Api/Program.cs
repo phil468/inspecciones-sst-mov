@@ -2,19 +2,41 @@ using System.Text.Json;
 using Insst.Api.Auth;
 using Insst.Api.Data;
 using Insst.Api.Serialization;
+using Insst.Api.Services;
 using Insst.Api.Services.Notificaciones;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// Como servicio de Windows (deploy/instalar-servicio.ps1) el directorio actual es System32:
+// la configuración y wwwroot se buscan junto al ejecutable.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()
+        ? AppContext.BaseDirectory : null,
+});
+builder.Host.UseWindowsService(o => o.ServiceName = "InsstSst");
+
+// HTTP.sys en lugar de Kestrel: comparte los puertos 80 y 443 con IIS, cada uno con sus nombres de
+// dominio, sin instalar nada en IIS ni reiniciarlo. Las direcciones van en "Urls" (ver el README).
+var usaHttpSys = builder.Configuration.GetValue<bool>("HttpSys:Activo");
+if (usaHttpSys && OperatingSystem.IsWindows())
+{
+    builder.WebHost.UseHttpSys();
+}
 
 // En producción la cadena llega por variable de entorno (ConnectionStrings__Default), nunca en el repo.
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("Falta la cadena de conexión 'Default'.");
 
+// Producción usa SQL Server 2019 (nivel 150): EF no debe generar funciones de versiones
+// posteriores (GREATEST, LEAST, JSON nuevo, etc.). Con un servidor más nuevo se puede subir.
+var nivelCompatibilidad = builder.Configuration.GetValue("Database:CompatibilityLevel", 150);
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+    options.UseSqlServer(connectionString, sql => sql
+        .EnableRetryOnFailure()
+        .UseCompatibilityLevel(nivelCompatibilidad)));
 
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<TokenService>();
@@ -118,19 +140,76 @@ builder.Services.AddControllers()
     });
 builder.Services.AddOpenApi();
 
+// Avisos en tiempo real a las apps abiertas (ver Services/AvisosEnVivo.cs).
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IAvisosEnVivo, AvisosEnVivo>();
+
 var app = builder.Build();
+
+// Comando de consola: dotnet Insst.Api.dll crear-admin --email ... (no levanta el servidor).
+if (args.Length > 0 && args[0] == ComandoAdministrador.Nombre)
+{
+    Environment.Exit(await ComandoAdministrador.EjecutarAsync(app.Services, args));
+}
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+// Si se publica como subaplicación de IIS (/algo), la ruta la pone IIS. "PathBase" sirve para reproducirla
+// fuera de IIS (probar el paquete en local o detrás de un proxy inverso).
+if (builder.Configuration["PathBase"] is { Length: > 0 } rutaBase)
+{
+    app.UsePathBase(rutaBase);
+}
+// Explícito, para que las rutas se resuelvan después de quitar la ruta base.
+app.UseRouting();
+
+// Con HTTP.sys la app también responde por http en la IP interna (192.168.200.71:8006), así que
+// solo se pasa a HTTPS quien entra por el dominio público. Sin HTTP.sys, la redirección normal.
+if (app.Configuration["HttpSys:DominioHttps"] is { Length: > 0 } dominioHttps)
+{
+    app.Use(async (contexto, siguiente) =>
+    {
+        var pedido = contexto.Request;
+        if (!pedido.IsHttps && string.Equals(pedido.Host.Host, dominioHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            contexto.Response.Redirect(
+                $"https://{dominioHttps}{pedido.PathBase}{pedido.Path}{pedido.QueryString}", permanent: false, preserveMethod: true);
+            return;
+        }
+        await siguiente();
+    });
+}
+else if (!usaHttpSys)
+{
+    app.UseHttpsRedirection();
+}
+
+// En IIS la API sirve también la app Ionic compilada (wwwroot), en la misma dirección: así no
+// hace falta CORS. index.html nunca se guarda en caché para que una versión nueva llegue al
+// recargar; los demás archivos llevan un hash en el nombre y pueden guardarse.
+var archivosApp = new StaticFileOptions
+{
+    OnPrepareResponse = c =>
+    {
+        if (c.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+            c.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+    },
+};
+app.UseDefaultFiles();
+app.UseStaticFiles(archivosApp);
+
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+app.MapHub<AvisosHub>("/hubs/avisos");
+// Las rutas de la app (/personal, /inspecciones/...) las resuelve Angular: devuelven index.html.
+// Lo que empieza por api/ u hubs/ nunca cae aquí, para que una ruta de API inexistente dé 404.
+app.MapFallbackToFile("{*ruta:regex(^(?!(api|hubs)(/|$)).*$):nonfile}", "index.html", archivosApp);
 
 app.Run();
 

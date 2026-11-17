@@ -107,6 +107,12 @@ export class AuthService {
     this.authStateSubject.next(true);
   }
 
+  /** Reemplaza los datos del usuario (roles y permisos) sin tocar el token. */
+  actualizarUsuario(user: User): void {
+    localStorage.setItem(this.userKey, JSON.stringify(user));
+    this.currentUserSubject.next(user);
+  }
+
   /**
    * Obtener usuario actual (sincrónico)
    */

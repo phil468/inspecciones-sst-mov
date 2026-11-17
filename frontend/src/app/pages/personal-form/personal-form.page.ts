@@ -110,6 +110,18 @@ export class PersonalFormPage implements OnInit {
   personalList: Personal[] = []; // Para reporta_a
 
   loading: boolean = false;
+  intentoGuardar = false;
+  /** Evita enviar el alta dos veces si se pulsa "Guardar" seguido. */
+  guardando = false;
+
+  private etiquetas: Record<string, string> = {
+    dni: 'DNI o documento (6 a 15 letras, números o guiones)',
+    nombres: 'Nombres',
+    apellido_paterno: 'Apellido paterno',
+    empresa_id: 'Empresa',
+    cargo_id: 'Cargo',
+    email: 'Correo (obligatorio y válido si es inspector)',
+  };
 
   constructor(
     private fb: FormBuilder,
@@ -149,10 +161,11 @@ export class PersonalFormPage implements OnInit {
    */
   initForm() {
     this.personalForm = this.fb.group({
-      dni: ['', [Validators.required, Validators.pattern(/^\d{8}$/)]],
+      // DNI (8 dígitos), carné de extranjería u otro documento; el servidor admite hasta 100.
+      dni: ['', [Validators.required, Validators.pattern(/^[A-Za-z0-9-]{6,15}$/)]],
       nombres: ['', Validators.required],
       apellido_paterno: ['', Validators.required],
-      apellido_materno: ['', Validators.required],
+      apellido_materno: [''],
       empresa_id: [null, Validators.required],
       area_id: [null],
       cargo_id: [null, Validators.required],
@@ -506,14 +519,30 @@ export class PersonalFormPage implements OnInit {
   /**
    * Guardar personal
    */
+  /** Nombres de los campos que impiden guardar, para decirle al usuario qué corregir. */
+  camposInvalidos(): string[] {
+    return Object.keys(this.personalForm.controls)
+      .filter((campo) => this.personalForm.get(campo)?.invalid)
+      .map((campo) => this.etiquetas[campo] ?? campo);
+  }
+
   async guardar() {
+    if (this.guardando) return;
+    this.intentoGuardar = true;
     if (this.personalForm.invalid) {
-      this.showToast(
-        'Por favor complete todos los campos requeridos',
-        'warning',
-      );
+      this.personalForm.markAllAsTouched();
+      this.showToast(`Revisa: ${this.camposInvalidos().join(', ')}.`, 'warning');
       return;
     }
+    this.guardando = true;
+    try {
+      await this.enviar();
+    } finally {
+      this.guardando = false;
+    }
+  }
+
+  private async enviar() {
 
     const loading = await this.loadingController.create({
       message: this.isEditMode
@@ -612,7 +641,10 @@ export class PersonalFormPage implements OnInit {
       console.error('Error guardando personal:', error);
 
       let errorMsg = 'Error al guardar personal';
-      if (error?.error?.message) {
+      const errores = error?.error?.errors;
+      if (errores && typeof errores === 'object') {
+        errorMsg = ([] as unknown[]).concat(...Object.values(errores)).join(' ');
+      } else if (error?.error?.message) {
         errorMsg = error.error.message;
       } else if (error?.message) {
         errorMsg = error.message;

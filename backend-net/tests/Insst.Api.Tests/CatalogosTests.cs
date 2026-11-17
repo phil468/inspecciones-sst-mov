@@ -215,6 +215,34 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
     }
 
     [Fact]
+    public async Task Un_inspector_no_puede_usar_el_correo_de_la_cuenta_de_otra_persona()
+    {
+        var marta = await Login(EmailMarta);
+        var (status, json) = await Enviar(HttpMethod.Post, "personal", marta,
+            new { dni = "70000006", nombres = "Elsa", apellido_paterno = "Ríos", inspector = true, correo_empresa = BaseDePruebaFixture.EmailActivo });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.True(json.GetProperty("errors").TryGetProperty("correo_empresa", out _));
+
+        using var scope = _factory.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Personal.AnyAsync(p => p.Dni == "70000006"));
+    }
+
+    [Fact]
+    public async Task Dos_altas_simultaneas_con_el_mismo_dni_guardan_una_y_rechazan_la_otra()
+    {
+        var marta = await Login(EmailMarta);
+        var cuerpo = new { dni = "70000007", nombres = "Doble", apellido_paterno = "Clic" };
+        var resultados = await Task.WhenAll(
+            Enviar(HttpMethod.Post, "personal", marta, cuerpo),
+            Enviar(HttpMethod.Post, "personal", marta, cuerpo));
+
+        Assert.Single(resultados, r => r.Status == HttpStatusCode.Created);
+        var rechazada = Assert.Single(resultados, r => r.Status != HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rechazada.Status);
+        Assert.True(rechazada.Json.GetProperty("errors").TryGetProperty("dni", out _));
+    }
+
+    [Fact]
     public async Task Validar_notificacion_pide_permiso_para_ver_datos_personales()
     {
         var personalId = await IdDePersonal(BaseDePruebaFixture.DniAna);

@@ -67,6 +67,8 @@ public class BaseDePruebaFixture : IDisposable
 
         db.Database.EnsureDeleted();
         db.Database.Migrate();
+        // Producción corre en SQL Server 2019: la base de prueba se comporta como esa versión.
+        db.Database.ExecuteSqlRaw($"ALTER DATABASE [{ApiFactory.BaseDePrueba}] SET COMPATIBILITY_LEVEL = 150");
 
         var verMias = new Permission { Name = "mis-inspecciones.view", Resource = "mis-inspecciones", Action = "view" };
         var verInspecciones = new Permission { Name = "inspecciones.view", Resource = "inspecciones", Action = "view" };

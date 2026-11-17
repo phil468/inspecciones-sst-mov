@@ -104,3 +104,9 @@ ion-item {
     }
   }
 }
+
+.campos-faltantes {
+  color: var(--ion-color-danger);
+  font-size: 14px;
+  margin: 0 0 8px;
+}

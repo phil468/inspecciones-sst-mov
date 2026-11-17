@@ -1,0 +1,278 @@
+﻿<#
+.SYNOPSIS
+  Compila, prueba y publica Inspecciones SST (API C# + app Ionic) en el servidor.
+
+  -Modo Servicio (por defecto): servicio de Windows con HTTP.sys. Comparte los puertos 80/443 con IIS
+   sin instalar nada en IIS ni reiniciarlo. Se prepara una vez con instalar-servicio.ps1.
+  -Modo IIS: aplicación de IIS (necesita el Hosting Bundle; se prepara con configurar-iis.ps1).
+
+.DESCRIPTION
+  Se ejecuta desde el equipo de desarrollo, en la raíz del repositorio o desde cualquier carpeta:
+
+    1. Corre las pruebas de C# (se puede saltar con -SinPruebas).
+    2. Compila la app Ionic para IIS (frontend/www-iis) y publica la API en Release.
+    3. Junta las dos en backend-net/publish/app_sst_sig (la app queda en wwwroot).
+    4. Detiene la app (servicio, o app_offline.htm en IIS), copia solo lo que cambió y la vuelve a abrir.
+    5. Comprueba que /api/health responda.
+
+  Nunca copia ni borra en el servidor appsettings.Production.json (claves) ni la carpeta logs.
+  La primera vez, si ese archivo no existe, lo crea preguntando los datos (la clave de la base
+  se escribe oculta y solo queda en el servidor).
+
+  Los cambios de base de datos NO se aplican aquí: si hay migraciones nuevas, genera el script con
+  -ScriptBaseDatos y ejecútalo en SSMS con una cuenta administradora.
+
+.EXAMPLE
+  .\backend-net\deploy\deploy.ps1
+  .\backend-net\deploy\deploy.ps1 -SoloPreparar          # compila y deja el paquete, sin copiar
+  .\backend-net\deploy\deploy.ps1 -ScriptBaseDatos       # solo genera el script SQL de tablas
+#>
+param(
+    [ValidateSet('Servicio', 'IIS')]
+    [string]$Modo = 'Servicio',
+    [string]$Servidor = '192.168.200.71',
+    [string]$Destino = '\\192.168.200.71\wwwroot\app_sst_sig',
+    [string]$NombreServicio = 'InsstSst',
+    [string]$UrlPublica = 'https://sst.movitecnica.pe',
+    # Dirección en la red interna, para comprobar mientras no haya DNS.
+    [string]$UrlInterna = 'http://192.168.200.71:8006',
+    [switch]$SinPruebas,
+    [switch]$SoloPreparar,
+    [switch]$ScriptBaseDatos,
+    [switch]$Forzar
+)
+
+$ErrorActionPreference = 'Stop'
+$raiz = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$backend = Join-Path $raiz 'backend-net'
+$frontend = Join-Path $raiz 'frontend'
+$proyecto = Join-Path $backend 'src\Insst.Api\Insst.Api.csproj'
+$paquete = Join-Path $backend 'publish\app_sst_sig'
+$temporal = Join-Path $env:TEMP 'insst-deploy'
+$configServidor = 'appsettings.Production.json'
+$esServicio = $Modo -eq 'Servicio'
+
+function Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
+function Ok($texto) { Write-Host "   OK  $texto" -ForegroundColor Green }
+function Aviso($texto) { Write-Host "   !!  $texto" -ForegroundColor Yellow }
+function Ejecutar([string]$descripcion, [scriptblock]$bloque) {
+    # Los programas externos (npx, dotnet) escriben avisos en stderr: en PowerShell 5.1 eso
+    # cuenta como error si se detiene ante cualquiera. Solo importa su código de salida.
+    $anterior = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $bloque 2>&1 | ForEach-Object {
+            $linea = if ($_ -is [Management.Automation.ErrorRecord]) { $_.TargetObject } else { $_ }
+            if ("$linea".Trim()) { "$linea" }
+        }
+    }
+    finally { $ErrorActionPreference = $anterior }
+    if ($LASTEXITCODE -ne 0) { throw "$descripcion falló (código $LASTEXITCODE)." }
+}
+
+# ---------------------------------------------------------------- script de base de datos
+if ($ScriptBaseDatos) {
+    Paso 'Script SQL de tablas (idempotente)'
+    $salida = Join-Path $backend 'publish\esquema.sql'
+    New-Item -ItemType Directory -Force -Path (Split-Path $salida) | Out-Null
+    Push-Location $backend
+    try {
+        Ejecutar 'dotnet tool restore' { dotnet tool restore | Out-Null }
+        Ejecutar 'Generar el script' {
+            dotnet tool run dotnet-ef migrations script --idempotent --configuration Release -p $proyecto -o $salida
+        }
+    } finally { Pop-Location }
+    Ok $salida
+    Write-Host '   Ejecútalo en SSMS sobre la base de la app con una cuenta administradora.'
+    Write-Host '   Base nueva: después ejecuta también backend-net\deploy\sembrar-roles-permisos.sql.'
+    return
+}
+
+# ---------------------------------------------------------------- versión
+Paso 'Versión'
+$commit = (git -C $raiz rev-parse --short HEAD).Trim()
+$rama = (git -C $raiz rev-parse --abbrev-ref HEAD).Trim()
+$sucio = [bool](git -C $raiz status --porcelain)
+Ok "rama $rama, commit $commit"
+if ($sucio) { Aviso 'Hay cambios sin commit: se publicará lo que está en disco, no lo del commit.' }
+
+# ---------------------------------------------------------------- pruebas
+if (-not $SinPruebas) {
+    Paso 'Pruebas de C#'
+    # Carpeta aparte para no chocar con una API que esté corriendo en desarrollo.
+    Ejecutar 'Las pruebas' {
+        dotnet test (Join-Path $backend 'tests\Insst.Api.Tests') --artifacts-path (Join-Path $temporal 'pruebas') --nologo -v q
+    }
+    Ok 'todas pasan'
+}
+
+# ---------------------------------------------------------------- compilar
+Paso 'App Ionic (configuración iis)'
+Push-Location $frontend
+try {
+    if (-not (Test-Path 'node_modules')) { Ejecutar 'npm ci' { npm ci } }
+    Ejecutar 'La compilación de Ionic' { npx ng build --configuration iis }
+} finally { Pop-Location }
+Ok 'frontend\www-iis'
+
+Paso 'API (Release)'
+if (Test-Path $paquete) { Remove-Item -Recurse -Force $paquete }
+# Como servicio se publica con su propio .NET incluido: no depende de lo que haya instalado en el servidor.
+$opcionesPublicacion = if ($esServicio) { @('-r', 'win-x64', '--self-contained', 'true') } else { @() }
+Ejecutar 'La publicación de la API' { dotnet publish $proyecto -c Release -o $paquete @opcionesPublicacion --nologo -v q }
+# La carpeta está dentro de wwwroot, que IIS publica: en modo servicio el web.config le prohíbe a IIS
+# servir cualquier archivo de ella (si no, appsettings.Production.json sería descargable).
+$guardia = Join-Path $PSScriptRoot 'web.servicio.config'
+if ($esServicio) { Copy-Item -Force $guardia (Join-Path $paquete 'web.config') }
+$web = Join-Path $paquete 'wwwroot'
+New-Item -ItemType Directory -Force -Path $web | Out-Null
+Copy-Item -Recurse -Force (Join-Path $frontend 'www-iis\*') $web
+foreach ($sobra in 'appsettings.Development.json', $configServidor) {
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $paquete $sobra)
+}
+"$commit $rama $(Get-Date -Format 'yyyy-MM-dd HH:mm')$(if ($sucio) { ' (con cambios sin commit)' })" |
+    Set-Content -Encoding UTF8 (Join-Path $paquete 'version.txt')
+Ok "paquete listo en $paquete"
+
+if ($SoloPreparar) { return }
+
+# ---------------------------------------------------------------- servidor
+Paso "Servidor: $Destino"
+$recurso = ($Destino -split '\\')[0..3] -join '\'
+if (-not (Test-Path $Destino) -and (Test-Path $recurso)) {
+    New-Item -ItemType Directory -Force -Path $Destino | Out-Null
+    Ok 'carpeta creada'
+}
+if (-not (Test-Path $Destino)) {
+    throw "No se puede abrir $Destino. Conéctate con: net use $recurso /user:<servidor>\<usuario administrador>"
+}
+$contenido = @(Get-ChildItem -Force $Destino | Where-Object { $_.Name -notin 'logs', $configServidor, 'app_offline.htm', 'web.config' })
+$esNuestra = (Test-Path (Join-Path $Destino 'Insst.Api.dll')) -or (Test-Path (Join-Path $Destino 'Insst.Api.exe'))
+if ($contenido.Count -gt 0 -and -not $esNuestra -and -not $Forzar) {
+    Aviso 'La carpeta del servidor tiene archivos que no son de esta app:'
+    $contenido | Select-Object -First 10 | ForEach-Object { Write-Host "      $($_.Name)" }
+    throw 'La copia los borraría. Revisa la carpeta y, si se pueden borrar, vuelve a ejecutar con -Forzar.'
+}
+
+if ($esServicio) {
+    # Antes de que exista la clave en el servidor, la carpeta ya debe estar protegida.
+    Copy-Item -Force $guardia (Join-Path $Destino 'web.config')
+    Ok 'web.config de protección en su sitio (IIS no sirve nada de esta carpeta)'
+}
+
+$rutaConfig = Join-Path $Destino $configServidor
+if (-not (Test-Path $rutaConfig)) {
+    Paso "Primera vez: crear $configServidor en el servidor"
+    $servidorSql = Read-Host '   Servidor SQL [192.168.200.95]'; if (-not $servidorSql) { $servidorSql = '192.168.200.95' }
+    $baseSql = Read-Host '   Base de datos [MVT_SST]'; if (-not $baseSql) { $baseSql = 'MVT_SST' }
+    $usuarioSql = Read-Host '   Usuario SQL [MVT_SST_USER]'; if (-not $usuarioSql) { $usuarioSql = 'MVT_SST_USER' }
+    $claveSegura = Read-Host '   Clave del usuario SQL (no se muestra)' -AsSecureString
+    $puntero = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($claveSegura)
+    try { $claveSql = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($puntero) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($puntero) }
+    if (-not $claveSql) { throw 'La clave no puede estar vacía.' }
+    if ($claveSql -match ';') { throw 'La clave no puede contener ";" (rompe la cadena de conexión). Cámbiala en SQL Server.' }
+    $fotosPorDefecto = if ($esServicio) { 'C:\apps\sst_datos\fotos' } else { 'C:\inetpub\sst_datos\fotos' }
+    $fotos = Read-Host "   Carpeta de fotos en el servidor [$fotosPorDefecto]"
+    if (-not $fotos) { $fotos = $fotosPorDefecto }
+
+    $config = [ordered]@{
+        ConnectionStrings = [ordered]@{
+            Default = "Server=$servidorSql;Database=$baseSql;User Id=$usuarioSql;Password=$claveSql;Encrypt=True;TrustServerCertificate=True"
+        }
+        Database = [ordered]@{ CompatibilityLevel = 150 }
+        Storage = [ordered]@{ FotosRoot = $fotos }
+        Notificaciones = [ordered]@{ FrontendUrl = $UrlPublica }
+        Microsoft = [ordered]@{
+            RedirectUri = "$UrlPublica/api/v1/auth/microsoft/callback"
+            FrontendUrl = $UrlPublica
+        }
+    }
+    if ($esServicio) {
+        # HTTP.sys: la IP interna y el dominio por http. El https se agrega con
+        # instalar-servicio.ps1 -HuellaCertificado cuando exista el certificado.
+        $config.HttpSys = [ordered]@{ Activo = $true }
+        $config.Urls = "$($UrlInterna.TrimEnd('/'))/;http://$(([Uri]$UrlPublica).Host):80/"
+    }
+    $config | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $rutaConfig
+    $claveSql = $null
+    Ok "creado (la clave solo está en el servidor). Para cambiarlo, edita $rutaConfig"
+}
+
+Paso 'Copiar'
+function ControlServicio([string[]]$argumentos) {
+    # sc.exe en el servidor remoto. Solo importa su código de salida (ver Ejecutar).
+    $ErrorActionPreference = 'Continue'
+    $salida = & sc.exe "\\$Servidor" @argumentos 2>&1 | ForEach-Object { "$_" }
+    [pscustomobject]@{ Codigo = $LASTEXITCODE; Texto = ($salida -join "`n") }
+}
+if ($esServicio) {
+    $consulta = ControlServicio @('query', $NombreServicio)
+    $hayServicio = $consulta.Codigo -eq 0
+    if ($consulta.Codigo -eq 1060) {
+        Aviso "El servicio $NombreServicio no existe todavía: se copian los archivos y no se arranca nada."
+        Aviso 'Después ejecuta instalar-servicio.ps1 en el servidor (ver README).'
+    } elseif (-not $hayServicio) {
+        throw "No se pudo consultar el servicio en $Servidor (sc código $($consulta.Codigo)). Conéctate antes con: net use \\$Servidor\IPC$ /user:<servidor>\<administrador>  o detén el servicio en el servidor (Stop-Service $NombreServicio) y vuelve a ejecutar."
+    }
+    if ($hayServicio) {
+        ControlServicio @('stop', $NombreServicio) | Out-Null
+        foreach ($i in 1..30) {
+            if ((ControlServicio @('query', $NombreServicio)).Texto -match 'STOPPED') { break }
+            Start-Sleep -Seconds 1
+        }
+        Ok 'servicio detenido'
+    }
+    try {
+        # /MIR deja el servidor igual que el paquete, salvo la configuración del servidor y los logs.
+        robocopy $paquete $Destino /MIR /XF $configServidor /XD logs /R:5 /W:3 /NFL /NDL /NP /NJH
+        if ($LASTEXITCODE -ge 8) { throw "robocopy falló (código $LASTEXITCODE)." }
+        Ok 'archivos copiados'
+    } finally {
+        if ($hayServicio) {
+            $inicio = ControlServicio @('start', $NombreServicio)
+            if ($inicio.Codigo -eq 0) { Ok 'servicio iniciado' } else { Aviso "No arrancó el servicio: $($inicio.Texto)" }
+        }
+    }
+} else {
+    $offline = Join-Path $Destino 'app_offline.htm'
+    @'
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Actualizando</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem">
+<h2>Inspecciones SST se está actualizando</h2><p>Vuelve a intentarlo en un minuto.</p></body></html>
+'@ | Set-Content -Encoding UTF8 $offline
+    Start-Sleep -Seconds 3   # da tiempo a IIS para detener la app y soltar los archivos
+    try {
+        robocopy $paquete $Destino /MIR /XF $configServidor app_offline.htm /XD logs /R:5 /W:3 /NFL /NDL /NP /NJH
+        if ($LASTEXITCODE -ge 8) { throw "robocopy falló (código $LASTEXITCODE)." }
+        Ok 'archivos copiados'
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $offline
+    }
+    Ok 'app abierta de nuevo'
+}
+
+# ---------------------------------------------------------------- comprobación
+Paso 'Comprobar /api/health'
+$bien = $false
+foreach ($intento in 1..10) {
+    foreach ($base in $UrlPublica, $UrlInterna) {
+        try {
+            $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 "$base/api/health"
+            if ($r.StatusCode -eq 200) { $bien = $true; break }
+        } catch { }
+    }
+    if ($bien) { break }
+    Start-Sleep -Seconds 3
+}
+if ($bien) { Ok "la API responde en $base. Versión publicada: $commit" }
+else {
+    Aviso 'No respondió desde este equipo (puede ser DNS o firewall). Revísalo en el servidor:'
+    if ($esServicio) {
+        Aviso "  - Get-Service $NombreServicio  (¿está Running?)"
+        Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "Insst.Api" o "Service Control Manager")'
+    } else {
+        Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "IIS AspNetCore Module V2")'
+        Aviso "  - o pon stdoutLogEnabled=""true"" en $Destino\web.config y mira la carpeta logs"
+    }
+}

@@ -27,7 +27,7 @@ namespace Insst.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/sync")]
-public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<SyncSubidaController> log) : ControllerBase
+public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnVivo avisos, ILogger<SyncSubidaController> log) : ControllerBase
 {
     // ---------------------------------------------------------------- Inspecciones
 
@@ -54,6 +54,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
         var personalId = await db.Users.Where(u => u.Id == userId).Select(u => u.PersonalId).FirstOrDefaultAsync(ct);
         var puedeCrear = User.TienePermiso("inspecciones.create");
         var puedeActualizar = User.TienePermiso("inspecciones.update");
+        var perfil = PerfilDe(User);
 
         var sincronizados = new List<object>();
         var conError = new List<object>();
@@ -66,8 +67,9 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            foreach (var d in datos)
+            foreach (var recibida in datos)
             {
+                var d = recibida;
                 var existente = await db.Inspecciones.IgnoreQueryFilters()
                     .FirstOrDefaultAsync(i => i.LocalId == d.LocalId, ct);
 
@@ -117,7 +119,21 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
                         continue;
                     }
 
-                    Copiar(d, existente);
+                    var (ajustada, errorRegla) = await ReglasDePlanificacionAsync(d, existente, perfil, personalId, ct);
+                    if (errorRegla is not null)
+                    {
+                        conError.Add(new { local_id = d.LocalId, server_id = existente.Id, message = errorRegla });
+                        continue;
+                    }
+
+                    // El inspector no cambia el tipo ni la vigencia de una inspección existente.
+                    var (tipoPrevio, otroPrevio, desdePrevio, hastaPrevio) =
+                        (existente.TipoInspeccion, existente.TipoInspeccionOtro, existente.VigenciaDesde, existente.VigenciaHasta);
+                    Copiar(ajustada, existente);
+                    if (perfil == Perfil.Operador)
+                        (existente.TipoInspeccion, existente.TipoInspeccionOtro, existente.VigenciaDesde, existente.VigenciaHasta) =
+                            (tipoPrevio, otroPrevio, desdePrevio, hastaPrevio);
+                    d = ajustada;
                     MarcarCambio(existente);
                     await GuardarRelacionesAsync(existente, d, ct);
                     await GuardarConFechaAsync(existente, d.UpdatedAt is { } cliente ? Fechas.Utc(cliente) : DateTime.UtcNow, ct);
@@ -139,6 +155,14 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
                     continue;
                 }
 
+                var (paraCrear, errorCrear) = await ReglasDePlanificacionAsync(d, null, perfil, personalId, ct);
+                if (errorCrear is not null)
+                {
+                    conError.Add(new { local_id = d.LocalId, message = errorCrear });
+                    continue;
+                }
+                d = paraCrear;
+
                 var nueva = new Inspeccion { LocalId = d.LocalId, UserId = userId, Version = 0 };
                 Copiar(d, nueva);
                 nueva.CreatedAt = d.CreatedAt is { } c ? Fechas.Muro(c) : DateTime.UtcNow;
@@ -153,6 +177,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
 
             await tx.CommitAsync(ct);
         });
+        if (sincronizados.Count > 0) await avisos.InspeccionesCambiaronAsync();
 
         return Ok(new
         {
@@ -192,6 +217,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
         var ahora = DateTime.UtcNow;
         inspeccion.DeletedAt = ahora;
         await db.SaveChangesAsync(ct);
+        await avisos.InspeccionesCambiaronAsync();
         return Ok(new { success = true, message = "Inspección eliminada en servidor" });
     }
 
@@ -466,6 +492,66 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, ILogger<Sy
             ? await mismos.AnyAsync(r => r.InspeccionId != id, ct)
             : await mismos.AnyAsync(ct);
         return ajeno ? "Algún hallazgo enviado pertenece a otra inspección" : null;
+    }
+
+    // ---------------------------------------------------------------- Reglas por rol
+
+    private enum Perfil { Administrador, Supervisor, Operador }
+
+    /// <summary>Cualquier rol que no sea Administrador ni Supervisor sigue las reglas del inspector.</summary>
+    private static Perfil PerfilDe(System.Security.Claims.ClaimsPrincipal u) =>
+        u.IsInRole("Administrador") ? Perfil.Administrador
+        : u.IsInRole("Supervisor") ? Perfil.Supervisor
+        : Perfil.Operador;
+
+    /// <summary>
+    /// Quién puede planificar:
+    /// - Administrador: planeada o no planeada; la planeada exige inspectores y vigencia.
+    /// - Supervisor: planeada o no planeada, siempre con vigencia; elige los inspectores.
+    /// - Inspector (Operador): solo crea no planeadas, sin vigencia, y él mismo es el inspector.
+    ///   En una inspección existente firma, pero no cambia el tipo, la vigencia ni los inspectores.
+    /// Devuelve los datos ajustados o el motivo del rechazo.
+    /// </summary>
+    private async Task<(InspeccionRecibida Datos, string? Error)> ReglasDePlanificacionAsync(
+        InspeccionRecibida d, Inspeccion? existente, Perfil perfil, long? personalId, CancellationToken ct)
+    {
+        string? ErrorVigencia() =>
+            d.VigenciaDesde is null || d.VigenciaHasta is null ? "Indica la vigencia de la inspección (desde y hasta)."
+            : d.VigenciaHasta < d.VigenciaDesde ? "La vigencia «hasta» no puede ser anterior a «desde»."
+            : null;
+
+        switch (perfil)
+        {
+            case Perfil.Administrador:
+                if (d.TipoInspeccion != "Planeada") return (d, null);
+                var cantidad = d.Inspectores?.Count
+                    ?? (existente is null ? 0 : await db.InspeccionInspectores.CountAsync(x => x.InspeccionId == existente.Id, ct));
+                if (cantidad == 0) return (d, "Una inspección planeada debe tener al menos un inspector asignado.");
+                return (d, ErrorVigencia());
+
+            case Perfil.Supervisor:
+                return (d, ErrorVigencia());
+
+            default:
+                if (existente is null)
+                {
+                    if (d.TipoInspeccion != "No Planeada")
+                        return (d, "Como inspector solo puedes crear inspecciones no planeadas.");
+                    if (personalId is not { } propio)
+                        return (d, "Tu usuario no está vinculado a una ficha de personal. Pide al administrador que la vincule.");
+                    var firma = d.Inspectores?.FirstOrDefault(i => i.PersonalId == propio)
+                        ?? new InspectorRecibido(propio, false, null, false, null);
+                    return (d with { VigenciaDesde = null, VigenciaHasta = null, Inspectores = [firma] }, null);
+                }
+
+                // Se conservan los inspectores asignados; de lo recibido solo se toman sus firmas.
+                var asignados = await db.InspeccionInspectores.Where(x => x.InspeccionId == existente.Id)
+                    .Select(x => x.PersonalId).ToListAsync(ct);
+                var inspectores = asignados
+                    .Select(id => d.Inspectores?.FirstOrDefault(i => i.PersonalId == id) ?? new InspectorRecibido(id, false, null, false, null))
+                    .ToList();
+                return (d with { Inspectores = inspectores }, null);
+        }
     }
 
     // ---------------------------------------------------------------- Escritura

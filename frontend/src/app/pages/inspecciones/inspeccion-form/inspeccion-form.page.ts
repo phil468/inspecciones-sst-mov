@@ -225,6 +225,90 @@ export class InspeccionFormPage implements OnInit {
     if (this.isEditMode && this.inspeccionId) {
       await this.loadInspeccion(this.inspeccionId);
     }
+    await this.aplicarReglasDeRol();
+  }
+
+  // ==================== REGLAS POR ROL ====================
+  // Administrador: planeada o no planeada; la planeada exige inspectores y vigencia.
+  // Supervisor: planeada o no planeada, siempre con vigencia; elige los inspectores.
+  // Inspector (otros roles): solo crea no planeadas, sin vigencia, y él es el inspector.
+  // En una inspección existente el inspector firma, pero no cambia tipo, vigencia ni inspectores.
+  // El servidor aplica las mismas reglas al sincronizar.
+
+  get perfil(): 'administrador' | 'supervisor' | 'inspector' {
+    if (this.authService.isAdmin()) return 'administrador';
+    if (this.authService.isSupervisor()) return 'supervisor';
+    return 'inspector';
+  }
+
+  /** El inspector no puede cambiar el tipo, la vigencia ni los inspectores. */
+  get planificacionBloqueada(): boolean {
+    return this.perfil === 'inspector';
+  }
+
+  get vigenciaObligatoria(): boolean {
+    const tipo = this.inspeccionForm?.get('tipo_inspeccion')?.value;
+    return this.perfil === 'supervisor' || (this.perfil === 'administrador' && tipo === 'Planeada');
+  }
+
+  get inspectoresObligatorios(): boolean {
+    return this.perfil === 'administrador' && this.inspeccionForm?.get('tipo_inspeccion')?.value === 'Planeada';
+  }
+
+  /** El inspector solo ve la vigencia cuando la inspección ya la tiene (asignada por otro). */
+  get mostrarVigencia(): boolean {
+    if (this.perfil !== 'inspector') return true;
+    return !!this.inspeccionForm?.get('vigencia_desde')?.value;
+  }
+
+  private async aplicarReglasDeRol(): Promise<void> {
+    if (this.perfil !== 'inspector') return;
+
+    if (!this.isEditMode) {
+      this.tiposInspeccion = ['No Planeada'];
+      this.inspeccionForm.patchValue(
+        { tipo_inspeccion: 'No Planeada', vigencia_desde: null, vigencia_hasta: null },
+        { emitEvent: false },
+      );
+      const personalId = this.authService.currentUserValue?.personal_id;
+      const propio = personalId
+        ? (this.personalList.find((p) => p.id === personalId) ??
+          (await this.databaseService.personal.get(personalId)))
+        : undefined;
+      this.inspectoresSeleccionados = propio ? [propio] : [];
+      if (!propio) {
+        await this.showToast(
+          'Tu usuario no está vinculado a una ficha de personal: pide al administrador que la vincule para poder registrar inspecciones.',
+          'warning',
+        );
+      }
+    }
+
+    for (const campo of ['tipo_inspeccion', 'tipo_inspeccion_otro', 'vigencia_desde', 'vigencia_hasta']) {
+      this.inspeccionForm.get(campo)?.disable({ emitEvent: false });
+    }
+  }
+
+  /** Mensaje si la planificación no cumple las reglas del rol, o null si está bien. */
+  private errorDePlanificacion(datos: any): string | null {
+    if (this.perfil === 'inspector') {
+      if (!this.isEditMode && this.inspectoresSeleccionados.length === 0) {
+        return 'Tu usuario no está vinculado a una ficha de personal. Pide al administrador que la vincule.';
+      }
+      return null;
+    }
+    if (this.inspectoresObligatorios && this.inspectoresSeleccionados.length === 0) {
+      return 'Una inspección planeada debe tener al menos un inspector asignado.';
+    }
+    if (this.vigenciaObligatoria) {
+      if (!datos.vigencia_desde || !datos.vigencia_hasta) {
+        return 'Indica la vigencia de la inspección (desde y hasta).';
+      }
+      if (new Date(datos.vigencia_hasta) < new Date(datos.vigencia_desde)) {
+        return 'La vigencia «hasta» no puede ser anterior a «desde».';
+      }
+    }
+    return null;
   }
 
   // Devuelve un ISO string usando el offset UTC-5 por defecto
@@ -602,6 +686,12 @@ export class InspeccionFormPage implements OnInit {
       return false;
     }
 
+    const errorPlanificacion = this.errorDePlanificacion(this.inspeccionForm.getRawValue());
+    if (errorPlanificacion) {
+      await this.showToast(errorPlanificacion, 'warning');
+      return false;
+    }
+
     const loading = await this.loadingController.create({
       message: 'Guardando inspección...',
     });
@@ -609,7 +699,8 @@ export class InspeccionFormPage implements OnInit {
 
     try {
       this.isSaving = true;
-      const formData = this.inspeccionForm.value;
+      // getRawValue incluye los campos bloqueados por rol (tipo y vigencia del inspector).
+      const formData = this.inspeccionForm.getRawValue();
       const user = this.authService.currentUserValue;
 
       // Obtener datos de la empresa seleccionada para snapshot
@@ -902,6 +993,15 @@ export class InspeccionFormPage implements OnInit {
 
   // ========== GESTIÓN DE INSPECTORES (MODAL) ==========
   async openInspectorSelectionModal() {
+    if (this.planificacionBloqueada) {
+      await this.showToast(
+        this.isEditMode
+          ? 'Los inspectores los asigna el administrador o el supervisor.'
+          : 'Como inspector, tú eres el inspector de esta inspección.',
+        'medium',
+      );
+      return;
+    }
     const modal = await this.modalController.create({
       component: InspectorSelectionModalComponent,
       componentProps: {

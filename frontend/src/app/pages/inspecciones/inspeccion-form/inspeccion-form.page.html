@@ -74,8 +74,9 @@
         ></ion-input>
       </ion-item>
 
+      <ng-container *ngIf="mostrarVigencia">
       <ion-list-header>
-        <ion-label>Vigencia</ion-label>
+        <ion-label>Vigencia{{ vigenciaObligatoria ? ' *' : '' }}</ion-label>
       </ion-list-header>
 
       <ion-item>
@@ -111,6 +112,7 @@
           </ng-template>
         </ion-modal>
       </ion-item>
+      </ng-container>
 
       <ion-list-header>
         <ion-label>Datos de la Inspección</ion-label>
@@ -225,7 +227,19 @@
         <ion-label>Inspectores / Responsables de la Inspección</ion-label>
       </ion-list-header>
 
-      <ion-item button (click)="openInspectorSelectionModal()">
+      <ion-item *ngIf="planificacionBloqueada" lines="none">
+        <ion-text color="medium">
+          <small>{{ isEditMode
+            ? 'Los inspectores, el tipo y la vigencia los asigna el administrador o el supervisor.'
+            : 'Como inspector registras inspecciones no planeadas y tú eres el inspector.' }}</small>
+        </ion-text>
+      </ion-item>
+      <ion-item *ngIf="inspectoresObligatorios && inspectoresSeleccionados.length === 0" lines="none">
+        <ion-text color="warning">
+          <small>Una inspección planeada necesita al menos un inspector.</small>
+        </ion-text>
+      </ion-item>
+      <ion-item button [detail]="false" (click)="openInspectorSelectionModal()">
         <ion-icon name="people-outline" slot="start" [color]="inspectoresSeleccionados.length > 0 ? 'success' : 'medium'"></ion-icon>
         <ion-label>
           <h2>{{ getInspectoresSeleccionadosText() }}</h2>

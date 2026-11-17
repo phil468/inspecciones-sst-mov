@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Insst.Api.Auth;
 using Insst.Api.Data;
+using Insst.Api.Services;
 using Insst.Api.Dtos;
 using Insst.Api.Models;
 using Insst.Api.Serialization;
@@ -72,7 +73,7 @@ public static class Privilegios
 /// - Quitar un rol lee el id de la ruta (antes lo pedía en el cuerpo y siempre fallaba).
 /// - Las contraseñas no pueden superar 72 bytes, el límite de bcrypt.
 /// </summary>
-public class UsuariosController(AppDbContext db) : CatalogoControllerBase(db)
+public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : CatalogoControllerBase(db)
 {
     [HttpGet("usuarios")]
     [RequierePermiso("users.view")]
@@ -172,6 +173,8 @@ public class UsuariosController(AppDbContext db) : CatalogoControllerBase(db)
             await Db.SaveChangesAsync(ct);
             if (cerrar) await CerrarSesionesAsync(usuario.Id, conservarActual: propio, ct);
         }, ct);
+        // Sus apps abiertas comprueban la sesión al instante (y recargan roles y permisos).
+        if (!nuevo) await avisos.RevisarSesionAsync(usuario.Id);
 
         var data = UsuarioDto.Desde((await CargarAsync(usuario.Id, ct))!, incluirPersonal: false);
         return nuevo
@@ -205,6 +208,7 @@ public class UsuariosController(AppDbContext db) : CatalogoControllerBase(db)
             await CerrarSesionesAsync(id, conservarActual: false, ct);
             await Db.SaveChangesAsync(ct);
         }, ct);
+        await avisos.RevisarSesionAsync(id);
         return Ok(new { success = true, message = "Usuario eliminado exitosamente" });
     }
 
@@ -248,6 +252,7 @@ public class UsuariosController(AppDbContext db) : CatalogoControllerBase(db)
         await Db.SaveChangesAsync(ct);
 
         var data = UsuarioDto.Desde((await CargarAsync(id, ct))!, incluirPersonal: false);
+        await avisos.RevisarSesionAsync(id);
         return Ok(new { success = true, message = asignar ? "Rol asignado exitosamente" : "Rol removido exitosamente", data });
     }
 

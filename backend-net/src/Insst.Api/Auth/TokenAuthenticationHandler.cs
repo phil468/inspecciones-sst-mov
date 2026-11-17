@@ -26,10 +26,16 @@ public class TokenAuthenticationHandler(
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var cabecera = Request.Headers.Authorization.ToString();
-        if (!cabecera.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        string recibido;
+        if (cabecera.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            recibido = cabecera["Bearer ".Length..].Trim();
+        // El navegador no permite cabeceras en un WebSocket: SignalR manda el token en la URL,
+        // y solo se acepta así en la ruta de avisos.
+        else if (Request.Path.StartsWithSegments("/hubs/avisos") && Request.Query["access_token"].ToString() is { Length: > 0 } enUrl)
+            recibido = enUrl;
+        else
             return AuthenticateResult.NoResult();
 
-        var recibido = cabecera["Bearer ".Length..].Trim();
         if (recibido.Length == 0) return AuthenticateResult.NoResult();
 
         var ct = Context.RequestAborted;

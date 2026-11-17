@@ -13,7 +13,7 @@ namespace Insst.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1")]
-public class FotosController(AppDbContext db, FotoStorage fotos, INotificador notificador, ILogger<FotosController> log) : ControllerBase
+public class FotosController(AppDbContext db, FotoStorage fotos, INotificador notificador, IAvisosEnVivo avisos, ILogger<FotosController> log) : ControllerBase
 {
     public const string LimiteFotos = "fotos";
 
@@ -81,6 +81,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         resultado.FotoFinalAprobadaAt = null;
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
+        await avisos.InspeccionesCambiaronAsync();
 
         return Ok(new
         {
@@ -112,6 +113,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         resultado.FotoInicialAprobadaAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
+        await avisos.InspeccionesCambiaronAsync();
 
         return Ok(new
         {
@@ -158,6 +160,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         }
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
+        await avisos.InspeccionesCambiaronAsync();
 
         // La validación ya quedó guardada: un fallo al avisar no la deshace.
         object? notificacion = null;

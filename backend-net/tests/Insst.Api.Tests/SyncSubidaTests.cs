@@ -64,6 +64,8 @@ public class SyncSubidaTests : IClassFixture<ApiSinLimiteFactory>
         local_id = localId,
         empresa_id = _empresaId,
         tipo_inspeccion = "Planeada",
+        vigencia_desde = "2026-04-01T05:00:00.000Z",
+        vigencia_hasta = "2026-04-30T05:00:00.000Z",
         numero_registro = "SUB-" + localId[..8],
         fecha_hora_inspeccion = "2026-04-10T15:30:00.000Z",
         updated_at = updatedAt ?? "2026-04-10T16:00:00.000Z",

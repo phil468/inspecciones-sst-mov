@@ -541,7 +541,7 @@ export class SyncService {
   /**
    * Arma el payload de una inspección y reduce las fotos que sigan sin optimizar.
    */
-  private async prepararInspeccionParaSync(
+  async prepararInspeccionParaSync(
     inspeccion: any,
   ): Promise<InspeccionSync> {
     // IMPORTANTE: Usar local_id para buscar relaciones en IndexedDB

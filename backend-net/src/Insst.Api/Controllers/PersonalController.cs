@@ -179,6 +179,21 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         if (e.Tiene("importado")) personal.Importado = e.Booleano("importado") is { } imp ? (byte)(imp ? 1 : 0) : null;
         if (inspector is not null) personal.Inspector = inspector.Value;
 
+        // Al inspector se le vincula la cuenta de su correo: si esa cuenta ya es de otra persona,
+        // se quedaría sin cuenta propia sin que nadie lo note.
+        if (personal.Inspector && !string.IsNullOrEmpty(personal.CorreoEmpresa) && !errores.ContainsKey("correo_empresa"))
+        {
+            var otra = await Db.Users.Where(u => u.Email == personal.CorreoEmpresa && u.PersonalId != null && u.PersonalId != personal.Id)
+                .Select(u => new { u.Personal!.Name, u.Personal.Nombres, u.Personal.ApellidoPaterno, u.Personal.Dni })
+                .FirstOrDefaultAsync(ct);
+            if (otra is not null)
+            {
+                var quien = !string.IsNullOrWhiteSpace(otra.Name) ? otra.Name
+                    : $"{otra.Nombres} {otra.ApellidoPaterno}".Trim() is { Length: > 0 } n ? n : $"DNI {otra.Dni}";
+                e.Error("correo_empresa", $"El correo ya pertenece a la cuenta de {quien}. Usa otro correo para este inspector.");
+            }
+        }
+
         if (errores.Count > 0)
             return UnprocessableEntity(new { success = false, message = "Errores de validación", errors = Limpios(errores) });
 
@@ -189,7 +204,21 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         personal.Name = $"{nombres} {paterno} {materno}".Trim();
         var nuevo = id is null;
         if (nuevo) Db.Personal.Add(personal);
-        await Db.SaveChangesAsync(ct);
+        try
+        {
+            await Db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Dos envíos con el mismo DNI a la vez: el índice único rechaza el segundo.
+            Db.Entry(personal).State = nuevo ? EntityState.Detached : EntityState.Unchanged;
+            if (!await Db.Personal.IgnoreQueryFilters().AnyAsync(p => p.Dni == dni && p.Id != personal.Id, ct)) throw;
+            return UnprocessableEntity(new
+            {
+                success = false, message = "Errores de validación",
+                errors = new Dictionary<string, string[]> { ["dni"] = ["El valor del campo dni ya está en uso."] },
+            });
+        }
 
         string? accion = null;
         if (personal.Inspector && !string.IsNullOrEmpty(personal.CorreoEmpresa))
@@ -293,6 +322,19 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
     }
 
     /// <summary>Si la persona tiene correo y cuenta, para avisarle. Lo usa el formulario de inspección.</summary>
+    /// <summary>
+    /// La sincronización con la API externa de personal está pendiente: antes hay que rotar su
+    /// credencial. Mientras tanto se responde 501 con un mensaje claro (antes la app veía un 405).
+    /// </summary>
+    [HttpPost("personal/sync-from-api")]
+    [HttpGet("personal/sync-status")]
+    [RequierePermiso("personal.sync")]
+    public IActionResult SincronizacionExterna() => StatusCode(StatusCodes.Status501NotImplemented, new
+    {
+        success = false,
+        message = "La sincronización con el sistema de personal aún no está disponible. Puedes crear y editar el personal manualmente.",
+    });
+
     [HttpGet("personal/{id:long}/validar-notificacion")]
     public async Task<IActionResult> ValidarParaNotificacion(long id, CancellationToken ct)
     {

@@ -15,6 +15,8 @@ export const environment = {
     enableAutoSync: true,
     maxRetries: 3,
   },
+  // Avisos en tiempo real (SignalR): solo existen en el backend C#.
+  avisosEnVivo: true,
   storage: {
     dbName: 'inspeccionessst_db',
     dbVersion: 1,

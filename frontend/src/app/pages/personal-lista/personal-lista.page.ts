@@ -143,8 +143,38 @@ export class PersonalListaPage implements OnInit {
     });
   }
 
-  ngOnInit() {
-    this.loadData();
+  ngOnInit() {}
+
+  /**
+   * Ionic reutiliza la página al volver del formulario, así que se recarga en cada entrada:
+   * primero la copia local (al instante) y luego la del servidor, para ver también lo que se
+   * creó o cambió en otro dispositivo.
+   */
+  async ionViewWillEnter() {
+    await this.loadData();
+    await this.actualizarDesdeServidor();
+  }
+
+  private actualizandoDesdeServidor = false;
+
+  /** Reemplaza la copia local por la del servidor. Sin conexión, se queda con la local. */
+  async actualizarDesdeServidor(): Promise<boolean> {
+    if (this.actualizandoDesdeServidor || !navigator.onLine) return false;
+    this.actualizandoDesdeServidor = true;
+    try {
+      const response = await this.apiService.getPersonal();
+      if (!Array.isArray(response?.data)) return false;
+      await this.storageService.clearPersonal();
+      await this.storageService.savePersonal(response.data);
+      this.personal = response.data;
+      this.applyFilters();
+      return true;
+    } catch (error) {
+      console.warn('No se pudo actualizar el personal desde el servidor:', error);
+      return false;
+    } finally {
+      this.actualizandoDesdeServidor = false;
+    }
   }
 
   /**
@@ -339,7 +369,17 @@ export class PersonalListaPage implements OnInit {
     try {
       // Paso 1: Sincronizar desde API externa (~20s)
       this.syncProgress = 0.1;
-      const response = await this.apiService.syncPersonalFromExternalApi();
+      let externoNoDisponible = false;
+      let response: any;
+      try {
+        response = await this.apiService.syncPersonalFromExternalApi();
+      } catch (error: any) {
+        // 501: este servidor todavía no sincroniza con el sistema externo. Aun así se descarga
+        // la lista del servidor, para ver lo creado o cambiado en otros dispositivos.
+        if (error?.status !== 501) throw error;
+        externoNoDisponible = true;
+        response = { success: true };
+      }
 
       if (response && response.success) {
         // Paso 2: Descargar datos actualizados por lotes
@@ -374,7 +414,9 @@ export class PersonalListaPage implements OnInit {
 
         // Mostrar resultado con estadísticas
         const stats = response.stats;
-        this.syncSuccess = stats
+        this.syncSuccess = externoNoDisponible
+          ? '✓ Lista actualizada desde el servidor. La sincronización con el sistema de personal externo aún no está disponible.'
+          : stats
           ? `✓ Sincronización completada: ${stats.nuevos || 0} nuevos, ${stats.actualizados || 0} actualizados, ${stats.cesados || 0} cesados`
           : '✓ ' + (response.message || 'Sincronización completada');
         this.syncMessage = '';

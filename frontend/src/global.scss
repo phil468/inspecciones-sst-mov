@@ -90,3 +90,11 @@ ion-modal.foto-viewer-modal {
   --border-radius: 0;
   --background: #000;
 }
+
+/* Detalle de errores de sincronización: respeta los saltos de línea y se desplaza si es largo. */
+ion-alert.alerta-detalle .alert-message {
+  white-space: pre-line;
+  max-height: 50vh;
+  overflow: auto;
+  text-align: left;
+}

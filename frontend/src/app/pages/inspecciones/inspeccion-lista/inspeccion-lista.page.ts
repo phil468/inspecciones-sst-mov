@@ -6,7 +6,9 @@ import {
   ToastController,
   LoadingController,
   AlertController,
+  ModalController,
 } from '@ionic/angular/standalone';
+import { ConflictoModalComponent } from '../../../components/conflicto-modal/conflicto-modal.component';
 import {
   IonHeader,
   IonToolbar,
@@ -124,6 +126,7 @@ export class InspeccionListaPage implements OnInit {
     private toastController: ToastController,
     private loadingController: LoadingController,
     private alertController: AlertController,
+    private modalController: ModalController,
     private authService: AuthService,
   ) {
     addIcons({
@@ -273,24 +276,20 @@ export class InspeccionListaPage implements OnInit {
       return;
     }
 
-    const alert = await this.alertController.create({
-      header: `Conflicto en ${inspeccion.numero_registro || 'la inspección'}`,
-      message:
-        'Otra persona cambió esta inspección mientras trabajabas. "Conservar la mía" reemplaza lo que hizo la otra persona. "Usar la del servidor" descarta tus cambios en este dispositivo.',
-      buttons: [
-        { text: 'Decidir después', role: 'cancel' },
-        {
-          text: 'Usar la del servidor',
-          handler: () => this.aplicarResolucion(inspeccion.local_id, 'servidor'),
-        },
-        {
-          text: 'Conservar la mía',
-          handler: () => this.aplicarResolucion(inspeccion.local_id, 'mia'),
-        },
-      ],
+    // Comparación campo por campo para decidir con conocimiento de causa.
+    const modal = await this.modalController.create({
+      component: ConflictoModalComponent,
+      componentProps: {
+        localId: inspeccion.local_id,
+        numeroRegistro: inspeccion.numero_registro || 'la inspección',
+      },
     });
+    await modal.present();
 
-    await alert.present();
+    const { role } = await modal.onWillDismiss();
+    if (role === 'mia' || role === 'servidor') {
+      await this.aplicarResolucion(inspeccion.local_id, role);
+    }
   }
 
   private async aplicarResolucion(localId: string, opcion: 'mia' | 'servidor') {
@@ -673,14 +672,22 @@ export class InspeccionListaPage implements OnInit {
   }
 
   async verDetallesError() {
+    // Texto plano: Ionic no interpreta HTML en los mensajes (antes se veía la etiqueta <div>).
+    const conError = this.inspecciones.filter((i: any) => i.sync_error);
+    const lineas = conError.map(
+      (i: any) =>
+        `• ${i.numero_registro || 'Sin número'}: ${i.sync_error}` +
+        (i.sync_conflict ? ' Pulsa "Resolver" en la inspección para elegir qué versión conservar.' : ''),
+    );
     const detail =
-      this.syncStatus.error_detail ||
-      this.syncStatus.error ||
-      'Sin detalles disponibles';
+      lineas.length > 0
+        ? [this.syncStatus.error ?? 'Algunas inspecciones no se sincronizaron.', '', ...lineas].join('\n')
+        : this.syncStatus.error || 'Sin detalles disponibles';
 
     const alert = await this.alertController.create({
       header: 'Error de sincronización',
-      message: `<div style="white-space:pre-wrap; max-height:400px; overflow:auto">${detail}</div>`,
+      cssClass: 'alerta-detalle',
+      message: detail,
       buttons: [
         {
           text: 'Copiar',

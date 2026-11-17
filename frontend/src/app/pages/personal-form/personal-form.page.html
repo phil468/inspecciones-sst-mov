@@ -45,12 +45,12 @@
       </ion-list-header>
 
       <ion-item>
-        <ion-label position="stacked">DNI *</ion-label>
+        <ion-label position="stacked">DNI o documento *</ion-label>
         <ion-input
           formControlName="dni"
           type="text"
           placeholder="12345678"
-          maxlength="8"
+          maxlength="15"
           [readonly]="isViewMode"
         ></ion-input>
       </ion-item>
@@ -66,7 +66,7 @@
       </ion-item>
 
       <ion-item>
-        <ion-label position="stacked">Apellido Materno *</ion-label>
+        <ion-label position="stacked">Apellido Materno</ion-label>
         <ion-input
           formControlName="apellido_materno"
           type="text"
@@ -270,7 +270,10 @@
 
   <!-- Botones de acción (modo edición/nuevo) -->
   <div class="action-buttons" *ngIf="!isViewMode">
-    <ion-button expand="block" (click)="guardar()" [disabled]="personalForm.invalid">
+    <p class="campos-faltantes" *ngIf="intentoGuardar && camposInvalidos().length > 0">
+      Revisa: {{ camposInvalidos().join(', ') }}.
+    </p>
+    <ion-button expand="block" (click)="guardar()" [disabled]="guardando">
       <ion-icon name="save" slot="start"></ion-icon>
       Guardar
     </ion-button>
