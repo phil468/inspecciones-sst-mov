@@ -287,4 +287,25 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
         using var scope = _factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Personal.Where(p => p.Dni == dni).Select(p => p.Id).SingleAsync();
     }
+
+    [Fact]
+    public async Task Sede_guarda_el_numero_de_trabajadores()
+    {
+        var marta = await Login(EmailMarta);
+        var (status, json) = await Enviar(HttpMethod.Post, "fundos", marta, new { nombre = "Sede Chilca", numero_trabajadores = 85 });
+        Assert.Equal(HttpStatusCode.Created, status);
+        var id = json.GetProperty("data").GetProperty("id").GetInt64();
+        Assert.Equal(85, json.GetProperty("data").GetProperty("numero_trabajadores").GetInt32());
+
+        // Editar sin mandarlo no lo borra; con null, sí.
+        (status, json) = await Enviar(HttpMethod.Put, $"fundos/{id}", marta, new { ubicacion = "Chilca" });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(85, json.GetProperty("data").GetProperty("numero_trabajadores").GetInt32());
+        (status, json) = await Enviar(HttpMethod.Put, $"fundos/{id}", marta, new { numero_trabajadores = (int?)null });
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("data").GetProperty("numero_trabajadores").ValueKind);
+
+        (status, json) = await Enviar(HttpMethod.Put, $"fundos/{id}", marta, new { numero_trabajadores = -3 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.True(json.GetProperty("errors").TryGetProperty("numero_trabajadores", out _));
+    }
 }

@@ -372,4 +372,67 @@ public class SyncSubidaTests : IClassFixture<ApiSinLimiteFactory>
         var cantidad = s.ServiceProvider.GetRequiredService<AppDbContext>().Registros.Single(r => r.LocalId == localId).Cantidad;
         Assert.Equal(10m, cantidad);
     }
+
+    [Fact]
+    public async Task Guarda_el_area_y_los_comentarios_del_hallazgo_y_los_tipos_del_formato_Movitecnica()
+    {
+        var token = await Login(BaseDePruebaFixture.EmailAdmin);
+        long areaId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var area = new Area { Name = "Comedor", EmpresaId = _empresaId };
+            db.Areas.Add(area);
+            await db.SaveChangesAsync();
+            areaId = area.Id;
+        }
+
+        var localId = Guid.NewGuid().ToString();
+        var hallazgo = Guid.NewGuid().ToString();
+        object Cuerpo(object resultado) => new
+        {
+            local_id = localId, empresa_id = _empresaId, tipo_inspeccion = "Comité SST",
+            numero_registro = "SUB-" + localId[..8], fecha_hora_inspeccion = "2026-04-10T15:30:00.000Z",
+            areas = new object[] { new { area_id = areaId } }, inspectores = Array.Empty<object>(),
+            resultados = new[] { resultado },
+        };
+
+        var (status, json) = await Subir(token, Cuerpo(new
+        {
+            local_id = hallazgo, descripcion = "Paneles sin documentos SIG", nivel_riesgo = "Bajo", estado = "Pendiente",
+            area_id = areaId, comentarios = "Revisar con el comité",
+        }));
+        Assert.Equal(HttpStatusCode.OK, status);
+        var version = Sincronizado(json).GetProperty("version").GetInt64();
+
+        var guardada = await Descargar(token, localId);
+        Assert.Equal("Comité SST", guardada.GetProperty("tipo_inspeccion").GetString());
+        var r = Assert.Single(guardada.GetProperty("resultados").EnumerateArray());
+        Assert.Equal(areaId, r.GetProperty("area_id").GetInt64());
+        Assert.Equal("Revisar con el comité", r.GetProperty("comentarios").GetString());
+
+        // Una versión anterior de la app no manda los campos nuevos: no se borran.
+        (status, json) = await Subir(token, new
+        {
+            local_id = localId, empresa_id = _empresaId, tipo_inspeccion = "Gerencia", version,
+            numero_registro = "SUB-" + localId[..8], fecha_hora_inspeccion = "2026-04-10T15:30:00.000Z",
+            resultados = new[] { new { local_id = hallazgo, descripcion = "Paneles", nivel_riesgo = "Bajo", estado = "Pendiente" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Sincronizado(json);
+        guardada = await Descargar(token, localId);
+        Assert.Equal("Gerencia", guardada.GetProperty("tipo_inspeccion").GetString());
+        r = Assert.Single(guardada.GetProperty("resultados").EnumerateArray());
+        Assert.Equal(areaId, r.GetProperty("area_id").GetInt64());
+        Assert.Equal("Revisar con el comité", r.GetProperty("comentarios").GetString());
+
+        // Un área que no existe se rechaza.
+        localId = Guid.NewGuid().ToString();
+        (status, json) = await Subir(token, Cuerpo(new
+        {
+            local_id = Guid.NewGuid().ToString(), descripcion = "X", nivel_riesgo = "Bajo", estado = "Pendiente", area_id = 999999,
+        }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.True(json.GetProperty("errors").TryGetProperty("inspecciones.0.resultados.0.area_id", out _));
+    }
 }

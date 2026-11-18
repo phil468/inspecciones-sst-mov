@@ -37,7 +37,11 @@ public record ResultadoDto(
     string? FotoFinalComentario, long? FotoFinalAprobadorId, DateTime? FotoFinalAprobadaAt, bool Synced,
     DateTime? SyncedAt, DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt,
     List<PersonaDeResultado> Visores, List<PersonaDeResultado> ResponsablesLevantamiento,
-    PersonaMini? Responsable, PersonaMini? FotoFinalAprobador, PersonaMini? FotoInicialAprobador);
+    PersonaMini? Responsable, PersonaMini? FotoFinalAprobador, PersonaMini? FotoInicialAprobador)
+{
+    public long? AreaId { get; init; }
+    public string? Comentarios { get; init; }
+}
 
 public record ResponsableRegistroDto(
     long Id, string LocalId, long InspeccionId, long PersonalId, DateOnly? FechaFirma, string? FirmaDigital,
@@ -65,7 +69,10 @@ public record CampaniaDto(long Id, string Nombre, int AnioInicio, int AnioFin, b
     DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt);
 
 public record FundoDto(long Id, string Nombre, string? Ubicacion, bool Activo,
-    DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt);
+    DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt)
+{
+    public int? NumeroTrabajadores { get; init; }
+}
 
 public record EmpresaDto(long Id, string Name, string? RazonSocial, string? Ruc, string? Domicilio,
     string? ActividadEconomica, string? IdempresaNisira, bool Activo,

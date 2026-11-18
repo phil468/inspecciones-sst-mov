@@ -6,34 +6,52 @@ using Microsoft.EntityFrameworkCore;
 namespace Insst.Api.Services;
 
 /// <summary>
-/// Formato de inspección en Excel (Recursos/inspecciones_internas.xlsx) lleno con los datos de una
-/// inspección. Reproduce downloadTemplate de Laravel celda por celda.
+/// Formato SIG-FR-056 "Inspecciones internas de SST" de Movitecnica (Recursos/sig-fr-056.xlsx),
+/// lleno con los datos de una inspección.
 ///
-/// Diferencias intencionales:
-/// - Todo texto se guarda como texto. En Laravel, un valor que empezaba con "=" se guardaba como
-///   fórmula y Excel lo ejecutaba al abrir el archivo (inyección de fórmulas).
-/// - Un inspector sin cargo también aparece (Laravel lo omitía por unir con cargos).
-/// - El domicilio y la actividad económica van en sus celdas visibles (F12 e I12).
-/// - El RUC se guarda como texto, no como número.
+/// La plantilla trae dos filas de responsables de la inspección (8-9 y 10-12) y una fila de
+/// hallazgo (17). Si hay más, se agregan filas con el mismo formato y lo de abajo baja.
+/// Todo texto se guarda como texto: un "=..." recibido de un dispositivo nunca se vuelve fórmula.
 /// </summary>
 public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<PlantillaExcel> log)
 {
-    // Filas de la plantilla original.
-    private const int FilaPrimerHallazgo = 24;
-    private const int FilaPrimeraFirma = 37;
-    private const double AltoFotoHallazgo = 195;
-    private const double AltoFirma = 70;
+    public const string Recurso = "sig-fr-056.xlsx";
+
+    // Filas de la plantilla.
+    private const int FilaResponsable1 = 8;
+    private const int FilaResponsable2 = 10;
+    private const int UltimaFilaResponsables = 12;
+    private const int FilaHallazgo = 17;
+    private const int FilaCausa = 19;
+    private const int FilaConclusiones = 21;
+    private const int FilaRegistro = 24;
+
+    private const double AltoFilaResponsable = 38;
+    private const double AltoFilaHallazgo = 150;
+    private const int Margen = 4;
 
     private static readonly CultureInfo Cultura = CultureInfo.InvariantCulture;
 
-    private sealed record Persona(string? Name, string? Nombres, string? ApellidoPaterno, string? ApellidoMaterno, string? Cargo);
+    private sealed record Persona(string? Name, string? Nombres, string? ApellidoPaterno, string? ApellidoMaterno)
+    {
+        /// <summary>Como en el formato: nombres y luego apellidos.</summary>
+        public string Completo()
+        {
+            var armado = string.Join(' ', new[] { Nombres, ApellidoPaterno, ApellidoMaterno }
+                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+            return armado.Length > 0 ? armado : Name?.Trim() ?? string.Empty;
+        }
+    }
+
+    /// <summary>Imagen pendiente de insertar, centrada dentro del rango indicado.</summary>
+    private sealed record Imagen(string Rango, string? Valor);
 
     public async Task<(byte[] Contenido, string Nombre)?> GenerarAsync(long inspeccionId, CancellationToken ct)
     {
         var i = await db.Inspecciones.AsNoTracking().Where(x => x.Id == inspeccionId)
             .Select(x => new
             {
-                x.Id, x.NumeroRegistro, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica,
+                x.Id, x.NumeroRegistro, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica, x.FundoId,
                 x.FechaHoraInspeccion, x.TipoInspeccion, x.TipoInspeccionOtro, x.Objetivo, x.DescripcionCausa,
                 x.ConclusionesRecomendaciones,
                 Empresa = x.Empresa == null ? null : new { x.Empresa.RazonSocial, x.Empresa.Ruc, x.Empresa.Domicilio, x.Empresa.ActividadEconomica },
@@ -42,152 +60,132 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
                 Inspectores = x.Inspectores.Where(a => a.Personal != null).OrderBy(a => a.Id)
                     .Select(a => new
                     {
-                        Persona = new Persona(a.Personal!.Name, a.Personal.Nombres, a.Personal.ApellidoPaterno,
-                            a.Personal.ApellidoMaterno, a.Personal.Cargo == null ? null : a.Personal.Cargo.Name),
-                        a.FechaFirma, a.FirmaDigital,
+                        Persona = new Persona(a.Personal!.Name, a.Personal.Nombres, a.Personal.ApellidoPaterno, a.Personal.ApellidoMaterno),
+                        a.FirmaDigital,
                     }).ToList(),
                 Registro = x.ResponsableRegistro == null ? null : new
                 {
                     Persona = x.ResponsableRegistro.Personal == null ? null : new Persona(x.ResponsableRegistro.Personal.Name,
                         x.ResponsableRegistro.Personal.Nombres, x.ResponsableRegistro.Personal.ApellidoPaterno,
-                        x.ResponsableRegistro.Personal.ApellidoMaterno,
-                        x.ResponsableRegistro.Personal.Cargo == null ? null : x.ResponsableRegistro.Personal.Cargo.Name),
+                        x.ResponsableRegistro.Personal.ApellidoMaterno),
+                    Cargo = x.ResponsableRegistro.Personal == null || x.ResponsableRegistro.Personal.Cargo == null
+                        ? null : x.ResponsableRegistro.Personal.Cargo.Name,
                     x.ResponsableRegistro.FechaFirma, x.ResponsableRegistro.FirmaDigital,
                 },
                 Resultados = x.Resultados.OrderBy(r => r.Id).Select(r => new
                 {
-                    r.Descripcion, r.NivelRiesgo, r.AccionTomar, r.Estado, r.FechaCierre,
+                    r.Descripcion, r.NivelRiesgo, r.AccionTomar, r.Estado, r.FechaCierre, r.Comentarios,
                     r.RegistroFotograficoInicial, r.RegistroFotograficoFinal,
-                    Responsable = r.Responsable == null ? null : r.Responsable.Name,
-                    Cargo = r.Responsable == null || r.Responsable.Cargo == null ? null : r.Responsable.Cargo.Name,
+                    Area = r.Area == null ? null : r.Area.Name,
+                    Responsable = r.Responsable == null ? null
+                        : new Persona(r.Responsable.Name, r.Responsable.Nombres, r.Responsable.ApellidoPaterno, r.Responsable.ApellidoMaterno),
                 }).ToList(),
             })
             .AsSplitQuery()
             .FirstOrDefaultAsync(ct);
         if (i is null) return null;
 
-        using var plantilla = typeof(PlantillaExcel).Assembly.GetManifestResourceStream("inspecciones_internas.xlsx")
-            ?? throw new InvalidOperationException("Falta el recurso inspecciones_internas.xlsx");
+        // fundo_id no tiene clave foránea (esquema original): la sede se busca aparte.
+        var sede = i.FundoId is { } fundoId
+            ? await db.Fundos.AsNoTracking().Where(f => f.Id == fundoId)
+                .Select(f => new { f.Nombre, f.NumeroTrabajadores }).FirstOrDefaultAsync(ct)
+            : null;
+
+        using var plantilla = typeof(PlantillaExcel).Assembly.GetManifestResourceStream(Recurso)
+            ?? throw new InvalidOperationException($"Falta el recurso {Recurso}");
         using var libro = new XLWorkbook(plantilla);
-        var hoja = libro.Worksheets.FirstOrDefault(w => w.TabActive) ?? libro.Worksheet(1);
-        var imagenes = new List<(string Celda, string? Valor, double Alto, int Desplazamiento)>();
+        var hoja = libro.Worksheet(1);
+        var imagenes = new List<Imagen>();
 
-        // 1) N° de registro y datos del empleador.
-        Texto(hoja, "B8", i.NumeroRegistro);
-        Texto(hoja, "A12", i.RazonSocial ?? i.Empresa?.RazonSocial);
-        Texto(hoja, "D12", i.Ruc ?? i.Empresa?.Ruc);
-        // Laravel escribía en E12 y H12, ocultas dentro de las celdas combinadas D12:E12 y F12:H12,
-        // y el Excel mostraba el domicilio y la actividad de ejemplo de la plantilla.
-        Texto(hoja, "F12", i.Domicilio ?? i.Empresa?.Domicilio);
-        Texto(hoja, "I12", i.ActividadEconomica ?? i.Empresa?.ActividadEconomica);
+        // 1) Datos del empleador.
+        Texto(hoja, "A6", i.RazonSocial ?? i.Empresa?.RazonSocial);
+        Texto(hoja, "F6", i.Ruc ?? i.Empresa?.Ruc);
+        Texto(hoja, "J6", i.Domicilio ?? i.Empresa?.Domicilio);
+        Texto(hoja, "O6", i.ActividadEconomica ?? i.Empresa?.ActividadEconomica);
+        Texto(hoja, "S6", sede?.NumeroTrabajadores?.ToString(Cultura));
 
-        // 2) Datos de la inspección.
-        var areas = string.Join(", ", i.Areas);
-        Texto(hoja, "A14", areas.Length == 0 ? i.Area : areas);
-        if (i.FechaHoraInspeccion is { } fecha)
+        // 2) Responsables de la inspección (los inspectores), cada uno con su firma al lado.
+        //    La plantilla trae dos filas; desde el tercero se agregan filas debajo de la 12.
+        var extra = Math.Max(0, i.Inspectores.Count - 2);
+        if (extra > 0) AgregarFilasDeResponsables(hoja, extra);
+        var finResponsables = UltimaFilaResponsables + extra;
+        for (var k = 0; k < i.Inspectores.Count; k++)
         {
-            Texto(hoja, "D14", fecha.ToString("dd/MM/yyyy", Cultura));
-            Texto(hoja, "A17", fecha.ToString("hh:mm tt", Cultura));
+            var x = i.Inspectores[k];
+            var fila = k switch { 0 => FilaResponsable1, 1 => FilaResponsable2, _ => UltimaFilaResponsables + k - 1 };
+            var (desde, hasta) = k switch
+            {
+                0 => (FilaResponsable1, FilaResponsable2 - 1),
+                1 => (FilaResponsable2, UltimaFilaResponsables),
+                _ => (fila, fila),
+            };
+            Texto(hoja, $"A{fila}", x.Persona.Completo());
+            imagenes.Add(new Imagen($"F{desde}:I{hasta}", x.FirmaDigital));
         }
-        Texto(hoja, "G14", string.Join(", ", i.Resultados.Select(r => r.Responsable ?? string.Empty)
-            .Where(n => n.Length > 0).Distinct()));
-        Texto(hoja, "J14", string.Join(", ", i.Inspectores
-            .Select(x => $"{x.Persona.ApellidoPaterno} {x.Persona.ApellidoMaterno} {x.Persona.Nombres}".Trim())
-            .Where(n => n.Length > 0)));
+
+        Texto(hoja, "J8", sede?.Nombre);
         switch (i.TipoInspeccion)
         {
-            case "Otro": Texto(hoja, "I17", i.TipoInspeccionOtro); break;
-            case "Planeada": Texto(hoja, "D17", "X"); break;
-            case "No Planeada": Texto(hoja, "F17", "X"); break;
+            case "Planeada": Texto(hoja, "O9", "x"); break;
+            case "No Planeada": Texto(hoja, "Q9", "x"); break;
+            case "Gerencia": Texto(hoja, "N11", "x"); break;
+            case "Comité SST": Texto(hoja, "P11", "x"); break;
+            case "Otro":
+                Texto(hoja, "R11", string.IsNullOrWhiteSpace(i.TipoInspeccionOtro) ? "x" : i.TipoInspeccionOtro);
+                hoja.Cell("R11").Style.Alignment.ShrinkToFit = true;
+                break;
         }
-        Texto(hoja, "A19", i.Objetivo);
+        if (i.FechaHoraInspeccion is { } fecha)
+        {
+            Texto(hoja, "T8", fecha.ToString("hh:mm tt", Cultura));
+            Texto(hoja, "U8", fecha.ToString("dd/MM/yyyy", Cultura));
+        }
+        Texto(hoja, $"A{14 + extra}", i.Objetivo);
 
-        // 3) Hallazgos: una fila por hallazgo desde la 24; luego se quitan las filas vacías
-        //    de la plantilla (23 a 27). Todo lo de abajo se mueve "desplazamiento" filas.
+        // 3) Hallazgos: uno por fila desde la 17, con el formato de esa fila.
+        var filaHallazgo = FilaHallazgo + extra;
         var n = i.Resultados.Count;
-        var desplazamiento = 0;
-        if (n > 0)
+        if (n > 1) AgregarFilasDeHallazgos(hoja, filaHallazgo, n - 1);
+        var areasInspeccion = i.Areas.Count > 0 ? string.Join(", ", i.Areas) : i.Area;
+        for (var k = 0; k < n; k++)
         {
-            for (var k = 0; k < n; k++)
-                hoja.Row(FilaPrimerHallazgo + k).InsertRowsAbove(1);
-            for (var k = 3; k >= 0; k--)
-                hoja.Row(FilaPrimerHallazgo + n + k).Delete();
-            hoja.Row(23).Delete();
-            desplazamiento = n - 5;
-
-            for (var k = 0; k < n; k++)
-            {
-                var r = i.Resultados[k];
-                var fila = 23 + k;
-                hoja.Row(fila).Height = 150; // en puntos, como setRowHeight de PhpSpreadsheet
-                Texto(hoja, $"A{fila}", r.Descripcion);
-                hoja.Range($"A{fila}:B{fila}").Merge();
-                hoja.Range($"C{fila}:D{fila}").Merge();
-                Texto(hoja, $"E{fila}", r.NivelRiesgo);
-                Texto(hoja, $"F{fila}", r.AccionTomar);
-                Texto(hoja, $"G{fila}", r.Responsable);
-                Texto(hoja, $"H{fila}", r.Cargo);
-                Texto(hoja, $"I{fila}", r.Estado);
-                Texto(hoja, $"J{fila}", r.FechaCierre?.ToString("dd/MM/yyyy", Cultura));
-                imagenes.Add(($"C{fila}", r.RegistroFotograficoInicial, AltoFotoHallazgo, 1));
-                imagenes.Add(($"K{fila}", r.RegistroFotograficoFinal, AltoFotoHallazgo, 1));
-            }
+            var r = i.Resultados[k];
+            var fila = filaHallazgo + k;
+            Numero(hoja, $"A{fila}", k + 1);
+            // Los hallazgos anteriores al formato no tienen área propia: se usa la de la inspección.
+            Texto(hoja, $"B{fila}", r.Area ?? areasInspeccion);
+            Texto(hoja, $"C{fila}", r.Descripcion);
+            NivelDeRiesgo(hoja.Cell($"I{fila}"), r.NivelRiesgo);
+            Texto(hoja, $"J{fila}", r.AccionTomar);
+            Texto(hoja, $"L{fila}", r.Responsable?.Completo());
+            Texto(hoja, $"N{fila}", r.FechaCierre?.ToString("dd/MM/yyyy", Cultura));
+            Texto(hoja, $"T{fila}", TextoEstado(r.Estado));
+            Texto(hoja, $"U{fila}", r.Comentarios);
+            imagenes.Add(new Imagen($"F{fila}:H{fila}", r.RegistroFotograficoInicial));
+            imagenes.Add(new Imagen($"P{fila}:S{fila}", r.RegistroFotograficoFinal));
         }
 
-        Texto(hoja, $"A{29 + desplazamiento}", i.DescripcionCausa);
-        Texto(hoja, $"A{32 + desplazamiento}", i.ConclusionesRecomendaciones);
-
-        // 4) Firmas: una fila por inspector (la plantilla trae una); si no hay inspectores,
-        //    el responsable del registro.
-        var primeraFirma = FilaPrimeraFirma + desplazamiento;
-        if (i.Inspectores.Count > 0)
+        // 4) Causa, conclusiones y responsable del registro.
+        var desplazamiento = extra + Math.Max(n, 1) - 1;
+        Texto(hoja, $"A{FilaCausa + desplazamiento}", i.DescripcionCausa);
+        Texto(hoja, $"A{FilaConclusiones + desplazamiento}", i.ConclusionesRecomendaciones);
+        var filaRegistro = FilaRegistro + desplazamiento;
+        if (i.Registro is { } reg)
         {
-            for (var k = 0; k < i.Inspectores.Count; k++)
-            {
-                var x = i.Inspectores[k];
-                var fila = primeraFirma + k;
-                if (k >= 1) hoja.Row(fila).InsertRowsAbove(1);
-                var nombre = $"{x.Persona.ApellidoPaterno} {x.Persona.ApellidoMaterno}, {x.Persona.Nombres}".Trim();
-                Texto(hoja, $"A{fila}", $"Nombre: {nombre}");
-                Texto(hoja, $"E{fila}", $"Cargo: {x.Persona.Cargo}");
-                Texto(hoja, $"H{fila}", $"Fecha: {x.FechaFirma?.ToString("dd/MM/yyyy", Cultura)}");
-                Texto(hoja, $"J{fila}", "Firma: ");
-                hoja.Row(fila).Height = 51;
-                imagenes.Add(($"K{fila}", x.FirmaDigital, AltoFirma, 0));
-            }
-            hoja.PageSetup.PrintAreas.Clear();
-            hoja.PageSetup.PrintAreas.Add($"A1:K{primeraFirma + i.Inspectores.Count - 1}");
+            Texto(hoja, $"A{filaRegistro}", reg.Persona?.Completo());
+            Texto(hoja, $"J{filaRegistro}", reg.Cargo);
+            Texto(hoja, $"P{filaRegistro}", reg.FechaFirma?.ToString("dd/MM/yyyy", Cultura));
+            imagenes.Add(new Imagen($"T{filaRegistro}:U{filaRegistro}", reg.FirmaDigital));
         }
-        else if (i.Registro is { } reg)
-        {
-            Texto(hoja, $"A{primeraFirma}", $"Nombre: {reg.Persona?.Name}");
-            Texto(hoja, $"D{primeraFirma}", $"Cargo: {reg.Persona?.Cargo}");
-            Texto(hoja, $"H{primeraFirma}", $"Fecha: {reg.FechaFirma?.ToString("dd/MM/yyyy", Cultura)}");
-            Texto(hoja, $"J{primeraFirma}", "Firma: ");
-            imagenes.Add(($"K{primeraFirma}", reg.FirmaDigital, AltoFirma, 0));
-        }
+        hoja.PageSetup.PrintAreas.Clear();
+        hoja.PageSetup.PrintAreas.Add($"A1:U{filaRegistro}");
+        // Si los hallazgos ocupan varias páginas, cada una repite los títulos de la tabla.
+        hoja.PageSetup.SetRowsToRepeatAtTop(filaHallazgo - 1, filaHallazgo - 1);
+        SaltoAntesDelCierre(hoja, FilaCausa - 1 + desplazamiento, filaRegistro);
 
         // 5) Imágenes al final, ya en su fila definitiva.
-        foreach (var (celda, valor, alto, margen) in imagenes)
-        {
-            var bytes = await fotos.LeerImagenAsync(valor, ct);
-            if (bytes is null)
-            {
-                if (!string.IsNullOrWhiteSpace(valor)) log.LogWarning("Plantilla {Id}: imagen no disponible para {Celda}", i.Id, celda);
-                continue;
-            }
-            try
-            {
-                using var imagen = new MemoryStream(bytes);
-                var foto = hoja.AddPicture(imagen).MoveTo(hoja.Cell(celda), margen, margen);
-                if (foto.OriginalHeight > 0) foto.Scale(alto / foto.OriginalHeight);
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
-            {
-                // Por ejemplo WebP, que Excel no admite.
-                log.LogWarning("Plantilla {Id}: no se pudo insertar la imagen de {Celda}: {Error}", i.Id, celda, e.Message);
-            }
-        }
+        foreach (var imagen in imagenes)
+            await InsertarAsync(hoja, imagen, i.Id, ct);
 
         using var salida = new MemoryStream();
         libro.SaveAs(salida);
@@ -196,7 +194,151 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         return (salida.ToArray(), $"inspeccion_{limpio}.xlsx");
     }
 
+    /// <summary>
+    /// Estado tal como lo maneja la app. El formato pide ABIERTO / CERRADO: la equivalencia con los
+    /// estados actuales queda pendiente de la reunión con el usuario.
+    /// </summary>
+    private static string? TextoEstado(string? estado) => estado?.ToUpperInvariant();
+
+    /// <summary>ALTO rojo con letra blanca, MEDIO amarillo y BAJO verde, como el formato.</summary>
+    private static void NivelDeRiesgo(IXLCell celda, string? nivel)
+    {
+        var texto = nivel?.ToUpperInvariant();
+        celda.SetValue(texto ?? string.Empty);
+        var (fondo, letra) = texto switch
+        {
+            "ALTO" => (XLColor.FromHtml("#FF0000"), XLColor.White),
+            "MEDIO" => (XLColor.FromHtml("#FFFF00"), XLColor.Black),
+            "BAJO" => (XLColor.FromHtml("#92D050"), XLColor.Black),
+            _ => ((XLColor?)null, (XLColor?)null),
+        };
+        if (fondo is null) return;
+        celda.Style.Fill.BackgroundColor = fondo;
+        celda.Style.Font.FontColor = letra;
+    }
+
+    /// <summary>Filas para el tercer responsable en adelante, debajo de la 12, alargando las celdas de la derecha.</summary>
+    private static void AgregarFilasDeResponsables(IXLWorksheet hoja, int cantidad)
+    {
+        var fin = UltimaFilaResponsables + cantidad;
+        hoja.Row(UltimaFilaResponsables).InsertRowsBelow(cantidad);
+        foreach (var columnas in new[] { "J{0}:L{1}", "T{0}:T{1}", "U{0}:U{1}" })
+        {
+            var anterior = hoja.Range(string.Format(Cultura, columnas, FilaResponsable1, UltimaFilaResponsables));
+            anterior.Unmerge();
+            hoja.Range(string.Format(Cultura, columnas, FilaResponsable1, fin)).Merge();
+        }
+        var tipo = hoja.Range($"M{UltimaFilaResponsables + 1}:S{fin}");
+        tipo.Merge();
+        for (var fila = UltimaFilaResponsables + 1; fila <= fin; fila++)
+        {
+            hoja.Row(fila).Height = AltoFilaResponsable;
+            foreach (var rango in new[] { $"A{fila}:E{fila}", $"F{fila}:I{fila}" })
+                Bordes(hoja.Range(rango).Merge());
+            var nombre = hoja.Cell($"A{fila}").Style;
+            nombre.Font.Bold = false;
+            nombre.Fill.BackgroundColor = XLColor.NoColor;
+        }
+        foreach (var rango in new[] { $"J{FilaResponsable1}:L{fin}", $"M{UltimaFilaResponsables + 1}:S{fin}",
+                     $"T{FilaResponsable1}:T{fin}", $"U{FilaResponsable1}:U{fin}" })
+            Bordes(hoja.Range(rango));
+    }
+
+    /// <summary>Copia la fila de hallazgo de la plantilla (formato y celdas combinadas) las veces necesarias.</summary>
+    private static void AgregarFilasDeHallazgos(IXLWorksheet hoja, int filaModelo, int cantidad)
+    {
+        hoja.Row(filaModelo).InsertRowsBelow(cantidad);
+        var modelo = hoja.Range($"A{filaModelo}:U{filaModelo}");
+        for (var k = 1; k <= cantidad; k++)
+        {
+            var fila = filaModelo + k;
+            hoja.Row(fila).Height = AltoFilaHallazgo;
+            modelo.CopyTo(hoja.Cell($"A{fila}"));
+            foreach (var rango in new[] { "C{0}:E{0}", "F{0}:H{0}", "J{0}:K{0}", "L{0}:M{0}", "N{0}:O{0}", "P{0}:S{0}" })
+            {
+                var r = hoja.Range(string.Format(Cultura, rango, fila));
+                if (!r.IsMerged()) r.Merge();
+            }
+        }
+    }
+
+    private static void Bordes(IXLRange rango)
+    {
+        rango.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+        rango.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        rango.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        rango.Style.Alignment.WrapText = true;
+    }
+
+    private async Task InsertarAsync(IXLWorksheet hoja, Imagen imagen, long inspeccionId, CancellationToken ct)
+    {
+        var bytes = await fotos.LeerImagenAsync(imagen.Valor, ct);
+        if (bytes is null)
+        {
+            if (!string.IsNullOrWhiteSpace(imagen.Valor))
+                log.LogWarning("Plantilla {Id}: imagen no disponible para {Rango}", inspeccionId, imagen.Rango);
+            return;
+        }
+        try
+        {
+            var rango = hoja.Range(imagen.Rango);
+            var ancho = rango.Columns().Sum(c => AnchoEnPixeles(c.WorksheetColumn().Width)) - 2 * Margen;
+            var alto = rango.Rows().Sum(f => f.WorksheetRow().Height) * 96 / 72 - 2 * Margen;
+            using var flujo = new MemoryStream(bytes);
+            var foto = hoja.AddPicture(flujo);
+            if (foto.OriginalWidth <= 0 || foto.OriginalHeight <= 0)
+            {
+                hoja.Pictures.Delete(foto);
+                return;
+            }
+            var escala = Math.Min(ancho / foto.OriginalWidth, alto / foto.OriginalHeight);
+            var dx = Margen + (int)Math.Max(0, (ancho - foto.OriginalWidth * escala) / 2);
+            var dy = Margen + (int)Math.Max(0, (alto - foto.OriginalHeight * escala) / 2);
+            foto.MoveTo(rango.FirstCell(), dx, dy).Scale(escala);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            // Por ejemplo WebP, que Excel no admite.
+            log.LogWarning("Plantilla {Id}: no se pudo insertar la imagen de {Rango}: {Error}", inspeccionId, imagen.Rango, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// La plantilla se imprime en A4 horizontal a escala fija (no "ajustar a página": con eso la escala
+    /// depende de la impresora y Excel ignora los saltos manuales). Si la causa, las conclusiones y el
+    /// responsable del registro no caben enteros en la página donde empiezan, pasan juntos a la siguiente
+    /// (si no, la firma del registro puede quedar sola en otra hoja).
+    /// </summary>
+    private static void SaltoAntesDelCierre(IXLWorksheet hoja, int primeraFila, int ultimaFila)
+    {
+        const double AltoA4 = 595; // puntos, horizontal
+        if (hoja.PageSetup.Scale <= 0) return;
+        var margenes = hoja.PageSetup.Margins;
+        var altoUtil = AltoA4 - (margenes.Top + margenes.Bottom) * 72;
+        var escala = hoja.PageSetup.Scale / 100.0;
+
+        double Alto(int fila) => hoja.Row(fila).Height * escala;
+        var bloque = Enumerable.Range(primeraFila, ultimaFila - primeraFila + 1).Sum(Alto);
+        if (bloque > altoUtil) return; // no cabe ni en una página entera: que Excel decida
+
+        var usado = 0.0;
+        for (var fila = 1; fila < primeraFila; fila++)
+        {
+            usado += Alto(fila);
+            if (usado > altoUtil) usado = Alto(fila); // Excel pasa esta fila a la página siguiente
+        }
+        if (usado + bloque > altoUtil) hoja.PageSetup.AddHorizontalPageBreak(primeraFila - 1);
+    }
+
+    /// <summary>
+    /// Ancho de columna a píxeles a 96 ppp. ClosedXML da el ancho sin el margen de la celda
+    /// (5 px), en caracteres de 7 px.
+    /// </summary>
+    private static double AnchoEnPixeles(double ancho) => Math.Truncate(ancho * 7 + 5);
+
     /// <summary>Siempre como texto: un "=..." recibido de un dispositivo nunca se vuelve fórmula.</summary>
     private static void Texto(IXLWorksheet hoja, string celda, string? valor) =>
         hoja.Cell(celda).SetValue(valor ?? string.Empty);
+
+    private static void Numero(IXLWorksheet hoja, string celda, int valor) => hoja.Cell(celda).SetValue(valor);
 }

@@ -1,6 +1,6 @@
 import { Empresa, Area, Personal, Fundo } from './catalogo.model';
 
-export type TipoInspeccion = 'Planeada' | 'No Planeada' | 'Otro';
+export type TipoInspeccion = 'Planeada' | 'No Planeada' | 'Gerencia' | 'Comité SST' | 'Otro';
 export type NivelRiesgo = 'Alto' | 'Medio' | 'Bajo';
 export type EstadoResultado =
   | 'Buena Práctica'
@@ -62,6 +62,9 @@ export interface ResultadoInspeccion {
   foto_inicial_aprobada_at?: string;
   nivel_riesgo: NivelRiesgo;
   accion_tomar?: string;
+  /** Área donde se encontró el hallazgo (formato SIG-FR-056). */
+  area_id?: number;
+  comentarios?: string;
   estado: EstadoResultado;
   fecha_cierre?: string;
   registro_fotografico_final?: string;

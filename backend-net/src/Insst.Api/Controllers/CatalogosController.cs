@@ -238,6 +238,12 @@ public class FundosController(AppDbContext db) : CatalogoControllerBase(db)
         var (e, errores) = Leer(cuerpo);
         if (nueva || e.Tiene("nombre")) fundo.Nombre = e.Texto("nombre", requerido: true, max: 255) ?? fundo.Nombre;
         if (nueva || e.Tiene("ubicacion")) fundo.Ubicacion = e.Texto("ubicacion", max: 255);
+        if (nueva || e.Tiene("numero_trabajadores"))
+        {
+            var n = e.Entero("numero_trabajadores");
+            if (n is < 0 or > 1_000_000) e.Error("numero_trabajadores", "El número de trabajadores no es válido.");
+            else fundo.NumeroTrabajadores = (int?)n;
+        }
         if (e.Tiene("activo")) fundo.Activo = e.Booleano("activo") ?? fundo.Activo;
         if (errores.Count > 0) return Invalido(errores);
 

@@ -34,7 +34,12 @@ public record ResultadoDetalleDto(
     DateTime? SyncedAt, DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt,
     List<ResultadoResponsableDto> Responsables, PersonaConCargo? Responsable,
     List<PersonaDeResultadoDetalle> Visores, List<PersonaDeResultadoDetalle> ResponsablesLevantamiento,
-    PersonaConCargo? FotoFinalAprobador, PersonaConCargo? FotoInicialAprobador);
+    PersonaConCargo? FotoFinalAprobador, PersonaConCargo? FotoInicialAprobador)
+{
+    public long? AreaId { get; init; }
+    public AreaNombre? Area { get; init; }
+    public string? Comentarios { get; init; }
+}
 
 public record ResponsableRegistroDetalleDto(
     long Id, string LocalId, long InspeccionId, long PersonalId, DateOnly? FechaFirma, string? FirmaDigital,

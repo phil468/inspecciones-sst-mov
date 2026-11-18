@@ -2,9 +2,10 @@
 .SYNOPSIS
   Compila, prueba y publica Inspecciones SST (API C# + app Ionic) en el servidor.
 
-  -Modo Servicio (por defecto): servicio de Windows con HTTP.sys. Comparte los puertos 80/443 con IIS
-   sin instalar nada en IIS ni reiniciarlo. Se prepara una vez con instalar-servicio.ps1.
-  -Modo IIS: aplicación de IIS (necesita el Hosting Bundle; se prepara con configurar-iis.ps1).
+  -Modo IIS (por defecto): sitio de IIS "app_sst_sig", como los demás sistemas del servidor. Se
+   prepara una vez con configurar-iis.ps1 en el servidor (no instala nada ni reinicia IIS).
+  -Modo Servicio: alternativa como servicio de Windows con HTTP.sys (instalar-servicio.ps1).
+  En los dos modos la app se publica con su propio .NET 9 incluido (no depende del servidor).
 
 .DESCRIPTION
   Se ejecuta desde el equipo de desarrollo, en la raíz del repositorio o desde cualquier carpeta:
@@ -12,7 +13,8 @@
     1. Corre las pruebas de C# (se puede saltar con -SinPruebas).
     2. Compila la app Ionic para IIS (frontend/www-iis) y publica la API en Release.
     3. Junta las dos en backend-net/publish/app_sst_sig (la app queda en wwwroot).
-    4. Detiene la app (servicio, o app_offline.htm en IIS), copia solo lo que cambió y la vuelve a abrir.
+    4. Detiene la app (app_offline.htm en IIS, o el servicio), copia solo lo que cambió y la vuelve a abrir.
+       En modo IIS, si aún existe el servicio InsstSst, lo detiene y lo deshabilita (cambio de modo).
     5. Comprueba que /api/health responda.
 
   Nunca copia ni borra en el servidor appsettings.Production.json (claves) ni la carpeta logs.
@@ -29,7 +31,7 @@
 #>
 param(
     [ValidateSet('Servicio', 'IIS')]
-    [string]$Modo = 'Servicio',
+    [string]$Modo = 'IIS',
     [string]$Servidor = '192.168.200.71',
     [string]$Destino = '\\192.168.200.71\wwwroot\app_sst_sig',
     [string]$NombreServicio = 'InsstSst',
@@ -117,13 +119,18 @@ Ok 'frontend\www-iis'
 
 Paso 'API (Release)'
 if (Test-Path $paquete) { Remove-Item -Recurse -Force $paquete }
-# Como servicio se publica con su propio .NET incluido: no depende de lo que haya instalado en el servidor.
-$opcionesPublicacion = if ($esServicio) { @('-r', 'win-x64', '--self-contained', 'true') } else { @() }
+# Se publica con su propio .NET incluido: no depende de lo que haya instalado en el servidor, y los
+# parches de .NET se aplican volviendo a publicar (sin tocar IIS).
+$opcionesPublicacion = @('-r', 'win-x64', '--self-contained', 'true')
 Ejecutar 'La publicación de la API' { dotnet publish $proyecto -c Release -o $paquete @opcionesPublicacion --nologo -v q }
 # La carpeta está dentro de wwwroot, que IIS publica: en modo servicio el web.config le prohíbe a IIS
 # servir cualquier archivo de ella (si no, appsettings.Production.json sería descargable).
 $guardia = Join-Path $PSScriptRoot 'web.servicio.config'
 if ($esServicio) { Copy-Item -Force $guardia (Join-Path $paquete 'web.config') }
+# Los scripts del servidor viajan con la app (en IIS no se pueden descargar: todo lo atiende la app).
+foreach ($script in 'configurar-iis.ps1', 'instalar-servicio.ps1') {
+    Copy-Item -Force (Join-Path $PSScriptRoot $script) $paquete
+}
 $web = Join-Path $paquete 'wwwroot'
 New-Item -ItemType Directory -Force -Path $web | Out-Null
 Copy-Item -Recurse -Force (Join-Path $frontend 'www-iis\*') $web
@@ -172,7 +179,7 @@ if (-not (Test-Path $rutaConfig)) {
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($puntero) }
     if (-not $claveSql) { throw 'La clave no puede estar vacía.' }
     if ($claveSql -match ';') { throw 'La clave no puede contener ";" (rompe la cadena de conexión). Cámbiala en SQL Server.' }
-    $fotosPorDefecto = if ($esServicio) { 'C:\apps\sst_datos\fotos' } else { 'C:\inetpub\sst_datos\fotos' }
+    $fotosPorDefecto = 'C:\apps\sst_datos\fotos'
     $fotos = Read-Host "   Carpeta de fotos en el servidor [$fotosPorDefecto]"
     if (-not $fotos) { $fotos = $fotosPorDefecto }
 
@@ -206,6 +213,25 @@ function ControlServicio([string[]]$argumentos) {
     $salida = & sc.exe "\\$Servidor" @argumentos 2>&1 | ForEach-Object { "$_" }
     [pscustomobject]@{ Codigo = $LASTEXITCODE; Texto = ($salida -join "`n") }
 }
+function DetenerServicio {
+    ControlServicio @('stop', $NombreServicio) | Out-Null
+    foreach ($i in 1..30) {
+        if ((ControlServicio @('query', $NombreServicio)).Texto -match 'STOPPED') { break }
+        Start-Sleep -Seconds 1
+    }
+}
+if (-not $esServicio) {
+    # Cambio de modo: el servicio tiene abiertos los archivos y las direcciones de la app.
+    $consulta = ControlServicio @('query', $NombreServicio)
+    if ($consulta.Codigo -eq 0) {
+        DetenerServicio
+        ControlServicio @('config', $NombreServicio, 'start=', 'disabled') | Out-Null
+        Ok "servicio $NombreServicio detenido y deshabilitado (ahora la atiende IIS; se puede volver atrás, ver README)"
+    } elseif ($consulta.Codigo -ne 1060) {
+        Aviso "No se pudo consultar el servicio $NombreServicio en $Servidor (sc código $($consulta.Codigo))."
+        throw "Si existe, detenlo en el servidor (Stop-Service $NombreServicio; Set-Service $NombreServicio -StartupType Disabled) o conéctate con net use \\$Servidor\IPC$ y vuelve a ejecutar."
+    }
+}
 if ($esServicio) {
     $consulta = ControlServicio @('query', $NombreServicio)
     $hayServicio = $consulta.Codigo -eq 0
@@ -216,11 +242,7 @@ if ($esServicio) {
         throw "No se pudo consultar el servicio en $Servidor (sc código $($consulta.Codigo)). Conéctate antes con: net use \\$Servidor\IPC$ /user:<servidor>\<administrador>  o detén el servicio en el servidor (Stop-Service $NombreServicio) y vuelve a ejecutar."
     }
     if ($hayServicio) {
-        ControlServicio @('stop', $NombreServicio) | Out-Null
-        foreach ($i in 1..30) {
-            if ((ControlServicio @('query', $NombreServicio)).Texto -match 'STOPPED') { break }
-            Start-Sleep -Seconds 1
-        }
+        DetenerServicio
         Ok 'servicio detenido'
     }
     try {
@@ -272,6 +294,8 @@ else {
         Aviso "  - Get-Service $NombreServicio  (¿está Running?)"
         Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "Insst.Api" o "Service Control Manager")'
     } else {
+        Aviso '  - Si es la primera vez en IIS, en el servidor y como administrador:'
+        Aviso '      cd C:\inetpub\wwwroot\app_sst_sig; powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1'
         Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "IIS AspNetCore Module V2")'
         Aviso "  - o pon stdoutLogEnabled=""true"" en $Destino\web.config y mira la carpeta logs"
     }

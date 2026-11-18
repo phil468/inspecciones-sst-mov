@@ -32,6 +32,7 @@
       <ion-label>
         <h2>{{ fundo.nombre }}</h2>
         <p *ngIf="fundo.ubicacion">{{ fundo.ubicacion }}</p>
+        <p *ngIf="fundo.numero_trabajadores != null">{{ fundo.numero_trabajadores }} trabajadores</p>
         <p class="ion-text-wrap">
           <ion-badge [color]="fundo.activo ? 'success' : 'danger'">
             {{ fundo.activo ? 'Activo' : 'Inactivo' }}

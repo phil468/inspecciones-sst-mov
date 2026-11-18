@@ -12,6 +12,7 @@ import { StorageService } from './storage.service';
 import { CATALOGOS_DESCARGA_KEY, DatabaseService } from './database.service';
 import { AuthService } from './auth.service';
 import { ImageService } from './image.service';
+import { DirectorioService, PERMISOS_DIRECTORIO } from './directorio.service';
 import { Registro, NetworkStatus, SyncStatus, SyncResult } from '../models';
 import { InspeccionSync } from '../models/inspeccion.model';
 import { environment } from '../../environments/environment';
@@ -51,6 +52,7 @@ export class SyncService {
     private databaseService: DatabaseService,
     private authService: AuthService,
     private imageService: ImageService,
+    private directorioService: DirectorioService,
   ) {
     // Inicializar estado de red
     this.networkStatusSubject = new BehaviorSubject<NetworkStatus>({
@@ -228,6 +230,11 @@ export class SyncService {
       if (completa || this.catalogosVencidos()) {
         console.log('📥 Descargando catálogos...');
         await this.downloadCatalogos({ completa });
+      }
+
+      // 3b. Directorio de personal para usarlo sin conexión (solo si cambió; no detiene la sync).
+      if (PERMISOS_DIRECTORIO.some((p) => this.authService.hasPermission(p))) {
+        void this.directorioService.actualizar();
       }
 
       // 4. Propagar eliminaciones entre dispositivos (tombstones)

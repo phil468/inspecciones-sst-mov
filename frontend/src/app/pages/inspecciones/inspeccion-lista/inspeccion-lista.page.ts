@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -189,10 +192,17 @@ export class InspeccionListaPage implements OnInit {
       if (!response.ok)
         throw new Error(`Error al descargar plantilla: ${response.status}`);
       const blob = await response.blob();
+      const nombre = `inspeccion_${inspeccion.numero_registro || inspeccion.id || 'template'}.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
+      if (Capacitor.isNativePlatform()) {
+        // En la app Android el WebView no descarga archivos: se guarda y se comparte
+        // (abrir con Excel, enviar por WhatsApp o correo, guardar en Drive...).
+        await this.compartirArchivo(blob, nombre);
+        return;
+      }
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `inspeccion_${inspeccion.numero_registro || inspeccion.id || 'template'}.xlsx`;
+      a.download = nombre;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -201,6 +211,17 @@ export class InspeccionListaPage implements OnInit {
       console.error('Error al descargar plantilla:', err);
       await this.showToast('No se pudo descargar la plantilla', 'danger');
     }
+  }
+
+  private async compartirArchivo(blob: Blob, nombre: string): Promise<void> {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const lector = new FileReader();
+      lector.onload = () => resolve(String(lector.result).split(',')[1] ?? '');
+      lector.onerror = () => reject(lector.error);
+      lector.readAsDataURL(blob);
+    });
+    const archivo = await Filesystem.writeFile({ path: nombre, data: base64, directory: Directory.Cache });
+    await Share.share({ title: nombre, url: archivo.uri, dialogTitle: 'Abrir o enviar el Excel' });
   }
 
   async ngOnInit() {

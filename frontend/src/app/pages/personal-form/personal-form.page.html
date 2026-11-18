@@ -34,6 +34,10 @@
     </ion-card-content>
   </ion-card>
 
+  <!-- Alta: buscar en el directorio de la empresa para no escribir los datos a mano -->
+  <app-buscador-directorio *ngIf="!isEditMode && !isViewMode"
+    (seleccionar)="usarDelDirectorio($event)"></app-buscador-directorio>
+
   <!-- Formulario -->
   <form [formGroup]="personalForm">
     <ion-list>

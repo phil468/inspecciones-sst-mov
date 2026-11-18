@@ -322,6 +322,10 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("nombre");
 
+                    b.Property<int?>("NumeroTrabajadores")
+                        .HasColumnType("int")
+                        .HasColumnName("numero_trabajadores");
+
                     b.Property<string>("Ubicacion")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")
@@ -484,7 +488,7 @@ namespace Insst.Api.Data.Migrations
 
                     b.ToTable("inspecciones", t =>
                         {
-                            t.HasCheckConstraint("CK_inspecciones_tipo_inspeccion", "tipo_inspeccion IN (N'Planeada', N'No Planeada', N'Otro')");
+                            t.HasCheckConstraint("CK_inspecciones_tipo_inspeccion", "tipo_inspeccion IN (N'Planeada', N'No Planeada', N'Gerencia', N'Comité SST', N'Otro')");
                         });
                 });
 
@@ -1270,6 +1274,14 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("accion_tomar");
 
+                    b.Property<long?>("AreaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("area_id");
+
+                    b.Property<string>("Comentarios")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("comentarios");
+
                     b.Property<DateTime?>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
@@ -1370,6 +1382,8 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
 
                     b.HasIndex("FotoFinalAprobadorId");
 
@@ -2072,6 +2086,11 @@ namespace Insst.Api.Data.Migrations
 
             modelBuilder.Entity("Insst.Api.Models.ResultadoInspeccion", b =>
                 {
+                    b.HasOne("Insst.Api.Models.Area", "Area")
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("Insst.Api.Models.Personal", "FotoFinalAprobador")
                         .WithMany()
                         .HasForeignKey("FotoFinalAprobadorId")
@@ -2092,6 +2111,8 @@ namespace Insst.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ResponsableId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Area");
 
                     b.Navigation("FotoFinalAprobador");
 

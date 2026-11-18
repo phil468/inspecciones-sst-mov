@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { User, AuthResponse } from '../models';
 import { ApiService } from './api.service';
 import { FotoService } from './foto.service';
+import { DirectorioService } from './directorio.service';
 
 @Injectable({
   providedIn: 'root',
@@ -23,6 +24,7 @@ export class AuthService {
     private apiService: ApiService,
     private router: Router,
     private fotoService: FotoService,
+    private directorioService: DirectorioService,
   ) {
     const storedUser = localStorage.getItem(this.userKey);
     const user = storedUser ? JSON.parse(storedUser) : null;
@@ -160,6 +162,8 @@ export class AuthService {
     localStorage.removeItem(this.userKey);
     // localStorage.removeItem(this.lastSync);
     this.fotoService.limpiar();
+    // La copia del directorio de personal (DNI, correos) no debe quedar en el dispositivo.
+    void this.directorioService.limpiar();
     this.currentUserSubject.next(null);
     this.authStateSubject.next(false);
   }

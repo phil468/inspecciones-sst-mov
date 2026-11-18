@@ -33,6 +33,20 @@
       </ion-item>
 
       <ion-item>
+        <ion-input
+          label="N° de trabajadores en el centro laboral"
+          labelPlacement="floating"
+          type="number"
+          inputmode="numeric"
+          min="0"
+          step="1"
+          formControlName="numero_trabajadores"
+          helperText="Sale en el formato de inspección"
+          placeholder="Ej.: 85">
+        </ion-input>
+      </ion-item>
+
+      <ion-item>
         <ion-toggle formControlName="activo">Activo</ion-toggle>
       </ion-item>
     </ion-list>

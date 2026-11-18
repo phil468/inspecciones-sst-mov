@@ -32,6 +32,11 @@ export class PushNotificationService {
       );
       return;
     }
+    // Sin Firebase configurado (google-services.json), register() cierra la app en Android.
+    if ((environment as { pushNativo?: boolean }).pushNativo !== true) {
+      console.log('Push nativo desactivado en este entorno');
+      return;
+    }
 
     try {
       // Solicitar permisos

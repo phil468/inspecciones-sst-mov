@@ -301,6 +301,22 @@
         </ion-card-header>
 
         <ion-card-content>
+          <ion-item *ngIf="areasSeleccionadas.length > 0">
+            <ion-select
+              label="Área inspeccionada"
+              labelPlacement="stacked"
+              [(ngModel)]="resultado.area_id"
+              [ngModelOptions]="{standalone: true}"
+              interface="action-sheet"
+              placeholder="Seleccione el área del hallazgo"
+              (ionChange)="markUnsavedChanges()"
+            >
+              <ion-select-option *ngFor="let area of areasSeleccionadas" [value]="area.id">
+                {{ area.name }}
+              </ion-select-option>
+            </ion-select>
+          </ion-item>
+
           <ion-item>
             <ion-textarea
               label="Descripción *"
@@ -479,6 +495,19 @@
             <ion-note slot="end" *ngIf="resultado.estado === 'Pendiente'">
               <small>Auto: {{ getPlazoTexto(resultado.nivel_riesgo) }}</small>
             </ion-note>
+          </ion-item>
+
+          <ion-item>
+            <ion-textarea
+              label="Comentarios"
+              labelPlacement="stacked"
+              [(ngModel)]="resultado.comentarios"
+              [ngModelOptions]="{standalone: true}"
+              (ionInput)="markUnsavedChanges()"
+              placeholder="Observaciones del hallazgo (opcional)"
+              rows="2"
+              [maxlength]="2000"
+            ></ion-textarea>
           </ion-item>
 
           <!-- <ion-item *ngIf="resultado.estado === 'Ejecutado' || puedeSubirFotoFinal(resultado)">

@@ -52,6 +52,8 @@ export class FundosFormPage implements OnInit {
     this.fundoForm = this.fb.group({
       nombre: ['', Validators.required],
       ubicacion: [''],
+      // Sale en el formato de inspección SIG-FR-056 ("N° trabajadores en el centro laboral").
+      numero_trabajadores: [null as number | null, [Validators.min(0), Validators.max(1000000)]],
       activo: [true],
     });
   }
@@ -89,7 +91,12 @@ export class FundosFormPage implements OnInit {
     await loading.present();
 
     try {
-      const data = this.fundoForm.value;
+      const valor = this.fundoForm.value;
+      const numero = valor.numero_trabajadores;
+      const data = {
+        ...valor,
+        numero_trabajadores: numero === '' || numero == null ? null : Math.trunc(Number(numero)),
+      };
 
       if (this.isEditMode) {
         await this.apiService.put(`fundos/${this.fundoId}`, data);

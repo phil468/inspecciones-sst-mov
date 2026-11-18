@@ -75,7 +75,7 @@ API de Inspecciones SST reescrita en **C# con ASP.NET Core MVC 9** y **Entity Fr
      - El texto del correo se escapa, y el resumen de la respuesta ya no incluye el correo de cada destinatario.
      - Un dispositivo queda activo solo para el último usuario que lo registra; antes el anterior seguía recibiendo los avisos.
      - El correo de una inspección borrada antes del envío se omite, y un correo sin destinatario no se reintenta.
-   - Hecho, la plantilla Excel: `GET inspecciones/{local_id}/template`, con ClosedXML (licencia MIT) sobre `Recursos/inspecciones_internas.xlsx`, una copia de `public/inspecciones_internas.xlsx`. Comprobado contra Laravel con las 3 inspecciones de prueba: mismos valores, celdas combinadas, altos de fila, área de impresión, formato y posición y tamaño de las imágenes. Límite: 30 descargas por minuto por usuario.
+   - Hecho, la plantilla Excel: `GET inspecciones/{local_id}/template`, con ClosedXML (licencia MIT) sobre `Recursos/sig-fr-056.xlsx`, el formato SIG-FR-056 v5 de Movitecnica (responsables con su firma en la cabecera, sede con su N° de trabajadores, una fila por hallazgo con su área, fotos inicial y final, nivel de riesgo con color y comentarios). Límite: 30 descargas por minuto por usuario.
    - Corregido respecto a Laravel en la plantilla:
      - Un texto que empieza con `=` se guarda como texto. Antes se volvía fórmula y Excel la ejecutaba al abrir el archivo.
      - El domicilio y la actividad económica van en sus celdas visibles. Antes iban a celdas ocultas, y el Excel mostraba los datos de ejemplo de la plantilla.
@@ -193,17 +193,18 @@ dotnet tool run dotnet-ef migrations add NombreDelCambio -p src/Insst.Api -o Dat
 
 La API y la app Ionic se publican juntas: la API sirve la app compilada desde `wwwroot`, en la misma dirección (`https://sst.movitecnica.pe/`), así que no hace falta CORS. Las rutas de la app (`/personal`, `/inspecciones/...`) devuelven `index.html`; las que empiezan por `api/` u `hubs/` nunca.
 
-**Modo Servicio (el que se usa):** la app corre como **servicio de Windows** con **HTTP.sys**, el componente de Windows que IIS usa por debajo. HTTP.sys reparte los puertos 80 y 443 por nombre de dominio, así que la app convive con los sitios de IIS **sin instalar nada en IIS ni reiniciarlo** (ni Hosting Bundle, ni ARR, ni WebSocket Protocol). Se publica con su propio .NET incluido (*self-contained*): no depende de lo que haya instalado en el servidor.
+**Modo IIS (el que se usa):** la app es el sitio de IIS `app_sst_sig`, como los demás sistemas del servidor, con el módulo de ASP.NET Core que ya tiene IIS (`AspNetCoreModuleV2`, el mismo que usan las otras apps .NET). Se publica con su propio .NET incluido (*self-contained*): no depende de lo que haya instalado en el servidor, y los parches de .NET se aplican volviendo a publicar, sin tocar IIS. Prepararla no instala nada en IIS ni lo reinicia.
 
 | Pieza | Dónde |
 |---|---|
-| Servidor | 192.168.200.71 (Windows Server 2022), servicio `InsstSst` (cuenta virtual `NT SERVICE\InsstSst`) |
-| App | `C:\inetpub\wwwroot\app_sst_sig` (desde el equipo de desarrollo: `\\192.168.200.71\wwwroot\app_sst_sig`). Como está dentro de `wwwroot`, que IIS publica, lleva un `web.config` ([deploy/web.servicio.config](deploy/web.servicio.config)) que le prohíbe a IIS servir cualquier archivo de ella; sin él, `appsettings.Production.json` sería descargable. **No borrarlo.** |
-| Direcciones | `http://192.168.200.71:8006/` (red interna) y `sst.movitecnica.pe` en 80/443 |
+| Servidor | 192.168.200.71 (Windows Server 2022), sitio IIS `app_sst_sig`, grupo de aplicaciones `app_sst_sig` (sin código administrado, siempre encendido) |
+| App | `C:\inetpub\wwwroot\app_sst_sig` (desde el equipo de desarrollo: `\\192.168.200.71\wwwroot\app_sst_sig`). El sitio apunta a esta carpeta, **no** a `wwwroot`: la app sirve ella misma la pantalla. Todas las peticiones las atiende la app, así que IIS no entrega archivos de la carpeta |
+| Direcciones | `http://192.168.200.71:8006/` (red interna), `http://sst.movitecnica.pe` (redirige a https) y `https://sst.movitecnica.pe` (SNI) |
 | Base de datos | SQL Server 2019 en 192.168.200.95, base `MVT_SST`, usuario `MVT_SST_USER` (solo lectura y escritura) |
+| Directorio de personal | Vista `dbo.vw_personal_directorio` en GNRLMOVITECNICA (192.168.200.31), login `SST_DIRECTORIO_LECTOR` de solo lectura |
 | Fotos | `C:\apps\sst_datos\fotos` |
-| Claves | `appsettings.Production.json`, que solo existe en el servidor (nunca en el repositorio) y solo leen el servicio y los administradores |
-| Errores | Visor de eventos → Aplicación, origen `Insst.Api` |
+| Claves | `appsettings.Production.json`, que solo existe en el servidor (nunca en el repositorio) y solo leen la app y los administradores |
+| Errores | Visor de eventos → Aplicación, orígenes `IIS AspNetCore Module V2` e `Insst.Api` |
 
 **SQL Server 2019:** la API usa el nivel de compatibilidad 150 (`Database:CompatibilityLevel`), para que EF no genere funciones de versiones posteriores, y las pruebas corren con su base en ese nivel. Con un servidor más nuevo se puede subir el valor.
 
@@ -222,7 +223,7 @@ La API y la app Ionic se publican juntas: la API sirve la app compilada desde `w
 
 2. **Tablas, roles y permisos.** En el equipo de desarrollo, `.\backend-net\deploy\deploy.ps1 -ScriptBaseDatos` genera `backend-net/publish/esquema.sql`. En SSMS, sobre `MVT_SST` y con la cuenta administradora, ejecutar ese script y después `backend-net/deploy/sembrar-roles-permisos.sql`. Los dos se pueden repetir sin problema.
 
-3. **Primera publicación** (equipo de desarrollo). Conectarse al servidor con una cuenta administradora y publicar:
+3. **Publicar** (equipo de desarrollo), conectado al servidor con una cuenta administradora:
 
    ```powershell
    net use \\192.168.200.71\wwwroot /user:WIN-FJJF9F4BEUV\Administrador
@@ -230,15 +231,16 @@ La API y la app Ionic se publican juntas: la API sirve la app compilada desde `w
    .\backend-net\deploy\deploy.ps1
    ```
 
-   Pone el `web.config` de protección, copia la app y pregunta los datos de la base (la clave se escribe oculta) para crear `appsettings.Production.json` en el servidor. El modelo está en `deploy/appsettings.Production.ejemplo.json`. Como el servicio aún no existe, no arranca nada.
+   Copia la app y, la primera vez, pregunta los datos de la base (la clave se escribe oculta) para crear `appsettings.Production.json` en el servidor. El modelo está en `deploy/appsettings.Production.ejemplo.json`. Si la app venía como servicio (`InsstSst`), lo detiene y lo deshabilita.
 
-4. **Servicio** (en el servidor, PowerShell como administrador). Copiar `backend-net/deploy/instalar-servicio.ps1` al servidor y ejecutarlo:
+4. **Sitio de IIS** (en el servidor, PowerShell como administrador). El script viaja con la app:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar-servicio.ps1
+   cd C:\inetpub\wwwroot\app_sst_sig
+   powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1
    ```
 
-   Detiene el sitio de IIS `app_sst_sig` (solo ese, que estaba vacío, para liberar el puerto 8006), crea el servicio `InsstSst` (inicio automático, se reinicia solo si falla), da los permisos, reserva las direcciones en HTTP.sys, arranca el servicio y comprueba `/api/health`.
+   Comprueba que IIS tenga `AspNetCoreModuleV2` (si no, se detiene sin cambiar nada); libera lo que usaba el servicio y recupera su certificado; deja la configuración sin HTTP.sys; ajusta el grupo de aplicaciones (sin código administrado, siempre encendido, sin reciclajes programados); apunta el sitio a la carpeta de la app con sus enlaces (8006 interno, 80 y 443 del dominio con SNI) y el certificado; da permisos y comprueba `/api/health`. Solo toca este sitio. Con `-HuellaCertificado <huella>` usa otro certificado.
 
 5. **Primer administrador** (en el servidor, dentro de `C:\inetpub\wwwroot\app_sst_sig`). Pide la clave sin mostrarla (mínimo 12 caracteres):
 
@@ -257,38 +259,42 @@ La API y la app Ionic se publican juntas: la API sirve la app compilada desde `w
 .\backend-net\deploy\deploy.ps1 -SoloPreparar   # solo arma backend-net/publish/app_sst_sig
 ```
 
-El script detiene el servicio (con `sc.exe \\192.168.200.71`, por eso la conexión a `IPC$`), deja el servidor igual que el paquete (sin tocar `appsettings.Production.json` ni `logs`), escribe `version.txt` con el commit publicado, arranca el servicio y comprueba `/api/health`. Solo esta app se detiene unos segundos; IIS y los demás sitios no se enteran. Si la carpeta tiene archivos que no son de esta app, se detiene en lugar de borrarlos.
+El script pone `app_offline.htm` (IIS detiene solo esta app y muestra "se está actualizando"), deja el servidor igual que el paquete (sin tocar `appsettings.Production.json` ni `logs`), escribe `version.txt` con el commit publicado, quita `app_offline.htm` y comprueba `/api/health`. Los demás sitios no se enteran. Si la carpeta tiene archivos que no son de esta app, se detiene en lugar de borrarlos.
 
 Si hay migraciones nuevas, **antes** de publicar: `deploy.ps1 -ScriptBaseDatos` y ejecutar el script en SSMS con la cuenta administradora (el usuario de la app no puede cambiar tablas).
 
 ### HTTPS
 
-La cámara del navegador, la app instalable y el inicio de sesión con Microsoft necesitan HTTPS. Hace falta:
+La cámara del navegador, la app instalable, la copia del directorio sin conexión y el inicio de sesión con Microsoft necesitan HTTPS. El certificado de Let's Encrypt de `sst.movitecnica.pe` va en el enlace https del sitio `app_sst_sig`, como en los demás sitios, y win-acme lo puede renovar con su instalación normal en IIS. `http://sst.movitecnica.pe` redirige a https (`DominioHttps`); la IP interna sigue por http.
 
-1. **DNS:** un registro `sst.movitecnica.pe` hacia la misma IP pública que los demás subdominios (`sig`, `induccion`…), con el 80 y el 443 reenviados al .71 como ellos.
-2. **Certificado** de Let's Encrypt para `sst.movitecnica.pe` en *Equipo local → Personal*. Como el nombre no es de un sitio de IIS, la validación no puede ser la de IIS: con win-acme sirve la validación *selfhosting* (escucha en el 80 por HTTP.sys solo durante la validación) o la validación por DNS.
-3. **Enlazarlo** (en el servidor, como administrador), con la huella del certificado:
+### Directorio de personal (base general del .31)
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar-servicio.ps1 -SoloCertificado -HuellaCertificado <huella>
+Búsqueda de personal por DNI o nombre (`GET /api/v1/directorio/personal?q=`) y paquete para usar sin conexión (`/api/v1/directorio/personal/paquete`, con versión: solo se descarga si cambió). Lo usan quienes tienen `personal.view/create/update` o `inspecciones.create/update`. En el dispositivo la copia se guarda cifrada (AES-GCM, clave no exportable) y se borra al cerrar sesión; sin HTTPS no se guarda copia.
+
+1. En el .31, con una cuenta administradora: [deploy/directorio-personal-31.sql](deploy/directorio-personal-31.sql) (vista con solo los campos necesarios, sin la contraseña, y login de solo lectura sobre la vista). Revisar antes su paso 0.
+2. En `appsettings.Production.json` del servidor:
+
+   ```json
+   "Directorio": {
+     "Conexion": "Server=192.168.200.31;Database=GNRLMOVITECNICA;User Id=SST_DIRECTORIO_LECTOR;Password=<clave>;Encrypt=True;TrustServerCertificate=True"
+   }
    ```
 
-   Enlaza el certificado a `sst.movitecnica.pe:443` (SNI: los certificados de los otros sitios no cambian), agrega `https` a `Urls`, activa la redirección de `http://sst.movitecnica.pe` a `https` (la IP interna sigue por http) y reinicia el servicio.
+   Opcionales: `MinutosEnMemoria` (10), `MinutosEntreCesados` (60; 0 lo desactiva). Sin `Conexion`, la búsqueda responde 503 y el formulario se llena a mano.
 
-4. **Renovación:** cada renovación trae un certificado nuevo con otra huella; hay que volver a ejecutar el paso 3. Con win-acme se automatiza como script de instalación: `instalar-servicio.ps1 -SoloCertificado -HuellaCertificado {CertThumbprint}`.
-
-`Notificaciones:FrontendUrl` y `Microsoft:RedirectUri` en `appsettings.Production.json` ya apuntan a `https://sst.movitecnica.pe`.
+Cada hora, quien figure como cesado en los últimos 5 días y ya exista en la app (por documento) queda marcado como cesado. Nunca se crea personal automáticamente.
 
 ### Si algo falla
 
-- **El servicio no arranca:** Visor de eventos → Registros de Windows → Aplicación (orígenes `Insst.Api` y *Service Control Manager*). Para ver el error en pantalla: detener el servicio y, dentro de `C:\inetpub\wwwroot\app_sst_sig`, ejecutar `.\Insst.Api.exe` como administrador.
-- **Error al registrar una dirección (acceso denegado o en uso):** falta la reserva en HTTP.sys (volver a ejecutar `instalar-servicio.ps1`) u otro programa ya usa esa dirección (`netsh http show servicestate`).
-- **deploy.ps1 no puede detener el servicio:** conectar `\\192.168.200.71\IPC$` con una cuenta administradora, o detenerlo en el servidor (`Stop-Service InsstSst`) y volver a publicar.
-- **Probar el paquete en local:** dentro de `backend-net/publish/app_sst_sig`, `.\Insst.Api.exe` con `ConnectionStrings__Default`, y para HTTP.sys `HttpSys__Activo=true` y `Urls=http://localhost:8098/`.
+- **Error 500.30 o la app no arranca:** Visor de eventos → Registros de Windows → Aplicación (origen `IIS AspNetCore Module V2`). Para ver más: `stdoutLogEnabled="true"` en `web.config` y revisar la carpeta `logs` (volver a `false` después).
+- **El sitio no inicia:** otro sitio usa los mismos enlaces (`appcmd list site`).
+- **Probar el paquete en local:** dentro de `backend-net/publish/app_sst_sig`, `.\Insst.Api.exe` con `ConnectionStrings__Default` y `Urls=http://localhost:8098/`.
 
-### Alternativa: aplicación de IIS
+### Alternativa: servicio de Windows (HTTP.sys)
 
-`deploy.ps1 -Modo IIS` publica como aplicación de IIS en la misma carpeta, con el `web.config` del módulo de ASP.NET Core y `app_offline.htm`. Exige el *ASP.NET Core 9.0 Hosting Bundle* en el servidor, cuyo instalador obliga a reiniciar IIS (corta unos segundos todos los sitios), y preparar el sitio con `configurar-iis.ps1`, que indica al final si hace falta un único `iisreset`. Si alguna vez se publica como subaplicación (`/nombre`), `PathBase=/nombre` reproduce esa ruta y hay que compilar Angular con ese `baseHref` y `apiUrl`.
+Si IIS no tuviera el módulo de ASP.NET Core (instalarlo reinicia IIS), la app puede correr como servicio de Windows con HTTP.sys, que comparte los puertos 80/443 con IIS por nombre de dominio: `deploy.ps1 -Modo Servicio`, que pone un `web.config` ([deploy/web.servicio.config](deploy/web.servicio.config)) para que IIS no entregue archivos de la carpeta, y en el servidor `instalar-servicio.ps1` (con `-SoloCertificado -HuellaCertificado <huella>` para el certificado y cada renovación).
+
+**Volver al modo servicio desde IIS:** en el servidor, detener el sitio `app_sst_sig` y quitarle los enlaces de `sst.movitecnica.pe`; `Set-Service InsstSst -StartupType Automatic`; publicar con `deploy.ps1 -Modo Servicio`; ejecutar `instalar-servicio.ps1 -HuellaCertificado <huella>`.
 
 ## Estructura
 

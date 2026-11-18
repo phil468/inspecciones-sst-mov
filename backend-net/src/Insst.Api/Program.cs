@@ -18,9 +18,11 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.Host.UseWindowsService(o => o.ServiceName = "InsstSst");
 
-// HTTP.sys en lugar de Kestrel: comparte los puertos 80 y 443 con IIS, cada uno con sus nombres de
-// dominio, sin instalar nada en IIS ni reiniciarlo. Las direcciones van en "Urls" (ver el README).
-var usaHttpSys = builder.Configuration.GetValue<bool>("HttpSys:Activo");
+// Modo servicio (alternativa a IIS): HTTP.sys en lugar de Kestrel comparte los puertos 80 y 443 con
+// IIS, cada uno con sus nombres de dominio. Las direcciones van en "Urls" (ver el README).
+// Dentro de IIS se ignora (el módulo de IIS define esa variable): la app usa el servidor de IIS.
+var dentroDeIis = Environment.GetEnvironmentVariable("ASPNETCORE_IIS_PHYSICAL_PATH") is { Length: > 0 };
+var usaHttpSys = builder.Configuration.GetValue<bool>("HttpSys:Activo") && !dentroDeIis;
 if (usaHttpSys && OperatingSystem.IsWindows())
 {
     builder.WebHost.UseHttpSys();
@@ -49,6 +51,13 @@ builder.Services.Configure<OpcionesNotificaciones>(builder.Configuration.GetSect
 builder.Services.AddScoped<IEnvioCorreo, EnvioCorreoSmtp>();
 builder.Services.AddScoped<IEnvioPush, PushSinConfigurar>();
 builder.Services.AddScoped<Insst.Api.Services.INotificador, Insst.Api.Services.Notificador>();
+// Directorio de personal (base general del .31): ver Services/Directorio y deploy/directorio-personal-31.sql.
+builder.Services.Configure<Insst.Api.Services.Directorio.OpcionesDirectorio>(
+    builder.Configuration.GetSection(Insst.Api.Services.Directorio.OpcionesDirectorio.Seccion));
+builder.Services.AddSingleton<Insst.Api.Services.Directorio.IFuenteDirectorio, Insst.Api.Services.Directorio.FuenteDirectorioSql>();
+builder.Services.AddSingleton<Insst.Api.Services.Directorio.DirectorioPersonal>();
+builder.Services.AddSingleton<Insst.Api.Services.Directorio.SincronizacionCesados>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.SincronizacionCesados>());
 builder.Services.AddSingleton<ColaCorreos>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ColaCorreos>());
 // Login con Microsoft: el state y la clave de sesión de un solo uso viven en la caché distribuida.
@@ -166,9 +175,9 @@ if (builder.Configuration["PathBase"] is { Length: > 0 } rutaBase)
 // Explícito, para que las rutas se resuelvan después de quitar la ruta base.
 app.UseRouting();
 
-// Con HTTP.sys la app también responde por http en la IP interna (192.168.200.71:8006), así que
-// solo se pasa a HTTPS quien entra por el dominio público. Sin HTTP.sys, la redirección normal.
-if (app.Configuration["HttpSys:DominioHttps"] is { Length: > 0 } dominioHttps)
+// La app también responde por http en la IP interna (192.168.200.71:8006, en IIS o con HTTP.sys),
+// así que solo se pasa a HTTPS quien entra por el dominio público. Sin dominio, la redirección normal.
+if ((app.Configuration["DominioHttps"] ?? app.Configuration["HttpSys:DominioHttps"]) is { Length: > 0 } dominioHttps)
 {
     app.Use(async (contexto, siguiente) =>
     {

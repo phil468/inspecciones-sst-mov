@@ -85,6 +85,14 @@
           <p>{{ resultado.accion_tomar }}</p>
         </div>
 
+        <!-- Comentarios -->
+        <div class="accion-tomar" *ngIf="resultado.comentarios">
+          <ion-text color="primary">
+            <strong>Comentarios:</strong>
+          </ion-text>
+          <p>{{ resultado.comentarios }}</p>
+        </div>
+
         <!-- Fotos -->
         <ion-row class="fotos-row">
           <!-- Foto Inicial -->

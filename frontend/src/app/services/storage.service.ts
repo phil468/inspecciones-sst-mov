@@ -321,6 +321,11 @@ export class StorageService {
     });
   }
 
+  /** Agrega o actualiza un registro de catálogo recibido del servidor (sede, cargo o área). */
+  async guardarEnCatalogo(tabla: 'fundos' | 'cargos' | 'areas', item: { id: number }): Promise<void> {
+    await (this.db[tabla] as any).put(item);
+  }
+
   /**
    * Obtener todos los catálogos
    */

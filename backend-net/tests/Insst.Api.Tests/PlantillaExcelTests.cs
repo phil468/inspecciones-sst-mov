@@ -10,7 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Insst.Api.Tests;
 
-/// <summary>Formato Excel de una inspección. Las inspecciones son del administrador; Ana no participa en ellas.</summary>
+/// <summary>
+/// Formato SIG-FR-056 de una inspección. Las inspecciones son del administrador; Ana no participa en ellas.
+/// </summary>
 [Collection("api")]
 public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<ApiSinLimiteFactory>
 {
@@ -19,7 +21,8 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
 
     private readonly HttpClient _client = factory.CreateClient();
 
-    private async Task<string> CrearAsync(int hallazgos, int inspectores, string descripcion = "Cable expuesto")
+    private async Task<string> CrearAsync(int hallazgos, int inspectores, string descripcion = "Cable expuesto",
+        string tipo = "No Planeada")
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -28,6 +31,11 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         empresa.Domicilio = "Av. Principal 123";
         empresa.ActividadEconomica = "Minería";
         var cargo = new Cargo { Name = "Supervisor SST" };
+        var sede = new Fundo { Nombre = "Chilca", NumeroTrabajadores = 85 };
+        var patio = new Area { Name = "Patio de maniobras", EmpresaId = empresa.Id };
+        var almacen = new Area { Name = "Almacén", EmpresaId = empresa.Id };
+        db.AddRange(sede, patio, almacen);
+        await db.SaveChangesAsync();
 
         var ruta = $"inspecciones/fotos_iniciales/plantilla_{Guid.NewGuid():N}.png";
         var absoluta = Path.Combine(ApiFactory.CarpetaFotos, ruta);
@@ -37,9 +45,10 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         var inspeccion = new Inspeccion
         {
             LocalId = Guid.NewGuid().ToString(), UserId = admin.Id, EmpresaId = empresa.Id, NumeroRegistro = "2026/X",
-            TipoInspeccion = "No Planeada", FechaHoraInspeccion = new DateTime(2026, 11, 7, 15, 52, 0),
+            FundoId = sede.Id, TipoInspeccion = tipo, FechaHoraInspeccion = new DateTime(2026, 11, 7, 15, 52, 0),
             Objetivo = "Verificar", DescripcionCausa = "Causa", ConclusionesRecomendaciones = "Conclusión",
             Version = 1, ServerUpdatedAt = DateTime.UtcNow,
+            Areas = [new InspeccionArea { LocalId = Guid.NewGuid().ToString(), AreaId = almacen.Id }],
             Inspectores = Enumerable.Range(1, inspectores).Select(k => new InspeccionInspector
             {
                 LocalId = Guid.NewGuid().ToString(), FechaFirma = new DateOnly(2026, 11, k),
@@ -47,14 +56,24 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
                 Personal = new Personal
                 {
                     Nombres = $"Insp{k}", ApellidoPaterno = "Paterno", ApellidoMaterno = "Materno", EmpresaId = empresa.Id,
-                    Cargo = k == 1 ? cargo : null,
                 },
             }).ToList(),
             Resultados = Enumerable.Range(1, hallazgos).Select(k => new ResultadoInspeccion
             {
-                LocalId = Guid.NewGuid().ToString(), Descripcion = $"{descripcion} {k}", NivelRiesgo = "Alto",
-                AccionTomar = "Aislar", RegistroFotograficoInicial = ruta,
+                LocalId = Guid.NewGuid().ToString(), Descripcion = $"{descripcion} {k}", NivelRiesgo = k == 1 ? "Alto" : "Bajo",
+                AccionTomar = "Aislar", RegistroFotograficoInicial = ruta, FechaCierre = new DateOnly(2026, 11, 9),
+                // El primero con área propia; los demás, como los hallazgos anteriores al formato.
+                AreaId = k == 1 ? patio.Id : null, Comentarios = k == 1 ? "Revisar el lunes" : null,
             }).ToList(),
+            ResponsableRegistro = new ResponsableRegistro
+            {
+                LocalId = Guid.NewGuid().ToString(), FechaFirma = new DateOnly(2026, 11, 8), FirmaDigital = ruta,
+                Personal = new Personal
+                {
+                    Nombres = "Jackeline", ApellidoPaterno = "Tugno", ApellidoMaterno = "Guerra", EmpresaId = empresa.Id,
+                    Cargo = cargo,
+                },
+            },
         };
         db.Inspecciones.Add(inspeccion);
         await db.SaveChangesAsync();
@@ -75,47 +94,81 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", res.Content.Headers.ContentType!.MediaType);
         var libro = new XLWorkbook(new MemoryStream(await res.Content.ReadAsByteArrayAsync()));
-        return libro.Worksheets.FirstOrDefault(w => w.TabActive) ?? libro.Worksheet(1);
+        return libro.Worksheet(1);
     }
 
+    private static List<string> Fotos(IXLWorksheet hoja) =>
+        hoja.Pictures.Select(p => p.TopLeftCell.Address.ToString()!).ToList();
+
     [Fact]
-    public async Task Llena_la_plantilla_con_hallazgos_firmas_y_fotos()
+    public async Task Llena_el_formato_SIG_FR_056_con_hallazgos_firmas_y_fotos()
     {
         var localId = await CrearAsync(hallazgos: 2, inspectores: 2);
         var res = await Descargar(localId, BaseDePruebaFixture.EmailAdmin);
         Assert.Equal("inspeccion_2026_X.xlsx", res.Content.Headers.ContentDisposition!.FileName);
         var hoja = await Hoja(res);
 
-        Assert.Equal("2026/X", hoja.Cell("B8").GetString());
-        Assert.Equal("Av. Principal 123", hoja.Cell("F12").GetString());
-        Assert.Equal("Minería", hoja.Cell("I12").GetString());
-        Assert.Equal("07/11/2026", hoja.Cell("D14").GetString());
-        Assert.Equal("03:52 PM", hoja.Cell("A17").GetString());
-        Assert.Equal("X", hoja.Cell("F17").GetString());
-        Assert.Equal(["Paterno Materno Insp1", "Paterno Materno Insp2"], hoja.Cell("J14").GetString().Split(", ").Order());
+        Assert.Equal("SIG-FR-056", hoja.Cell("U1").GetString());
+        Assert.Equal("Av. Principal 123", hoja.Cell("J6").GetString());
+        Assert.Equal("Minería", hoja.Cell("O6").GetString());
+        Assert.Equal("85", hoja.Cell("S6").GetString());
 
-        // Hallazgos desde la fila 23; lo de abajo sube 3 filas (2 hallazgos - 5 filas vacías).
-        Assert.Equal("Cable expuesto 1", hoja.Cell("A23").GetString());
-        Assert.Equal("Cable expuesto 2", hoja.Cell("A24").GetString());
-        Assert.Equal("Alto", hoja.Cell("E23").GetString());
-        Assert.True(hoja.Cell("A23").IsMerged());
-        Assert.Equal("Causa", hoja.Cell("A26").GetString());
-        Assert.Equal("Conclusión", hoja.Cell("A29").GetString());
+        // Cabecera: responsables de la inspección, sede, tipo, hora y fecha.
+        Assert.Equal("Insp1 Paterno Materno", hoja.Cell("A8").GetString());
+        Assert.Equal("Insp2 Paterno Materno", hoja.Cell("A10").GetString());
+        Assert.Equal("Chilca", hoja.Cell("J8").GetString());
+        Assert.Equal("x", hoja.Cell("Q9").GetString());
+        Assert.Equal("", hoja.Cell("O9").GetString());
+        Assert.Equal("03:52 PM", hoja.Cell("T8").GetString());
+        Assert.Equal("07/11/2026", hoja.Cell("U8").GetString());
+        Assert.Equal("Verificar", hoja.Cell("A14").GetString());
 
-        // Una fila por inspector desde la 34. Un inspector sin cargo también firma (Laravel lo omitía).
-        var firmas = new[] { 34, 35 }.ToDictionary(f => hoja.Cell($"A{f}").GetString(), f => f);
-        var f1 = firmas["Nombre: Paterno Materno, Insp1"];
-        var f2 = firmas["Nombre: Paterno Materno, Insp2"];
-        Assert.Equal("Cargo: Supervisor SST", hoja.Cell($"E{f1}").GetString());
-        Assert.Equal("Fecha: 01/11/2026", hoja.Cell($"H{f1}").GetString());
-        Assert.Equal("Cargo: ", hoja.Cell($"E{f2}").GetString());
-        Assert.Equal("Fecha: 02/11/2026", hoja.Cell($"H{f2}").GetString());
-        Assert.Equal("$A$1:$K$35", hoja.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+        // Hallazgos desde la fila 17.
+        Assert.Equal(1, hoja.Cell("A17").GetValue<int>());
+        Assert.Equal(2, hoja.Cell("A18").GetValue<int>());
+        Assert.Equal("Patio de maniobras", hoja.Cell("B17").GetString());
+        Assert.Equal("Almacén", hoja.Cell("B18").GetString()); // sin área propia: la de la inspección
+        Assert.Equal("Cable expuesto 1", hoja.Cell("C17").GetString());
+        Assert.Equal("Cable expuesto 2", hoja.Cell("C18").GetString());
+        Assert.True(hoja.Cell("C18").IsMerged());
+        Assert.True(hoja.Cell("P18").IsMerged());
+        Assert.Equal("ALTO", hoja.Cell("I17").GetString());
+        Assert.Equal(XLColor.FromHtml("#FF0000"), hoja.Cell("I17").Style.Fill.BackgroundColor);
+        Assert.Equal("BAJO", hoja.Cell("I18").GetString());
+        Assert.Equal("09/11/2026", hoja.Cell("N17").GetString());
+        Assert.Equal("PENDIENTE", hoja.Cell("T17").GetString());
+        Assert.Equal("Revisar el lunes", hoja.Cell("U17").GetString());
 
-        var fotos = hoja.Pictures.Select(p => p.TopLeftCell.Address.ToString()).ToList();
-        Assert.Contains("C23", fotos);
-        Assert.Contains("C24", fotos);
-        Assert.Contains($"K{f1}", fotos);
+        // Lo de abajo baja una fila (2 hallazgos; la plantilla trae 1).
+        Assert.Equal("Causa", hoja.Cell("A20").GetString());
+        Assert.Equal("Conclusión", hoja.Cell("A22").GetString());
+        Assert.Equal("Jackeline Tugno Guerra", hoja.Cell("A25").GetString());
+        Assert.Equal("Supervisor SST", hoja.Cell("J25").GetString());
+        Assert.Equal("08/11/2026", hoja.Cell("P25").GetString());
+        Assert.Equal("$A$1:$U$25", hoja.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+
+        var fotos = Fotos(hoja);
+        Assert.Contains("F8", fotos);   // firma del primer responsable
+        Assert.Contains("F17", fotos);
+        Assert.Contains("F18", fotos);
+        Assert.Contains("T25", fotos);  // firma del responsable del registro
+    }
+
+    [Fact]
+    public async Task Desde_el_tercer_responsable_se_agregan_filas_en_la_cabecera()
+    {
+        var localId = await CrearAsync(hallazgos: 1, inspectores: 4, tipo: "Comité SST");
+        var hoja = await Hoja(await Descargar(localId, BaseDePruebaFixture.EmailAdmin));
+
+        Assert.Equal("Insp3 Paterno Materno", hoja.Cell("A13").GetString());
+        Assert.Equal("Insp4 Paterno Materno", hoja.Cell("A14").GetString());
+        Assert.True(hoja.Cell("A13").IsMerged());
+        Assert.Equal("J8:L14", hoja.Cell("J8").MergedRange().RangeAddress.ToString());
+        Assert.Equal("x", hoja.Cell("P11").GetString());
+        Assert.Equal("Verificar", hoja.Cell("A16").GetString());
+        Assert.Equal("Cable expuesto 1", hoja.Cell("C19").GetString());
+        Assert.Equal("Causa", hoja.Cell("A21").GetString());
+        Assert.Equal("Jackeline Tugno Guerra", hoja.Cell("A26").GetString());
     }
 
     [Fact]
@@ -124,19 +177,20 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         var localId = await CrearAsync(hallazgos: 1, inspectores: 1, descripcion: "=HYPERLINK(\"http://atacante.test\",\"clic\")");
         var hoja = await Hoja(await Descargar(localId, BaseDePruebaFixture.EmailAdmin));
 
-        var celda = hoja.Cell("A23");
+        var celda = hoja.Cell("C17");
         Assert.False(celda.HasFormula);
         Assert.Equal(XLDataType.Text, celda.DataType);
         Assert.StartsWith("=HYPERLINK", celda.GetString());
     }
 
     [Fact]
-    public async Task Sin_hallazgos_las_firmas_quedan_en_la_fila_37()
+    public async Task Sin_hallazgos_queda_la_fila_vacia_de_la_plantilla()
     {
         var localId = await CrearAsync(hallazgos: 0, inspectores: 1);
         var hoja = await Hoja(await Descargar(localId, BaseDePruebaFixture.EmailAdmin));
-        Assert.Equal("Causa", hoja.Cell("A29").GetString());
-        Assert.Equal("Nombre: Paterno Materno, Insp1", hoja.Cell("A37").GetString());
+        Assert.Equal("", hoja.Cell("C17").GetString());
+        Assert.Equal("Causa", hoja.Cell("A19").GetString());
+        Assert.Equal("Jackeline Tugno Guerra", hoja.Cell("A24").GetString());
     }
 
     [Fact]

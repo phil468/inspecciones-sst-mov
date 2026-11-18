@@ -6,7 +6,7 @@ namespace Insst.Api.Models;
 /// <summary>Valores permitidos en las columnas que en MariaDB eran ENUM.</summary>
 public static class Valores
 {
-    public static readonly string[] TiposInspeccion = ["Planeada", "No Planeada", "Otro"];
+    public static readonly string[] TiposInspeccion = ["Planeada", "No Planeada", "Gerencia", "Comité SST", "Otro"];
     public static readonly string[] NivelesRiesgo = ["Alto", "Medio", "Bajo"];
     public static readonly string[] EstadosResultado =
         ["Pendiente", "En Proceso", "Ejecutado", "Cerrado", "Cumplimiento", "Buena Práctica"];
@@ -114,6 +114,11 @@ public class ResultadoInspeccion : EntidadOffline
     public DateTime? FotoInicialAprobadaAt { get; set; }
     [MaxLength(10)] public string NivelRiesgo { get; set; } = string.Empty;
     public string? AccionTomar { get; set; }
+    /// <summary>Área donde se encontró el hallazgo (formato SIG-FR-056). Null en los anteriores: se usa el área de la inspección.</summary>
+    public long? AreaId { get; set; }
+    public Area? Area { get; set; }
+    /// <summary>Comentarios del hallazgo (columna COMENTARIOS del formato).</summary>
+    public string? Comentarios { get; set; }
     [MaxLength(20)] public string Estado { get; set; } = "Pendiente";
     public DateOnly? FechaCierre { get; set; }
     public string? RegistroFotograficoFinal { get; set; }

@@ -98,3 +98,16 @@ ion-alert.alerta-detalle .alert-message {
   overflow: auto;
   text-align: left;
 }
+
+/* Diálogo "Crear datos que faltan" (Nuevo Personal): los nombres del directorio pueden ser largos. */
+.alerta-crear-catalogos {
+  --min-width: min(420px, 92vw);
+  .alert-checkbox-label {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .alert-sub-title {
+    margin-top: 6px;
+    font-size: 0.9rem;
+  }
+}

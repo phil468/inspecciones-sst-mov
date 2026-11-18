@@ -61,6 +61,13 @@ import {
 import { ApiService } from '../../services/api.service';
 import { StorageService } from '../../services/storage.service';
 import { SupervisorModalComponent } from './supervisor-modal/supervisor-modal.component';
+import { BuscadorDirectorioComponent } from '../../components/buscador-directorio/buscador-directorio.component';
+import {
+  CatalogosDelDirectorio,
+  DirectorioService,
+  normalizarBusqueda,
+  PersonaDirectorio,
+} from '../../services/directorio.service';
 
 @Component({
   selector: 'app-personal-form',
@@ -91,6 +98,7 @@ import { SupervisorModalComponent } from './supervisor-modal/supervisor-modal.co
     IonCardContent,
     IonIcon,
     IonListHeader,
+    BuscadorDirectorioComponent,
   ],
 })
 export class PersonalFormPage implements OnInit {
@@ -133,6 +141,7 @@ export class PersonalFormPage implements OnInit {
     private toastController: ToastController,
     private loadingController: LoadingController,
     private modalController: ModalController,
+    private directorioService: DirectorioService,
   ) {
     addIcons({
       save,
@@ -240,6 +249,7 @@ export class PersonalFormPage implements OnInit {
         this.tiposDePersonal = catalogos.tipos_personal || [];
         this.planillas = catalogos.planillas || [];
       }
+      this.empresaPorDefecto();
 
       // Cargar personal para reporta_a (ordenado alfabéticamente)
       const personal = await this.storageService.getActivePersonal();
@@ -251,6 +261,164 @@ export class PersonalFormPage implements OnInit {
     } catch (error) {
       console.error('Error cargando catálogos:', error);
     }
+  }
+
+  /**
+   * Llena el formulario con la persona elegida en el directorio de la empresa. Cargo y área se
+   * proponen solo si el nombre coincide con uno del catálogo; empresa y lo demás se revisan a mano.
+   */
+  async usarDelDirectorio(persona: PersonaDirectorio) {
+    this.empresaPorDefecto();
+    this.personalForm.patchValue({
+      dni: persona.documento,
+      apellido_paterno: persona.apellido_paterno ?? '',
+      apellido_materno: persona.apellido_materno ?? '',
+      nombres: persona.nombres ?? '',
+      email: persona.correo ?? this.personalForm.value.email,
+      // No dejar el cargo y el área de la persona elegida antes.
+      cargo_id: null,
+      area_id: null,
+    });
+
+    const existente = (await this.storageService.getAllPersonal()).find(
+      (p) => normalizarBusqueda(p.dni).replace(/^0+/, '') === normalizarBusqueda(persona.documento).replace(/^0+/, ''),
+    );
+    if (existente) {
+      this.showToast(`${existente.name} ya está registrado con ese documento.`, 'warning');
+      return;
+    }
+
+    const avisos = await this.catalogosDelDirectorio(persona);
+    const faltan = [
+      !this.personalForm.value.empresa_id ? 'empresa' : '',
+      !this.personalForm.value.cargo_id ? 'cargo' : '',
+      !this.personalForm.value.area_id ? 'área' : '',
+    ].filter(Boolean);
+    const texto = [
+      'Datos cargados del directorio.',
+      ...avisos,
+      faltan.length ? `Revisa: ${faltan.join(', ')}.` : '',
+    ].filter(Boolean).join(' ');
+    this.showToast(texto, faltan.length || avisos.length ? 'warning' : 'success');
+  }
+
+  /** Con una sola empresa en el catálogo, se elige sola (solo en un alta nueva). */
+  private empresaPorDefecto(): void {
+    if (this.isEditMode || this.isViewMode) return;
+    const activas = this.empresas.filter((e: any) => e.activo !== false);
+    if (activas.length === 1 && !this.personalForm.value.empresa_id) {
+      this.personalForm.patchValue({ empresa_id: activas[0].id });
+    }
+  }
+
+  /**
+   * Busca en el servidor la sede, el cargo (puesto) y el área de la persona. Si alguno no existe,
+   * pregunta si se crea; lo creado se agrega a los catálogos del dispositivo y se selecciona.
+   * La sede solo se crea en el catálogo (el personal no tiene sede). Sin conexión, solo se proponen
+   * los que ya están en el dispositivo. Devuelve avisos para el mensaje final.
+   */
+  private async catalogosDelDirectorio(persona: PersonaDirectorio): Promise<string[]> {
+    const pedido = {
+      empresa_id: this.personalForm.value.empresa_id ?? null,
+      sede: persona.sede,
+      puesto: persona.puesto,
+      area: persona.area,
+    };
+    let datos: CatalogosDelDirectorio;
+    try {
+      datos = await this.directorioService.catalogos({ ...pedido, crear: false });
+    } catch {
+      // Sin conexión o sin permiso: como antes, solo lo que coincide con el catálogo del dispositivo.
+      const mismoNombre = (a?: string | null, b?: string | null) =>
+        !!a && !!b && normalizarBusqueda(a) === normalizarBusqueda(b);
+      const cargo = this.cargos.find((c) => mismoNombre(c.name, persona.puesto));
+      const area = this.areas.find((a) => mismoNombre(a.name, persona.area));
+      this.personalForm.patchValue({
+        ...(cargo ? { cargo_id: cargo.id } : {}),
+        ...(area ? { area_id: area.id } : {}),
+      });
+      return [];
+    }
+
+    const etiquetas = { sede: 'Sede', cargo: 'Cargo', area: 'Área' } as const;
+    const claves = ['sede', 'cargo', 'area'] as const;
+    const porCrear = claves.filter((k) => datos[k]?.estado === 'falta' || datos[k]?.estado === 'inactivo');
+    if (porCrear.length > 0) {
+      const elegidos = await this.elegirParaCrear(
+        porCrear.map((k) => ({
+          clave: k,
+          texto: `${etiquetas[k]}: ${datos[k]!.nombre}${datos[k]!.estado === 'inactivo' ? ' (desactivado, se reactiva)' : ''}`,
+        })),
+      );
+      if (elegidos.length > 0) {
+        // Solo se mandan los elegidos y los que ya existen; los no marcados quedan fuera.
+        const incluir = (k: (typeof claves)[number], valor: string | null) =>
+          porCrear.includes(k) && !elegidos.includes(k) ? null : valor;
+        try {
+          datos = await this.directorioService.catalogos({
+            ...pedido,
+            sede: incluir('sede', pedido.sede),
+            puesto: incluir('cargo', pedido.puesto),
+            area: incluir('area', pedido.area),
+            crear: true,
+          });
+        } catch {
+          this.showToast('No se pudieron crear los datos. Selecciónalos a mano.', 'danger');
+        }
+      }
+    }
+
+    const avisos: string[] = [];
+    const tablas = { sede: 'fundos', cargo: 'cargos', area: 'areas' } as const;
+    for (const k of claves) {
+      const dato = datos[k];
+      if (!dato) continue;
+      if (dato.item && dato.id != null) {
+        await this.storageService.guardarEnCatalogo(tablas[k], dato.item);
+        if (k === 'cargo') this.agregarSiFalta(this.cargos, dato.item);
+        if (k === 'area') this.agregarSiFalta(this.areas, dato.item);
+      }
+      if (dato.estado === 'creado' || dato.estado === 'reactivado') {
+        const final = k === 'cargo' ? 'o' : 'a'; // el cargo; la sede, el área (femenino)
+        avisos.push(`${etiquetas[k]} "${dato.nombre}" ${dato.estado === 'creado' ? 'cread' : 'reactivad'}${final}.`);
+      }
+      if (dato.estado === 'sin_permiso') {
+        const plural = { sede: 'sedes', cargo: 'cargos', area: 'áreas' }[k];
+        avisos.push(`No tienes permiso para crear ${plural} ("${dato.nombre}"); pídeselo a un administrador.`);
+      }
+      if (dato.estado === 'sin_empresa') avisos.push(`Elige la empresa para crear el área "${dato.nombre}".`);
+    }
+    this.personalForm.patchValue({
+      ...(datos.cargo?.item && datos.cargo.id != null ? { cargo_id: datos.cargo.id } : {}),
+      ...(datos.area?.item && datos.area.id != null ? { area_id: datos.area.id } : {}),
+    });
+    return avisos;
+  }
+
+  private agregarSiFalta<T extends { id: number }>(lista: T[], item: T): void {
+    const i = lista.findIndex((x) => x.id === item.id);
+    if (i >= 0) lista[i] = item;
+    else lista.push(item);
+  }
+
+  /**
+   * Lista con casillas (todas marcadas) de lo que falta en los catálogos; devuelve las marcadas.
+   * Sin HTML en el mensaje: Ionic lo muestra como texto, y los nombres vienen de otra base.
+   */
+  private async elegirParaCrear<K extends string>(opciones: { clave: K; texto: string }[]): Promise<K[]> {
+    const alerta = await this.alertController.create({
+      header: 'Crear datos que faltan',
+      subHeader: 'Estos datos del directorio no existen en la app. Marca los que quieras crear:',
+      cssClass: 'alerta-crear-catalogos',
+      inputs: opciones.map((o) => ({ type: 'checkbox' as const, label: o.texto, value: o.clave, checked: true })),
+      buttons: [
+        { text: 'Ahora no', role: 'cancel' },
+        { text: 'Crear', role: 'confirm' },
+      ],
+    });
+    await alerta.present();
+    const { role, data } = await alerta.onDidDismiss<{ values: K[] }>();
+    return role === 'confirm' ? (data?.values ?? []) : [];
   }
 
   /**

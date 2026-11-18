@@ -12,6 +12,8 @@ export interface Fundo {
   id: number;
   nombre: string;
   ubicacion?: string;
+  /** N° de trabajadores en el centro laboral (sale en el formato de inspección). */
+  numero_trabajadores?: number | null;
   activo: boolean;
   created_at?: string;
   updated_at?: string;

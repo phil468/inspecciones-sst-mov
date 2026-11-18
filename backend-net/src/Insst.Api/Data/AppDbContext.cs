@@ -72,6 +72,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Responsable).WithMany().HasForeignKey(x => x.ResponsableId);
             e.HasOne(x => x.FotoInicialAprobador).WithMany().HasForeignKey(x => x.FotoInicialAprobadorId);
             e.HasOne(x => x.FotoFinalAprobador).WithMany().HasForeignKey(x => x.FotoFinalAprobadorId);
+            e.HasOne(x => x.Area).WithMany().HasForeignKey(x => x.AreaId);
         });
         b.Entity<Inspeccion>().HasOne(x => x.ResponsableRegistro).WithOne(x => x.Inspeccion)
             .HasForeignKey<ResponsableRegistro>(x => x.InspeccionId);

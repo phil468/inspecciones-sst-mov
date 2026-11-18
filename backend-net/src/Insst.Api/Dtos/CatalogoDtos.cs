@@ -45,7 +45,8 @@ public static class Catalogo
     public static AreaSimple AreaSimple(Area a) => new(a.Id, a.EmpresaId, a.IdareaNisira, a.Name, a.CentroCosto,
         a.Activo, a.CreatedAt, a.UpdatedAt, a.DeletedAt);
 
-    public static FundoDto Fundo(Fundo f) => new(f.Id, f.Nombre, f.Ubicacion, f.Activo, f.CreatedAt, f.UpdatedAt, f.DeletedAt);
+    public static FundoDto Fundo(Fundo f) => new(f.Id, f.Nombre, f.Ubicacion, f.Activo, f.CreatedAt, f.UpdatedAt, f.DeletedAt)
+        { NumeroTrabajadores = f.NumeroTrabajadores };
 
     public static CampaniaDto Campania(Campania c) => new(c.Id, c.Nombre, c.AnioInicio, c.AnioFin, c.Activo,
         c.CreatedAt, c.UpdatedAt, c.DeletedAt);

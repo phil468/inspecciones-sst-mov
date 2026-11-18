@@ -10,8 +10,8 @@
   <ItemGroup>
     <!-- Logo del correo de notificación, incrustado en el ensamblado. -->
     <EmbeddedResource Include="Recursos\logo-movitecnica.png" LogicalName="logo-movitecnica.png" />
-    <!-- Plantilla del formato de inspección (copia de public/inspecciones_internas.xlsx). -->
-    <EmbeddedResource Include="Recursos\inspecciones_internas.xlsx" LogicalName="inspecciones_internas.xlsx" />
+    <!-- Formato SIG-FR-056 de Movitecnica (inspecciones internas de SST), con su logo. -->
+    <EmbeddedResource Include="Recursos\sig-fr-056.xlsx" LogicalName="sig-fr-056.xlsx" />
   </ItemGroup>
 
   <ItemGroup>

@@ -149,7 +149,7 @@ export class InspeccionFormPage implements OnInit {
   inspeccionId: string | null = null;
   inspeccionOriginal: Inspeccion | null = null;
 
-  tiposInspeccion: TipoInspeccion[] = ['Planeada', 'No Planeada', 'Otro'];
+  tiposInspeccion: TipoInspeccion[] = ['Planeada', 'No Planeada', 'Gerencia', 'Comité SST', 'Otro'];
   nivelesRiesgo: NivelRiesgo[] = ['Alto', 'Medio', 'Bajo'];
   estadosResultado: EstadoResultado[] = [
     'Buena Práctica',
@@ -946,7 +946,7 @@ export class InspeccionFormPage implements OnInit {
     });
   }
 
-  private markUnsavedChanges() {
+  markUnsavedChanges() {
     if (!this.isSaving) {
       this.hasUnsavedChanges = true;
     }
@@ -973,7 +973,21 @@ export class InspeccionFormPage implements OnInit {
     const { data } = await modal.onWillDismiss();
     if (data && data.areas) {
       this.areasSeleccionadas = data.areas;
+      this.ajustarAreasDeHallazgos();
       this.markUnsavedChanges();
+    }
+  }
+
+  /**
+   * Cada hallazgo indica su área (formato SIG-FR-056). Si se quita un área de la inspección, sus
+   * hallazgos quedan sin área; si la inspección tiene una sola, los hallazgos sin área toman esa.
+   */
+  private ajustarAreasDeHallazgos(): void {
+    const ids = new Set(this.areasSeleccionadas.map((a) => a.id));
+    const unica = this.areasSeleccionadas.length === 1 ? this.areasSeleccionadas[0].id : undefined;
+    for (const resultado of this.resultados) {
+      if (resultado.area_id != null && !ids.has(resultado.area_id)) resultado.area_id = undefined;
+      if (resultado.area_id == null && unica != null) resultado.area_id = unica;
     }
   }
 
@@ -1070,6 +1084,8 @@ export class InspeccionFormPage implements OnInit {
       responsable: undefined,
       visores: [],
       responsablesLevantamiento: [],
+      // Con una sola área en la inspección, el hallazgo es de esa área.
+      area_id: this.areasSeleccionadas.length === 1 ? this.areasSeleccionadas[0].id : undefined,
     };
 
     // Calcular fecha límite automática según nivel de riesgo

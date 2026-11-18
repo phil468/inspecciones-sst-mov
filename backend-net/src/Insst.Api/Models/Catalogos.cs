@@ -32,6 +32,8 @@ public class Fundo : EntidadBase
 {
     [MaxLength(255)] public string Nombre { get; set; } = string.Empty;
     [MaxLength(255)] public string? Ubicacion { get; set; }
+    /// <summary>N° de trabajadores en el centro laboral (sale en el formato de inspección).</summary>
+    public int? NumeroTrabajadores { get; set; }
     public bool Activo { get; set; } = true;
 }
 

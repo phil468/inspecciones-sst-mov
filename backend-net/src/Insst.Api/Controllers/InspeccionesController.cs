@@ -92,7 +92,12 @@ public class InspeccionesController(AppDbContext db) : ControllerBase
                             r.FotoFinalAprobador.ApellidoMaterno, r.FotoFinalAprobador.CargoId),
                         r.FotoInicialAprobador == null ? null : new PersonaConCargo(r.FotoInicialAprobador.Id,
                             r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno,
-                            r.FotoInicialAprobador.ApellidoMaterno, r.FotoInicialAprobador.CargoId)))
+                            r.FotoInicialAprobador.ApellidoMaterno, r.FotoInicialAprobador.CargoId))
+                    {
+                        AreaId = r.AreaId,
+                        Area = r.Area == null ? null : new AreaNombre(r.Area.Id, r.Area.Name),
+                        Comentarios = r.Comentarios,
+                    })
                     .ToList(),
                 i.ResponsableRegistro == null ? null : new ResponsableRegistroDetalleDto(
                     i.ResponsableRegistro.Id, i.ResponsableRegistro.LocalId, i.ResponsableRegistro.InspeccionId,

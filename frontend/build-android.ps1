@@ -1,4 +1,4 @@
-# Script de Build y Deploy para Android
+﻿# Script de Build y Deploy para Android
 # Para Windows PowerShell
 
 param(
@@ -13,27 +13,52 @@ param(
     [string]$Device
 )
 
-$ErrorActionPreference = "Stop"
+# "Continue": npx, gradle y adb escriben avisos en stderr; en PowerShell 5.1, con "Stop", eso corta
+# el script. Cada paso revisa $LASTEXITCODE.
+$ErrorActionPreference = "Continue"
 
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host "Build Android - Inspecciones SST" -ForegroundColor Cyan
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host ""
 
-$ProjectRoot = "c:\laragon\www\inspeccionessst\frontend"
+$ProjectRoot = $PSScriptRoot
 $AndroidDir = "$ProjectRoot\android"
-
-# Verificar que estamos en el directorio correcto
-if (-not (Test-Path $ProjectRoot)) {
-    Write-Host "✗ Error: No se encontró el proyecto en $ProjectRoot" -ForegroundColor Red
-    exit 1
-}
 
 Set-Location $ProjectRoot
 
-# 1. Build del frontend
+# 0. Herramientas: Java 17 o 21 (el Gradle del proyecto no funciona con Java 25, el que trae
+#    Android Studio) y el Android SDK (API 35).
+function Get-VersionJava([string]$JavaHome) {
+    $exe = Join-Path $JavaHome 'bin\java.exe'
+    if (-not (Test-Path $exe)) { return 0 }
+    $texto = (& cmd /c "`"$exe`" -version 2>&1") -join ' '
+    if ($texto -match 'version "(\d+)') { return [int]$Matches[1] }
+    return 0
+}
+$candidatos = @($env:JAVA_HOME) + @(Get-ChildItem 'C:\Program Files\Microsoft', 'C:\Program Files\Eclipse Adoptium',
+    'C:\Program Files\Java', "$env:USERPROFILE\.jdks" -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName)
+$jdk = $candidatos | Where-Object { $_ -and (Get-VersionJava $_) -in 17..21 } | Select-Object -First 1
+if (-not $jdk) {
+    Write-Host "✗ Falta Java 17 o 21. Instálalo con: winget install Microsoft.OpenJDK.21" -ForegroundColor Red
+    exit 1
+}
+$env:JAVA_HOME = $jdk
+Write-Host "  Java: $jdk" -ForegroundColor Gray
+
+$sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ 'platforms')) } | Select-Object -First 1
+if (-not $sdk) {
+    Write-Host "✗ Falta el Android SDK. Abre Android Studio una vez (More Actions → SDK Manager) e instala Android 15 (API 35)." -ForegroundColor Red
+    exit 1
+}
+# local.properties es propio de cada equipo (está en .gitignore).
+Set-Content "$AndroidDir\local.properties" ("sdk.dir=" + ($sdk -replace '\\', '\\')) -Encoding ascii
+Write-Host "  Android SDK: $sdk" -ForegroundColor Gray
+
+# 1. Build del frontend (API en https://sst.movitecnica.pe, ver environment.android.ts)
 Write-Host "[1/4] Compilando frontend..." -ForegroundColor Yellow
-npm run build
+npx ng build --configuration android
 if ($LASTEXITCODE -ne 0) {
     Write-Host "✗ Error al compilar frontend" -ForegroundColor Red
     exit 1
@@ -156,7 +181,7 @@ if ($Install) {
         
         # Opcional: Iniciar la app
         Write-Host "  Iniciando app..." -ForegroundColor Cyan
-        adb shell am start -n pe.tuempresa.inspeccionessst/.MainActivity
+        adb shell am start -n pe.movitecnica.inspeccionessst/.MainActivity
     }
     else {
         Write-Host "⚠ Error al instalar app" -ForegroundColor Yellow

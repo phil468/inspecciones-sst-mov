@@ -121,12 +121,18 @@ if (-not $SoloCertificado) {
 if ($HuellaCertificado) {
     Paso "Certificado de $Dominio"
     $huella = ($HuellaCertificado -replace '[^0-9A-Fa-f]', '').ToUpper()
-    $cert = Get-Item "Cert:\LocalMachine\My\$huella" -ErrorAction SilentlyContinue
-    if (-not $cert) { throw "No hay un certificado con huella $huella en Equipo local > Personal." }
+    # win-acme guarda por defecto en "Hospedaje web" (WebHosting); otros, en "Personal" (My).
+    $almacen = $null; $cert = $null
+    foreach ($nombreAlmacen in 'My', 'WebHosting') {
+        $cert = Get-Item "Cert:\LocalMachine\$nombreAlmacen\$huella" -ErrorAction SilentlyContinue
+        if ($cert) { $almacen = $nombreAlmacen; break }
+    }
+    if (-not $cert) { throw "No hay un certificado con huella $huella en Equipo local > Personal ni > Hospedaje web." }
+    if (-not $cert.HasPrivateKey) { throw "El certificado $huella no tiene clave privada en este equipo." }
     if (-not ($cert.DnsNameList.Unicode -contains $Dominio)) { Aviso "El certificado no menciona $Dominio (es para: $($cert.DnsNameList.Unicode -join ', '))." }
     Ok "vence el $($cert.NotAfter.ToString('yyyy-MM-dd'))"
     netsh http delete sslcert hostnameport="${Dominio}:443" 2>&1 | Out-Null
-    $salida = netsh http add sslcert hostnameport="${Dominio}:443" certhash=$huella certstorename=MY appid="$appId"
+    $salida = netsh http add sslcert hostnameport="${Dominio}:443" certhash=$huella certstorename=$almacen appid="$appId"
     if ($LASTEXITCODE -ne 0) { throw "No se pudo enlazar el certificado: $salida" }
     Ok "enlazado a ${Dominio}:443 (SNI; los certificados de los otros sitios no cambian)"
     Reservar "https://${Dominio}:443/"

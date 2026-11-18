@@ -47,7 +47,8 @@ public class SyncController(AppDbContext db, IOptions<Microsoft.AspNetCore.Mvc.J
                 .Select(c => new CampaniaDto(c.Id, c.Nombre, c.AnioInicio, c.AnioFin, c.Activo, c.CreatedAt, c.UpdatedAt, c.DeletedAt))
                 .ToListAsync(ct),
             ["fundos"] = await db.Fundos.AsNoTracking().Where(f => f.Activo).OrderBy(f => f.Nombre).ThenBy(f => f.Id)
-                .Select(f => new FundoDto(f.Id, f.Nombre, f.Ubicacion, f.Activo, f.CreatedAt, f.UpdatedAt, f.DeletedAt))
+                .Select(f => new FundoDto(f.Id, f.Nombre, f.Ubicacion, f.Activo, f.CreatedAt, f.UpdatedAt, f.DeletedAt)
+                    { NumeroTrabajadores = f.NumeroTrabajadores })
                 .ToListAsync(ct),
             ["empresas"] = await db.Empresas.AsNoTracking().Where(e => e.Activo).OrderBy(e => e.Name).ThenBy(e => e.Id)
                 .Select(e => new EmpresaDto(e.Id, e.Name, e.RazonSocial, e.Ruc, e.Domicilio, e.ActividadEconomica,
@@ -302,7 +303,8 @@ public class SyncController(AppDbContext db, IOptions<Microsoft.AspNetCore.Mvc.J
                 r.FotoFinalAprobador == null ? null
                     : new PersonaMini(r.FotoFinalAprobador.Id, r.FotoFinalAprobador.Nombres, r.FotoFinalAprobador.ApellidoPaterno, r.FotoFinalAprobador.ApellidoMaterno),
                 r.FotoInicialAprobador == null ? null
-                    : new PersonaMini(r.FotoInicialAprobador.Id, r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno, r.FotoInicialAprobador.ApellidoMaterno)))
+                    : new PersonaMini(r.FotoInicialAprobador.Id, r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno, r.FotoInicialAprobador.ApellidoMaterno))
+                { AreaId = r.AreaId, Comentarios = r.Comentarios })
             .ToList(),
         i.ResponsableRegistro == null ? null : new ResponsableRegistroDto(
             i.ResponsableRegistro.Id, i.ResponsableRegistro.LocalId, i.ResponsableRegistro.InspeccionId,

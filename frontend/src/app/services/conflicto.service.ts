@@ -38,6 +38,7 @@ const CAMPOS_HALLAZGO: [string, string, 'texto' | 'fecha' | 'fechaHora'][] = [
   ['nivel_riesgo', 'Nivel de riesgo', 'texto'],
   ['estado', 'Estado', 'texto'],
   ['accion_tomar', 'Acción a tomar', 'texto'],
+  ['comentarios', 'Comentarios', 'texto'],
   ['fecha_cierre', 'Fecha de cierre', 'fecha'],
 ];
 

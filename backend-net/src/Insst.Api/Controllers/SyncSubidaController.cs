@@ -369,7 +369,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
     private sealed record HallazgoRecibido(
         string LocalId, string Descripcion, string NivelRiesgo, string Estado, string? AccionTomar,
         DateOnly? FechaCierre, string? FotoInicial, string? FotoFinal, long? ResponsableId,
-        List<long>? Visores, List<long>? ResponsablesLevantamiento, Entrada Entrada);
+        bool TraeArea, long? AreaId, bool TraeComentarios, string? Comentarios, List<long>? Visores, List<long>? ResponsablesLevantamiento, Entrada Entrada);
 
     private sealed record InspeccionRecibida(
         string LocalId, long? EmpresaId, long? AreaId, long? FundoId, string TipoInspeccion, string? TipoInspeccionOtro,
@@ -416,7 +416,8 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             return new HallazgoRecibido(lid ?? "", r.Texto("descripcion", requerido: true) ?? "", nivel ?? "", estado,
                 r.Texto("accion_tomar"), cierre is { } c ? Fechas.Dia(c) : null,
                 r.Texto("registro_fotografico_inicial"), r.Texto("registro_fotografico_final"),
-                r.Entero("responsable_id"), IdsDePersonal(r, "visores"),
+                r.Entero("responsable_id"), r.Tiene("area_id"), r.Entero("area_id"),
+                r.Tiene("comentarios"), r.Texto("comentarios", max: 2000), IdsDePersonal(r, "visores"),
                 IdsDePersonal(r, r.Tiene("responsablesLevantamiento") ? "responsablesLevantamiento" : "responsables_levantamiento"),
                 r);
         }).ToList();
@@ -448,7 +449,9 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
     private async Task ValidarReferenciasAsync(List<InspeccionRecibida> datos, Dictionary<string, string[]> errores, CancellationToken ct)
     {
         var empresas = await Existentes(db.Empresas, datos.Select(d => d.EmpresaId), ct);
-        var areas = await Existentes(db.Areas, datos.Select(d => d.AreaId).Concat(datos.SelectMany(d => d.Areas ?? []).Select(a => (long?)a)), ct);
+        var areas = await Existentes(db.Areas, datos.Select(d => d.AreaId)
+            .Concat(datos.SelectMany(d => d.Areas ?? []).Select(a => (long?)a))
+            .Concat(datos.SelectMany(d => d.Resultados ?? []).Select(r => r.AreaId)), ct);
         var fundos = await Existentes(db.Fundos, datos.Select(d => d.FundoId), ct);
         var personas = datos.SelectMany(d =>
             (d.Inspectores ?? []).Select(i => (long?)i.PersonalId)
@@ -469,6 +472,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             foreach (var r in d.Resultados ?? [])
             {
                 if (r.ResponsableId is { } rid && !personal.Contains(rid)) r.Entrada.Error("responsable_id", "El responsable seleccionado no existe.");
+                if (r.AreaId is { } rar && !areas.Contains(rar)) r.Entrada.Error("area_id", "El área seleccionada no existe.");
                 if ((r.Visores ?? []).Concat(r.ResponsablesLevantamiento ?? []).Any(p => !personal.Contains(p)))
                     r.Entrada.Error("visores", "Alguna persona seleccionada no existe.");
             }
@@ -668,6 +672,9 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             resultado.RegistroFotograficoFinal = await FotoAsync(h.FotoFinal, resultado.RegistroFotograficoFinal,
                 "inspecciones/fotos_finales", "final_" + h.LocalId, ct);
             resultado.ResponsableId = h.ResponsableId;
+            // Solo si la app los manda: una versión anterior de la app no los borra.
+            if (h.TraeArea) resultado.AreaId = h.AreaId;
+            if (h.TraeComentarios) resultado.Comentarios = h.Comentarios;
             resultado.Synced = true;
             resultado.SyncedAt = DateTime.UtcNow;
 
