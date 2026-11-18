@@ -40,7 +40,8 @@ public class OpcionesGraph
     public string? Remitente { get; set; }
 
     /// <summary>Fecha de vencimiento del secreto (la muestra Azure al crearlo), para avisar antes de que venza.</summary>
-    public DateOnly? SecretoVenceEl { get; set; }
+    /// <remarks>Texto (AAAA-MM-DD): si está mal escrito, el panel de salud lo avisa en lugar de impedir que la app arranque.</remarks>
+    public string? SecretoVenceEl { get; set; }
 
     public bool Configurado =>
         Guid.TryParse(TenantId, out _) && !string.IsNullOrWhiteSpace(ClientId)

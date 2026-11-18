@@ -127,9 +127,13 @@ public class RevisionSalud(
     }
 
     /// <summary>Junta el resultado de la prueba del secreto con su fecha de vencimiento.</summary>
-    private ChequeoSalud Combinar(string clave, string nombre, string estadoToken, string detalleToken, DateOnly? venceEl, string campoFecha)
+    private ChequeoSalud Combinar(string clave, string nombre, string estadoToken, string detalleToken, string? textoFecha, string campoFecha)
     {
+        var fechaValida = Fecha(textoFecha, out var venceEl);
         if (estadoToken == "error") return new(clave, nombre, "error", detalleToken, venceEl, Dias(venceEl));
+        if (!fechaValida)
+            return new(clave, nombre, "advertencia",
+                $"{detalleToken} {campoFecha} no es una fecha válida (\"{textoFecha}\"): escríbela como AAAA-MM-DD, por ejemplo 2027-05-18.");
         if (venceEl is null)
             return new(clave, nombre, "advertencia", $"{detalleToken} Falta registrar la fecha de vencimiento del secreto ({campoFecha}).");
 
@@ -141,6 +145,20 @@ public class RevisionSalud(
                 dias == 0 ? $"El secreto vence hoy ({fecha})." : $"El secreto vence en {dias} días ({fecha}). Pide uno nuevo al administrador de Azure.",
                 venceEl, dias);
         return new(clave, nombre, estadoToken, $"{detalleToken} El secreto vence el {fecha} (en {dias} días).", venceEl, dias);
+    }
+
+    /// <summary>Vacío: sin fecha (válido). AAAA-MM-DD o DD/MM/AAAA. Cualquier otra cosa: no válida.</summary>
+    public static bool Fecha(string? texto, out DateOnly? fecha)
+    {
+        fecha = null;
+        if (string.IsNullOrWhiteSpace(texto)) return true;
+        if (DateOnly.TryParseExact(texto.Trim(), ["yyyy-MM-dd", "dd/MM/yyyy"], System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var f))
+        {
+            fecha = f;
+            return true;
+        }
+        return false;
     }
 
     private static int? Dias(DateOnly? fecha) =>

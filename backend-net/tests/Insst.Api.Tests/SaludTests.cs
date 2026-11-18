@@ -215,3 +215,41 @@ public class SaludTests : IClassFixture<ApiConGraphFactory>
         Assert.Equal(["Mail.Send", "User.Read.All"], TokensMicrosoft.Roles(EntraYGraphFalsos.Jwt("Mail.Send", "User.Read.All")));
     }
 }
+
+/// <summary>Igual que <see cref="ApiConGraphFactory"/>, pero con la fecha de ejemplo sin reemplazar.</summary>
+public class ApiConFechaDeEjemploFactory : ApiConGraphFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Correo:Graph:SecretoVenceEl", "AAAA-MM-DD");
+    }
+}
+
+[Collection("api")]
+public class SaludFechaInvalidaTests(ApiConFechaDeEjemploFactory factory) : IClassFixture<ApiConFechaDeEjemploFactory>
+{
+    [Fact]
+    public async Task Una_fecha_mal_escrita_no_impide_que_la_app_arranque_y_se_avisa()
+    {
+        // En producción, "AAAA-MM-DD" sin reemplazar dejaba la app sin arrancar (error 500.30).
+        var health = await factory.CreateClient().GetAsync("/api/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var correo = (await scope.ServiceProvider.GetRequiredService<RevisionSalud>().RevisarAsync(default)).Single(c => c.clave == "correo");
+        Assert.Equal("advertencia", correo.estado);
+        Assert.Contains("no es una fecha válida", correo.detalle);
+    }
+
+    [Theory]
+    [InlineData("2027-05-18", true, "2027-05-18")]
+    [InlineData("18/05/2027", true, "2027-05-18")]
+    [InlineData("", true, null)]
+    [InlineData("AAAA-MM-DD", false, null)]
+    public void Lee_la_fecha_de_vencimiento(string texto, bool valida, string? esperada)
+    {
+        Assert.Equal(valida, RevisionSalud.Fecha(texto, out var fecha));
+        Assert.Equal(esperada is null ? null : DateOnly.Parse(esperada), fecha);
+    }
+}

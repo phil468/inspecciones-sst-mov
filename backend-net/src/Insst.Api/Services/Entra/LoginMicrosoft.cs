@@ -38,7 +38,8 @@ public class OpcionesMicrosoft
     public string Autoridad { get; set; } = "https://login.microsoftonline.com";
 
     /// <summary>Fecha de vencimiento del secreto, para que el monitoreo de salud avise antes de que venza.</summary>
-    public DateOnly? SecretoVenceEl { get; set; }
+    /// <remarks>Texto (AAAA-MM-DD): si está mal escrito, el panel de salud lo avisa en lugar de impedir que la app arranque.</remarks>
+    public string? SecretoVenceEl { get; set; }
 
     public bool Configurado =>
         Guid.TryParse(TenantId, out _)
