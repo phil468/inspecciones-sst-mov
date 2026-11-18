@@ -27,6 +27,7 @@
 .EXAMPLE
   .\backend-net\deploy\deploy.ps1
   .\backend-net\deploy\deploy.ps1 -SoloPreparar          # compila y deja el paquete, sin copiar
+  .\backend-net\deploy\deploy.ps1 -SinCompilarApp        # reutiliza frontend\www-iis (si falta memoria para compilar)
   .\backend-net\deploy\deploy.ps1 -ScriptBaseDatos       # solo genera el script SQL de tablas
 #>
 param(
@@ -39,6 +40,7 @@ param(
     # Dirección en la red interna, para comprobar mientras no haya DNS.
     [string]$UrlInterna = 'http://192.168.200.71:8006',
     [switch]$SinPruebas,
+    [switch]$SinCompilarApp,
     [switch]$SoloPreparar,
     [switch]$ScriptBaseDatos,
     [switch]$Forzar
@@ -110,11 +112,18 @@ if (-not $SinPruebas) {
 
 # ---------------------------------------------------------------- compilar
 Paso 'App Ionic (configuración iis)'
-Push-Location $frontend
-try {
-    if (-not (Test-Path 'node_modules')) { Ejecutar 'npm ci' { npm ci } }
-    Ejecutar 'La compilación de Ionic' { npx ng build --configuration iis }
-} finally { Pop-Location }
+if ($SinCompilarApp) {
+    # Reutiliza la compilación anterior (por ejemplo, si al equipo le falta memoria para compilar).
+    $indice = Join-Path $frontend 'www-iis\index.html'
+    if (-not (Test-Path $indice)) { throw 'No hay una compilación previa en frontend\www-iis: quita -SinCompilarApp.' }
+    Aviso "se usa la compilación existente de frontend\www-iis ($((Get-Item $indice).LastWriteTime.ToString('dd/MM HH:mm')))"
+} else {
+    Push-Location $frontend
+    try {
+        if (-not (Test-Path 'node_modules')) { Ejecutar 'npm ci' { npm ci } }
+        Ejecutar 'La compilación de Ionic' { npx ng build --configuration iis }
+    } finally { Pop-Location }
+}
 Ok 'frontend\www-iis'
 
 Paso 'API (Release)'

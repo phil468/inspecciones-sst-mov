@@ -37,6 +37,9 @@ public class OpcionesMicrosoft
 
     public string Autoridad { get; set; } = "https://login.microsoftonline.com";
 
+    /// <summary>Fecha de vencimiento del secreto, para que el monitoreo de salud avise antes de que venza.</summary>
+    public DateOnly? SecretoVenceEl { get; set; }
+
     public bool Configurado =>
         Guid.TryParse(TenantId, out _)
         && !string.IsNullOrWhiteSpace(ClientId)

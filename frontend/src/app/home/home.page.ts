@@ -5,6 +5,7 @@ import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { SyncService } from '../services/sync.service';
+import { SaludSistemaComponent } from '../components/salud-sistema/salud-sistema.component';
 import { addIcons } from 'ionicons';
 import {
   logOutOutline,
@@ -23,7 +24,7 @@ import {
   styleUrls: ['home.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule],
+  imports: [IonicModule, CommonModule, SaludSistemaComponent],
 })
 export class HomePage {
   user: any = null;

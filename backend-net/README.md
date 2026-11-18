@@ -267,6 +267,30 @@ Si hay migraciones nuevas, **antes** de publicar: `deploy.ps1 -ScriptBaseDatos` 
 
 La cámara del navegador, la app instalable, la copia del directorio sin conexión y el inicio de sesión con Microsoft necesitan HTTPS. El certificado de Let's Encrypt de `sst.movitecnica.pe` va en el enlace https del sitio `app_sst_sig`, como en los demás sitios, y win-acme lo puede renovar con su instalación normal en IIS. `http://sst.movitecnica.pe` redirige a https (`DominioHttps`); la IP interna sigue por http.
 
+### Correos por Microsoft 365 (Graph), login con Microsoft y monitoreo
+
+**Registro de la app en Entra ID** (lo hace el administrador de Azure). Puede ser uno solo para las dos cosas o uno para cada una (mejor separados: quien obtenga la clave del login no podría enviar correos).
+
+| Para | Permiso o ajuste en el registro |
+|---|---|
+| Enviar correos | Permiso **de aplicación** `Mail.Send` de Microsoft Graph, con **consentimiento de administrador**. Recomendado: una *Application Access Policy* en Exchange Online que limite la app al buzón `no-reply-ssomac@movitecnica.pe` (sin ella, la app puede enviar como cualquier persona) |
+| Login con Microsoft | Plataforma **Web** con la dirección de redirección `https://sst.movitecnica.pe/api/v1/auth/microsoft/callback` (y `http://localhost:8001/api/v1/auth/microsoft/callback` para probar en local). Permisos delegados `openid`, `profile`, `email` |
+
+**Configuración** en `appsettings.Production.json` del servidor (modelo en [deploy/appsettings.Production.ejemplo.json](deploy/appsettings.Production.ejemplo.json)); en local, con `dotnet user-secrets set "Correo:Graph:ClientSecret" "..."`, etc. El secreto nunca va en el repositorio.
+
+- `Correo:Graph`: `TenantId`, `ClientId`, `ClientSecret`, `Remitente` y `SecretoVenceEl` (fecha que muestra Azure al crear el secreto, `AAAA-MM-DD`). Con `Graph` completo se envía por Graph; si no, por SMTP (`Correo:Host`).
+- `Microsoft`: `TenantId`, `ClientId`, `ClientSecret`, `SecretoVenceEl`, `RedirectUri`, `FrontendUrl` y `DominiosPermitidos` (`["movitecnica.pe"]`: solo esas cuentas reciben usuario al entrar por primera vez, con el rol Personal; `CrearUsuarios: false` lo desactiva).
+- Después de cambiar la configuración, reciclar el grupo de aplicaciones `app_sst_sig`.
+
+**Comprobar:** en la app, Inicio → panel **Salud del sistema** (solo administradores) → **Correo de prueba**, que llega al correo de quien lo pide.
+
+**Monitoreo de salud** (`Salud`): cada 12 horas la API revisa los secretos de Microsoft (si el secreto sigue siendo válido, si la app tiene `Mail.Send` y cuántos días faltan para `SecretoVenceEl`), el directorio del .31 y la cola de correos. Avisa desde 30 días antes (`DiasAviso`).
+
+- Los problemas se ven en el panel **Salud del sistema** del Inicio y en `GET /api/v1/salud` (permiso `roles.update` o `users.update`).
+- Se avisa por correo, como máximo una vez al día por problema, a `Salud:Destinatarios` o, si está vacío, a los administradores activos.
+- Todo queda también en el visor de eventos del servidor (origen `Insst.Api`). Si lo que falla es el envío de correos, el aviso solo puede verse en el panel y en el visor.
+- **Cuando venza un secreto:** pedir uno nuevo al administrador de Azure, ponerlo con su nueva `SecretoVenceEl` y reciclar el grupo de aplicaciones.
+
 ### Directorio de personal (base general del .31)
 
 Búsqueda de personal por DNI o nombre (`GET /api/v1/directorio/personal?q=`) y paquete para usar sin conexión (`/api/v1/directorio/personal/paquete`, con versión: solo se descarga si cambió). Lo usan quienes tienen `personal.view/create/update` o `inspecciones.create/update`. En el dispositivo la copia se guarda cifrada (AES-GCM, clave no exportable) y se borra al cerrar sesión; sin HTTPS no se guarda copia.

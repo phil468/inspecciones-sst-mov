@@ -16,7 +16,35 @@ public class OpcionesCorreo
     public string RemitenteCorreo { get; set; } = "no-reply@localhost";
     public string RemitenteNombre { get; set; } = "Inspecciones SST";
 
+    /// <summary>Envío por Microsoft Graph (sección "Correo:Graph"). Si está configurado, se usa en lugar de SMTP.</summary>
+    public OpcionesGraph Graph { get; set; } = new();
+
     public bool Configurado => !string.IsNullOrWhiteSpace(Host);
+
+    /// <summary>Con Graph, el remitente es el buzón desde el que envía la app.</summary>
+    public string RemitenteEfectivo => Graph.Configurado ? Graph.Remitente! : RemitenteCorreo;
+}
+
+/// <summary>
+/// Microsoft Graph con un registro de aplicación de Entra ID (permiso de aplicación Mail.Send con
+/// consentimiento de administrador). El secreto nunca va en el repositorio: appsettings.Production.json
+/// del servidor o user-secrets.
+/// </summary>
+public class OpcionesGraph
+{
+    public string? TenantId { get; set; }
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+
+    /// <summary>Buzón desde el que se envía, por ejemplo no-reply-ssomac@movitecnica.pe.</summary>
+    public string? Remitente { get; set; }
+
+    /// <summary>Fecha de vencimiento del secreto (la muestra Azure al crearlo), para avisar antes de que venza.</summary>
+    public DateOnly? SecretoVenceEl { get; set; }
+
+    public bool Configurado =>
+        Guid.TryParse(TenantId, out _) && !string.IsNullOrWhiteSpace(ClientId)
+        && !string.IsNullOrWhiteSpace(ClientSecret) && !string.IsNullOrWhiteSpace(Remitente);
 }
 
 /// <summary>Comportamiento de los avisos (sección "Notificaciones").</summary>

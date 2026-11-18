@@ -137,7 +137,7 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
                 throw new FalloDefinitivo("No se encontraron resultados para enviar en notificación", "omitted");
 
             var mensaje = PlantillaCorreo.Crear(persona.CorreoEmpresa, datos.Tipo, persona.Persona, inspeccion,
-                resultados, datos.Roles, op.FrontendUrl, opCorreo.RemitenteCorreo, opCorreo.RemitenteNombre);
+                resultados, datos.Roles, op.FrontendUrl, opCorreo.RemitenteEfectivo, opCorreo.RemitenteNombre);
             await correo.EnviarAsync(mensaje, ct);
 
             registro.Estado = "sent";

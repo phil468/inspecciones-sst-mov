@@ -48,7 +48,20 @@ builder.Services.AddScoped<Insst.Api.Services.PlantillaExcel>();
 // Avisos: el notificador encola los correos en notification_logs y ColaCorreos los envía.
 builder.Services.Configure<OpcionesCorreo>(builder.Configuration.GetSection(OpcionesCorreo.Seccion));
 builder.Services.Configure<OpcionesNotificaciones>(builder.Configuration.GetSection(OpcionesNotificaciones.Seccion));
-builder.Services.AddScoped<IEnvioCorreo, EnvioCorreoSmtp>();
+// Correo: Microsoft Graph si "Correo:Graph" está completo; si no, SMTP ("Correo:Host").
+builder.Services.AddHttpClient<Insst.Api.Services.Entra.TokensMicrosoft>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient<EnvioCorreoGraph>(c => c.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddScoped<EnvioCorreoSmtp>();
+builder.Services.AddScoped<IEnvioCorreo>(sp =>
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesCorreo>>().Value.Graph.Configurado
+        ? sp.GetRequiredService<EnvioCorreoGraph>()
+        : sp.GetRequiredService<EnvioCorreoSmtp>());
+// Salud: revisa las credenciales (vencimiento y validez) y avisa a los administradores.
+builder.Services.Configure<Insst.Api.Services.Salud.OpcionesSalud>(
+    builder.Configuration.GetSection(Insst.Api.Services.Salud.OpcionesSalud.Seccion));
+builder.Services.AddScoped<Insst.Api.Services.Salud.RevisionSalud>();
+builder.Services.AddSingleton<Insst.Api.Services.Salud.MonitorSalud>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Salud.MonitorSalud>());
 builder.Services.AddScoped<IEnvioPush, PushSinConfigurar>();
 builder.Services.AddScoped<Insst.Api.Services.INotificador, Insst.Api.Services.Notificador>();
 // Directorio de personal (base general del .31): ver Services/Directorio y deploy/directorio-personal-31.sql.
