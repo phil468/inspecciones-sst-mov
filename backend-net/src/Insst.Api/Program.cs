@@ -56,6 +56,7 @@ builder.Services.Configure<Insst.Api.Services.Directorio.OpcionesDirectorio>(
     builder.Configuration.GetSection(Insst.Api.Services.Directorio.OpcionesDirectorio.Seccion));
 builder.Services.AddSingleton<Insst.Api.Services.Directorio.IFuenteDirectorio, Insst.Api.Services.Directorio.FuenteDirectorioSql>();
 builder.Services.AddSingleton<Insst.Api.Services.Directorio.DirectorioPersonal>();
+builder.Services.AddScoped<Insst.Api.Services.Directorio.CatalogosDelDirectorio>();
 builder.Services.AddSingleton<Insst.Api.Services.Directorio.SincronizacionCesados>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.SincronizacionCesados>());
 builder.Services.AddSingleton<ColaCorreos>();

@@ -20,7 +20,8 @@ namespace Insst.Api.Controllers;
 [Authorize]
 [Route("api/v1/directorio")]
 [RequierePermiso("personal.view", "personal.create", "personal.update", "inspecciones.create", "inspecciones.update")]
-public class DirectorioController(DirectorioPersonal directorio, AppDbContext db, ILogger<DirectorioController> log) : ControllerBase
+public class DirectorioController(DirectorioPersonal directorio, AppDbContext db, CatalogosDelDirectorio catalogos,
+    ILogger<DirectorioController> log) : ControllerBase
 {
     /// <summary>Persona en las respuestas (snake_case, como el resto de la API).</summary>
     public record PersonaDirectorio(
@@ -67,18 +68,10 @@ public class DirectorioController(DirectorioPersonal directorio, AppDbContext db
         });
     }
 
-    /// <summary>Resultado de buscar (o crear) un dato del catálogo a partir del directorio.</summary>
-    /// <param name="estado">
-    /// existe | inactivo (existe, desactivado) | falta | creado | reactivado | sin_permiso |
-    /// sin_empresa (área sin empresa elegida: las áreas son de una empresa)
-    /// </param>
-    public record DatoDeCatalogo(string nombre, string estado, long? id, object? item);
-
     /// <summary>
-    /// Sede, cargo (puesto) y área del directorio frente a los catálogos de la app, comparando nombres
-    /// sin tildes ni mayúsculas (así no se duplican aunque el dispositivo tenga catálogos viejos).
-    /// Con "crear": false solo informa qué falta, para pedir confirmación; con "crear": true crea lo
-    /// que falta y reactiva lo desactivado. Cada dato necesita el permiso de crear de su catálogo
+    /// Sede, cargo (puesto) y área del directorio frente a los catálogos de la app. Con "crear": false
+    /// solo informa qué falta, para pedir confirmación; con "crear": true crea lo que falta y reactiva
+    /// lo desactivado. Desde Nuevo Personal, cada dato necesita el permiso de crear de su catálogo
     /// (fundos.create, cargos.create, areas.create).
     /// POST /api/v1/directorio/catalogos { empresa_id, sede, puesto, area, crear }
     /// </summary>
@@ -89,79 +82,120 @@ public class DirectorioController(DirectorioPersonal directorio, AppDbContext db
         var errores = new Dictionary<string, string[]>();
         var e = new Entrada(cuerpo, "", errores);
         var empresaId = e.Entero("empresa_id");
-        var sede = Limpio(e.Texto("sede", max: 255));
-        var puesto = Limpio(e.Texto("puesto", max: 100));
-        var area = Limpio(e.Texto("area", max: 250));
+        var sede = e.Texto("sede", max: 255);
+        var puesto = e.Texto("puesto", max: 100);
+        var area = e.Texto("area", max: 250);
         var crear = e.Booleano("crear") ?? false;
         if (empresaId is { } emp && !await db.Empresas.AnyAsync(x => x.Id == emp, ct))
             e.Error("empresa_id", "La empresa seleccionada no existe.");
-        if (errores.Count > 0)
-            return UnprocessableEntity(new { success = false, errors = errores.ToDictionary(x => x.Key.TrimStart('.'), x => x.Value) });
+        if (errores.Count > 0) return Invalido(errores);
 
-        // Lo creado o reactivado recibe su id y sus datos después de guardar.
-        var pendientes = new List<(Func<DatoDeCatalogo> Final, Action<DatoDeCatalogo> Asignar)>();
-        DatoDeCatalogo? datoSede = null, datoCargo = null, datoArea = null;
-
-        DatoDeCatalogo Resolver<T>(T? existente, bool activo, string nombre, string permiso, Func<T> nueva,
-            Action<T> activar, Func<T, string> nombreDe, Func<T, object> item, Action<DatoDeCatalogo> asignar) where T : EntidadBase
-        {
-            if (existente is not null && activo) return new(nombreDe(existente), "existe", existente.Id, item(existente));
-            if (!User.TienePermiso(permiso)) return new(existente is null ? nombre : nombreDe(existente), "sin_permiso", existente?.Id, null);
-            if (!crear) return existente is null ? new(nombre, "falta", null, null) : new(nombreDe(existente), "inactivo", existente.Id, null);
-
-            var entidad = existente ?? nueva();
-            if (existente is null) db.Add(entidad);
-            else activar(entidad);
-            var estado = existente is null ? "creado" : "reactivado";
-            pendientes.Add((() => new(nombreDe(entidad), estado, entidad.Id, item(entidad)), asignar));
-            return new(nombreDe(entidad), estado, null, null);
-        }
-
-        if (sede is not null)
-        {
-            var f = (await db.Fundos.ToListAsync(ct)).Where(x => Igual(x.Nombre, sede))
-                .OrderByDescending(x => x.Activo).FirstOrDefault();
-            datoSede = Resolver(f, f?.Activo == true, sede, "fundos.create", () => new Fundo { Nombre = sede },
-                x => x.Activo = true, x => x.Nombre, x => Catalogo.Fundo(x), d => datoSede = d);
-        }
-
-        if (puesto is not null)
-        {
-            var c = (await db.Cargos.ToListAsync(ct)).Where(x => Igual(x.Name, puesto))
-                .OrderByDescending(x => x.Estado).FirstOrDefault();
-            datoCargo = Resolver(c, c?.Estado == 1, puesto, "cargos.create",
-                () => new Cargo { Name = puesto, EmpresaId = empresaId, Estado = 1 },
-                x => x.Estado = 1, x => x.Name ?? puesto, x => Catalogo.Cargo(x), d => datoCargo = d);
-        }
-
-        if (area is not null)
-        {
-            if (empresaId is not { } idEmpresa) datoArea = new(area, "sin_empresa", null, null);
-            else
-            {
-                var a = (await db.Areas.Where(x => x.EmpresaId == idEmpresa).ToListAsync(ct))
-                    .Where(x => Igual(x.Name, area)).OrderByDescending(x => x.Activo).FirstOrDefault();
-                var empresa = await db.Empresas.Where(x => x.Id == idEmpresa).Select(x => new IdNombre(x.Id, x.Name)).FirstAsync(ct);
-                datoArea = Resolver(a, a?.Activo == true, area, "areas.create",
-                    () => new Area { Name = area, EmpresaId = idEmpresa },
-                    x => x.Activo = true, x => x.Name, x => Catalogo.Area(x, empresa), d => datoArea = d);
-            }
-        }
-
-        if (pendientes.Count > 0)
-        {
-            await db.SaveChangesAsync(ct);
-            foreach (var (final, asignar) in pendientes) asignar(final());
-        }
-
-        return Ok(new { success = true, data = new { sede = datoSede, cargo = datoCargo, area = datoArea } });
+        var r = await catalogos.ResolverAsync(empresaId, sede, puesto, area, crear, User.TienePermiso, ct);
+        return Ok(new { success = true, data = r });
     }
 
-    private static string? Limpio(string? texto) =>
-        string.IsNullOrWhiteSpace(texto) ? null : string.Join(' ', texto.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>
+    /// Registra en la app a una persona del directorio para elegirla en una inspección (responsable,
+    /// visor o responsable de levantamiento). Lo puede hacer quien registra personal o quien crea o
+    /// edita inspecciones, pero solo con los datos del directorio: nombre, DNI, correo corporativo,
+    /// cargo y área (que se crean si no existen) y su sede (que se crea en el catálogo).
+    /// Si la persona ya está registrada (mismo DNI), la devuelve sin cambiarla.
+    /// POST /api/v1/directorio/registrar { documento, empresa_id? }
+    /// </summary>
+    [HttpPost("registrar")]
+    [RequierePermiso("personal.create", "inspecciones.create", "inspecciones.update")]
+    public async Task<IActionResult> Registrar([FromBody] JsonElement cuerpo, CancellationToken ct)
+    {
+        var errores = new Dictionary<string, string[]>();
+        var e = new Entrada(cuerpo, "", errores);
+        var documento = e.Texto("documento", requerido: true, max: 30);
+        var empresaId = e.Entero("empresa_id");
+        if (errores.Count > 0) return Invalido(errores);
 
-    private static bool Igual(string? a, string b) =>
-        a is not null && TextoBusqueda.Normalizar(a) == TextoBusqueda.Normalizar(b);
+        var datos = await Leer(ct);
+        if (datos is null) return NoDisponible();
+        var clave = TextoBusqueda.ClaveDocumento(documento);
+        var fila = datos.Vigentes.FirstOrDefault(f => TextoBusqueda.ClaveDocumento(f.Documento) == clave);
+        if (fila is null)
+            return NotFound(new { success = false, message = "La persona no está en el directorio o ya no está vigente." });
+
+        // ¿Ya está registrada? (también si se borró: el DNI es único en la tabla)
+        var existente = await BuscarPorDocumentoAsync(clave, ct);
+        if (existente is not null && existente.DeletedAt is null)
+            return Ok(new { success = true, data = new { estado = "existente", personal = await PersonalDtoAsync(existente.Id, ct), catalogos = (object?)null } });
+
+        if (empresaId is { } emp)
+        {
+            if (!await db.Empresas.AnyAsync(x => x.Id == emp, ct)) e.Error("empresa_id", "La empresa seleccionada no existe.");
+        }
+        else
+        {
+            var activas = await db.Empresas.Where(x => x.Activo).Select(x => x.Id).Take(2).ToListAsync(ct);
+            if (activas.Count == 1) empresaId = activas[0];
+            else e.Error("empresa_id", "Elige la empresa de la inspección.");
+        }
+        if (errores.Count > 0) return Invalido(errores);
+
+        // Quien arma inspecciones también puede crear la sede, el cargo y el área de esta persona.
+        var r = await catalogos.ResolverAsync(empresaId, fila.Sede, fila.Puesto, fila.Area, crear: true, _ => true, ct);
+
+        var personal = existente ?? new Personal();
+        personal.DeletedAt = null;
+        personal.Dni = fila.Documento;
+        personal.Nombres = fila.Nombres;
+        personal.ApellidoPaterno = fila.ApellidoPaterno;
+        personal.ApellidoMaterno = fila.ApellidoMaterno;
+        personal.Name = string.Join(' ', new[] { fila.Nombres, fila.ApellidoPaterno, fila.ApellidoMaterno }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+        personal.EmpresaId = empresaId;
+        personal.CargoId = r.cargo?.id ?? personal.CargoId;
+        personal.AreaId = r.area?.id ?? personal.AreaId;
+        personal.CorreoEmpresa ??= fila.Correo;
+        personal.Estado = 1;
+        personal.Cesado = 0;
+        personal.FechaCese = null;
+        if (existente is null) db.Personal.Add(personal);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Otro dispositivo lo registró al mismo tiempo: se devuelve ese registro.
+            db.Entry(personal).State = EntityState.Detached;
+            var ganador = await BuscarPorDocumentoAsync(clave, ct);
+            if (ganador is null) throw;
+            return Ok(new { success = true, data = new { estado = "existente", personal = await PersonalDtoAsync(ganador.Id, ct), catalogos = (object?)null } });
+        }
+
+        log.LogInformation("Personal {PersonalId} (documento {Documento}) registrado desde el directorio por el usuario {Usuario}",
+            personal.Id, personal.Dni, User.Identity?.Name);
+        return StatusCode(StatusCodes.Status201Created, new
+        {
+            success = true,
+            data = new { estado = existente is null ? "creado" : "restaurado", personal = await PersonalDtoAsync(personal.Id, ct), catalogos = r },
+        });
+    }
+
+    private async Task<Personal?> BuscarPorDocumentoAsync(string clave, CancellationToken ct)
+    {
+        if (clave.Length == 0) return null;
+        var candidatos = await db.Personal.IgnoreQueryFilters().Where(p => p.Dni != null && p.Dni.EndsWith(clave)).ToListAsync(ct);
+        return candidatos.Where(p => TextoBusqueda.ClaveDocumento(p.Dni) == clave)
+            .OrderBy(p => p.DeletedAt != null).FirstOrDefault();
+    }
+
+    private async Task<object> PersonalDtoAsync(long id, CancellationToken ct)
+    {
+        var p = await db.Personal.AsNoTracking()
+            .Include(x => x.Empresa).Include(x => x.Area).Include(x => x.Cargo)
+            .Include(x => x.TipoDeTrabajador).Include(x => x.TipoDePersonal).Include(x => x.Planilla)
+            .FirstAsync(x => x.Id == id, ct);
+        return Catalogo.Personal(p, conJefe: false);
+    }
+
+    private UnprocessableEntityObjectResult Invalido(Dictionary<string, string[]> errores) =>
+        UnprocessableEntity(new { success = false, errors = errores.ToDictionary(x => x.Key.TrimStart('.'), x => x.Value) });
 
     private async Task<DirectorioPersonal.Instantanea?> Leer(CancellationToken ct)
     {

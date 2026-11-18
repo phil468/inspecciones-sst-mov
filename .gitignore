@@ -17,3 +17,7 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
+
+# Ejemplos reales del formato de inspección (tienen nombres, fotos y firmas): no se suben.
+/backend-net/src/Insst.Api/Recursos/Inpecciones Internas-Julio*.xlsx
+/public/Inpecciones Internas-Julio*.xlsx

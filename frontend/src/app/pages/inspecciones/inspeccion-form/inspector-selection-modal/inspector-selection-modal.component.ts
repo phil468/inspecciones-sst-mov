@@ -32,6 +32,13 @@ import {
   AsegurarAccesoResponse,
 } from '../../../../services/personal.service';
 import { NetworkService } from '../../../../services/network.service';
+import {
+  DirectorioService,
+  normalizarBusqueda,
+  PersonaDirectorio,
+} from '../../../../services/directorio.service';
+import { StorageService } from '../../../../services/storage.service';
+import { AuthService } from '../../../../services/auth.service';
 import { addIcons } from 'ionicons';
 import {
   closeOutline,
@@ -40,7 +47,12 @@ import {
   warningOutline,
   cloudOfflineOutline,
   checkmarkCircleOutline,
+  addCircleOutline,
+  personAddOutline,
 } from 'ionicons/icons';
+
+/** Permisos con los que el servidor deja registrar a alguien del directorio desde una inspección. */
+const PERMISOS_REGISTRAR = ['personal.create', 'inspecciones.create', 'inspecciones.update'];
 
 @Component({
   selector: 'app-inspector-selection-modal',
@@ -76,12 +88,25 @@ export class InspectorSelectionModalComponent implements OnInit {
   filtrarSoloInspectores: boolean = true;
   validarCorreoUsuario: boolean = true; // Activar validación de correo y usuario
   seleccionUnica: boolean = false; // Modo de selección única (solo un elemento)
+  /** Responsable, visores y responsables de levantamiento: también busca en el directorio de la empresa. */
+  buscarEnDirectorio = false;
+  /** Empresa de la inspección: con ella se registra a quien se agregue desde el directorio. */
+  empresaId: number | null = null;
 
   searchTerm = '';
   personalFiltrado: Personal[] = [];
   personalMostrado: Personal[] = [];
   itemsPorPagina = 20;
   isOnline = false;
+
+  // Resultados del directorio que aún no están registrados en la app
+  directorioResultados: PersonaDirectorio[] = [];
+  directorioOrigen: 'api' | 'local' | 'ninguno' = 'ninguno';
+  directorioMensaje = '';
+  buscandoDirectorio = false;
+  registrando: string | null = null; // documento que se está registrando
+  puedeRegistrar = false;
+  private turnoDirectorio = 0;
 
   constructor(
     private modalController: ModalController,
@@ -90,6 +115,9 @@ export class InspectorSelectionModalComponent implements OnInit {
     private toastController: ToastController,
     private personalService: PersonalService,
     private networkService: NetworkService,
+    private directorioService: DirectorioService,
+    private storageService: StorageService,
+    private authService: AuthService,
   ) {
     // Registrar iconos usados en el template
     addIcons({
@@ -99,10 +127,13 @@ export class InspectorSelectionModalComponent implements OnInit {
       'warning-outline': warningOutline,
       'cloud-offline-outline': cloudOfflineOutline,
       'checkmark-circle-outline': checkmarkCircleOutline,
+      'add-circle-outline': addCircleOutline,
+      'person-add-outline': personAddOutline,
     });
   }
 
   ngOnInit() {
+    this.puedeRegistrar = PERMISOS_REGISTRAR.some((p) => this.authService.hasPermission(p));
     // Verificar conectividad
     this.networkService.isOnline$.subscribe((status) => {
       this.isOnline = status;
@@ -162,6 +193,111 @@ export class InspectorSelectionModalComponent implements OnInit {
     // Reiniciar la lista mostrada
     this.personalMostrado = [];
     this.cargarMasPersonal();
+    void this.buscarDirectorio();
+  }
+
+  /** Clave de documento: sin espacios ni ceros a la izquierda (igual que el servidor). */
+  private claveDocumento(documento: string | null | undefined): string {
+    return normalizarBusqueda(documento).replace(/ /g, '').replace(/^0+/, '');
+  }
+
+  /**
+   * Busca el mismo texto en el directorio y deja solo a quienes no están registrados en la app
+   * (mismo DNI). Solo cuenta la última búsqueda, aunque las respuestas lleguen desordenadas.
+   */
+  private async buscarDirectorio(): Promise<void> {
+    const turno = ++this.turnoDirectorio;
+    if (!this.buscarEnDirectorio || normalizarBusqueda(this.searchTerm).length < 2) {
+      this.directorioResultados = [];
+      this.directorioMensaje = '';
+      this.buscandoDirectorio = false;
+      return;
+    }
+    this.buscandoDirectorio = true;
+    const r = await this.directorioService.buscar(this.searchTerm, 15);
+    if (turno !== this.turnoDirectorio) return;
+    const registrados = new Set(this.personalList.map((p) => this.claveDocumento(p.dni)).filter(Boolean));
+    this.directorioResultados = r.personas.filter((p) => !registrados.has(this.claveDocumento(p.documento)));
+    this.directorioOrigen = r.origen;
+    this.directorioMensaje = r.mensaje ?? '';
+    this.buscandoDirectorio = false;
+  }
+
+  nombreDirectorio(p: PersonaDirectorio): string {
+    return [p.nombres, p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' ');
+  }
+
+  detalleDirectorio(p: PersonaDirectorio): string {
+    return [`DNI ${p.documento}`, p.puesto, p.area, p.sede].filter(Boolean).join(' · ');
+  }
+
+  /**
+   * Registra en la app a una persona del directorio (con su cargo, área y sede, que se crean si no
+   * existen) y la deja seleccionada. Necesita conexión.
+   */
+  async agregarDelDirectorio(p: PersonaDirectorio): Promise<void> {
+    if (this.registrando) return;
+    if (!this.isOnline) {
+      await this.showToast('Necesitas conexión para registrar a una persona nueva.', 'warning');
+      return;
+    }
+    if (!this.puedeRegistrar) {
+      await this.showToast('No tienes permiso para registrar personal. Pídeselo a un administrador.', 'warning');
+      return;
+    }
+
+    const alerta = await this.alertController.create({
+      header: 'Registrar en la app',
+      subHeader: this.nombreDirectorio(p),
+      message:
+        `${this.detalleDirectorio(p)}. ` +
+        'Se registrará con los datos del directorio; si su cargo, área o sede no existen, se crearán.',
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: this.seleccionUnica ? 'Registrar y elegir' : 'Registrar y seleccionar', role: 'confirm' },
+      ],
+    });
+    await alerta.present();
+    if ((await alerta.onDidDismiss()).role !== 'confirm') return;
+
+    this.registrando = p.documento;
+    try {
+      const r = await this.directorioService.registrar(p.documento, this.empresaId);
+      const personal = r.personal as Personal;
+
+      // Guardar en el dispositivo: la persona y lo que se haya creado en los catálogos.
+      await this.storageService.savePersonal([personal]);
+      const tablas = { sede: 'fundos', cargo: 'cargos', area: 'areas' } as const;
+      for (const k of ['sede', 'cargo', 'area'] as const) {
+        const dato = r.catalogos?.[k];
+        if (dato?.item && dato.id != null) await this.storageService.guardarEnCatalogo(tablas[k], dato.item);
+      }
+
+      // personalList es la misma lista del formulario: así aparece también en los otros selectores.
+      const i = this.personalList.findIndex((x) => x.id === personal.id);
+      if (i >= 0) this.personalList[i] = personal;
+      else this.personalList.push(personal);
+      this.directorioResultados = this.directorioResultados.filter((x) => x.documento !== p.documento);
+
+      if (!this.isInspectorSeleccionado(personal.id)) this.toggleInspector(personal);
+      this.filterPersonal();
+      await this.showToast(
+        r.estado === 'existente'
+          ? `${this.getNombreCompleto(personal)} ya estaba registrado y quedó seleccionado.`
+          : `${this.getNombreCompleto(personal)} registrado y seleccionado.`,
+        'success',
+      );
+      // Responsable (uno solo): se confirma enseguida.
+      if (this.seleccionUnica) await this.confirmar();
+    } catch (error: any) {
+      const mensaje =
+        error?.error?.message ||
+        error?.error?.errors?.empresa_id?.[0] ||
+        'No se pudo registrar a la persona. Inténtalo de nuevo.';
+      await this.showToast(mensaje, 'danger');
+    } finally {
+      this.registrando = null;
+    }
   }
 
   ordenarPorSeleccionados() {

@@ -19,7 +19,9 @@ public class FuenteDirectorioFalsa(bool configurada = true) : IFuenteDirectorio
     [
         new("1", "00469781", "Pérez", "García", "Juan Carlos", "Supervisor", "Sede Norte", "SSOMAC", "VIGENTE", "jperez@empresa.test", "juan@personal.test", null),
         new("2", "70000002", "Quispe", "Mamani", "María", "Analista", "Sede Sur", "Logística", "VIGENTE", null, null, null),
-        new("3", "87654321", "Pereyra", "Luna", "Juana", "Técnico", "Sede Norte", "Taller", "VIGENTE", null, null, null),
+        new("3", "41234567", "Pereyra", "Luna", "Juana", "Técnico", "Sede Norte", "Taller", "VIGENTE", null, null, null),
+        // Solo para la prueba de registro desde una inspección (ninguna otra prueba la usa).
+        new("5", "45678123", "Rojas", "Paz", "Rosa", "Inspectora de calidad", "Sede Este", "Calidad", "VIGENTE", "rrojas@empresa.test", null, null),
         new("4", "071100009", "Cesado", "Reciente", "Pedro", "Operario", "Sede Sur", "Taller", "CESADO", null, null, new DateOnly(2026, 11, 15)),
     ];
 
@@ -74,7 +76,7 @@ public class BusquedaDirectorioTests
         var datos = Datos();
         Assert.Empty(DirectorioPersonal.Buscar(datos, "juan quispe", 10));
         // "pere" coincide con Pérez y Pereyra; "juana" es exacta solo para Pereyra.
-        Assert.Equal("87654321", DirectorioPersonal.Buscar(datos, "pere juana", 10).First().Documento);
+        Assert.Equal("41234567", DirectorioPersonal.Buscar(datos, "pere juana", 10).First().Documento);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public class DirectorioApiTests : IClassFixture<ApiConDirectorioFactory>
         var res = await Get("directorio/personal/paquete", token);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var json = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(3, json.GetProperty("personal").GetArrayLength());
+        Assert.Equal(4, json.GetProperty("personal").GetArrayLength());
         Assert.Equal("071100009", json.GetProperty("cesados")[0].GetString());
 
         var segunda = await Get("directorio/personal/paquete", token, res.Headers.ETag!.Tag);
@@ -255,12 +257,60 @@ public class DirectorioApiTests : IClassFixture<ApiConDirectorioFactory>
         Assert.False(scope.ServiceProvider.GetRequiredService<AppDbContext>().Cargos.Any(c => c.Name == $"Cargo {sufijo}"));
     }
 
+    private async Task<(HttpStatusCode Status, JsonElement Json)> Registrar(string token, object cuerpo)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/directorio/registrar") { Content = JsonContent.Create(cuerpo) };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var res = await _client.SendAsync(req);
+        return (res.StatusCode, await res.Content.ReadFromJsonAsync<JsonElement>());
+    }
+
+    [Fact]
+    public async Task Quien_arma_inspecciones_registra_a_una_persona_del_directorio_con_sus_catalogos()
+    {
+        long empresaId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Personal.IgnoreQueryFilters().Where(p => p.Dni == "45678123").ExecuteDeleteAsync();
+            empresaId = db.Empresas.Select(e => e.Id).First();
+        }
+        // El administrador de prueba solo tiene permisos de inspecciones (ni personal ni catálogos).
+        var admin = await Login(BaseDePruebaFixture.EmailAdmin);
+
+        var (status, json) = await Registrar(admin, new { documento = "45678123", empresa_id = empresaId });
+        Assert.Equal(HttpStatusCode.Created, status);
+        var data = json.GetProperty("data");
+        Assert.Equal("creado", data.GetProperty("estado").GetString());
+        var p = data.GetProperty("personal");
+        Assert.Equal("45678123", p.GetProperty("dni").GetString());
+        Assert.Equal("Rosa", p.GetProperty("nombres").GetString());
+        Assert.Equal("Rojas", p.GetProperty("apellido_paterno").GetString());
+        // Cargo, área y sede se crearon (o ya existían) aunque no tenga esos permisos.
+        var cargo = data.GetProperty("catalogos").GetProperty("cargo");
+        Assert.Contains(cargo.GetProperty("estado").GetString(), new[] { "creado", "existe", "reactivado" });
+        Assert.Equal(cargo.GetProperty("id").GetInt64(), p.GetProperty("cargo_id").GetInt64());
+        Assert.Equal(data.GetProperty("catalogos").GetProperty("area").GetProperty("id").GetInt64(), p.GetProperty("area_id").GetInt64());
+        Assert.Contains(data.GetProperty("catalogos").GetProperty("sede").GetProperty("estado").GetString(), new[] { "creado", "existe", "reactivado" });
+
+        // Otra vez (o con ceros a la izquierda): ya existe, no se duplica.
+        (status, json) = await Registrar(admin, new { documento = "045678123", empresa_id = empresaId });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("existente", json.GetProperty("data").GetProperty("estado").GetString());
+        Assert.Equal(p.GetProperty("id").GetInt64(), json.GetProperty("data").GetProperty("personal").GetProperty("id").GetInt64());
+
+        // Solo personas vigentes del directorio: ni cesados ni documentos inventados.
+        Assert.Equal(HttpStatusCode.NotFound, (await Registrar(admin, new { documento = "071100009" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Registrar(admin, new { documento = "11112222" })).Status);
+    }
+
     [Fact]
     public async Task Sin_permiso_de_personal_ni_inspecciones_responde_403()
     {
         var ana = await Login(BaseDePruebaFixture.EmailActivo);
         Assert.Equal(HttpStatusCode.Forbidden, (await Get("directorio/personal?q=juan", ana)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Get("directorio/personal/paquete", ana)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Registrar(ana, new { documento = "45678123" })).Status);
     }
 
     [Fact]
@@ -293,7 +343,7 @@ public class DirectorioApiTests : IClassFixture<ApiConDirectorioFactory>
             Assert.Equal(new DateOnly(2026, 11, 15), cesado.FechaCese);
             Assert.Equal(0, (await db.Personal.AsNoTracking().SingleAsync(p => p.Id == idVigente)).Cesado);
             // Nunca crea personal: Pedro existía; nadie más del directorio se agregó.
-            Assert.False(await db.Personal.AnyAsync(p => p.Dni == "87654321"));
+            Assert.False(await db.Personal.AnyAsync(p => p.Dni == "41234567"));
         }
     }
 }

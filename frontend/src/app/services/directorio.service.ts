@@ -180,6 +180,27 @@ export class DirectorioService {
   }
 
   /**
+   * Registra en la app a una persona del directorio (para elegirla en una inspección). Crea su
+   * cargo, área y sede si no existen. Si ya estaba registrada, la devuelve. Necesita conexión.
+   */
+  async registrar(documento: string, empresaId?: number | null): Promise<{
+    estado: 'creado' | 'restaurado' | 'existente';
+    personal: any;
+    catalogos: CatalogosDelDirectorio | null;
+  }> {
+    const r = await firstValueFrom(
+      this.http
+        .post<{ data: any }>(
+          `${environment.apiUrl}/directorio/registrar`,
+          { documento, empresa_id: empresaId ?? null },
+          { headers: this.cabeceras({ 'Content-Type': 'application/json' }) },
+        )
+        .pipe(timeout(20000)),
+    );
+    return r.data;
+  }
+
+  /**
    * Descarga el directorio para usarlo sin conexión, solo si cambió desde la última vez.
    * No lanza errores: si falla, se queda con la copia anterior.
    */

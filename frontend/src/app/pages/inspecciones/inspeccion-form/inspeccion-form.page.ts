@@ -1333,6 +1333,9 @@ export class InspeccionFormPage implements OnInit {
           ? [this.resultados[resultadoIndex].responsable!]
           : [],
         filtrarSoloInspectores: false, // Mostrar todo el personal
+        // También busca en el directorio de la empresa y permite registrar a quien falte.
+        buscarEnDirectorio: true,
+        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
         seleccionUnica: true, // Solo puede seleccionar un responsable
       },
     });
@@ -1369,6 +1372,9 @@ export class InspeccionFormPage implements OnInit {
         personalList: this.personalList,
         inspectoresSeleccionados: this.resultados[resultadoIndex].visores || [],
         filtrarSoloInspectores: false, // Mostrar todo el personal
+        // También busca en el directorio de la empresa y permite registrar a quien falte.
+        buscarEnDirectorio: true,
+        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
       },
     });
 
@@ -1436,6 +1442,9 @@ export class InspeccionFormPage implements OnInit {
         inspectoresSeleccionados:
           this.resultados[resultadoIndex].responsablesLevantamiento || [],
         filtrarSoloInspectores: false, // Mostrar todo el personal
+        // También busca en el directorio de la empresa y permite registrar a quien falte.
+        buscarEnDirectorio: true,
+        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
       },
     });
 
