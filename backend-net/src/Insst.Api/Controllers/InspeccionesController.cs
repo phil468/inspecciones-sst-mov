@@ -77,16 +77,8 @@ public class InspeccionesController(AppDbContext db) : ControllerBase
                             .ToList(),
                         r.Responsable == null ? null : new PersonaConCargo(r.Responsable.Id, r.Responsable.Nombres,
                             r.Responsable.ApellidoPaterno, r.Responsable.ApellidoMaterno, r.Responsable.CargoId),
-                        r.Visores.Where(v => v.Personal != null).OrderBy(v => v.Id)
-                            .Select(v => new PersonaDeResultadoDetalle(v.Personal!.Id, v.Personal.Nombres,
-                                v.Personal.ApellidoPaterno, v.Personal.ApellidoMaterno, v.Personal.CargoId,
-                                new PivotResultadoPersona(v.ResultadoId, v.PersonalId, v.CreatedAt, v.UpdatedAt, v.LocalId)))
-                            .ToList(),
-                        r.ResponsablesLevantamiento.Where(v => v.Personal != null).OrderBy(v => v.Id)
-                            .Select(v => new PersonaDeResultadoDetalle(v.Personal!.Id, v.Personal.Nombres,
-                                v.Personal.ApellidoPaterno, v.Personal.ApellidoMaterno, v.Personal.CargoId,
-                                new PivotResultadoPersona(v.ResultadoId, v.PersonalId, v.CreatedAt, v.UpdatedAt, v.LocalId)))
-                            .ToList(),
+                        // Visores y responsables de levantamiento ya no se usan (noviembre de 2026).
+                        new List<PersonaDeResultadoDetalle>(), new List<PersonaDeResultadoDetalle>(),
                         r.FotoFinalAprobador == null ? null : new PersonaConCargo(r.FotoFinalAprobador.Id,
                             r.FotoFinalAprobador.Nombres, r.FotoFinalAprobador.ApellidoPaterno,
                             r.FotoFinalAprobador.ApellidoMaterno, r.FotoFinalAprobador.CargoId),
@@ -94,6 +86,7 @@ public class InspeccionesController(AppDbContext db) : ControllerBase
                             r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno,
                             r.FotoInicialAprobador.ApellidoMaterno, r.FotoInicialAprobador.CargoId))
                     {
+                        FechaLimite = r.FechaLimite,
                         AreaId = r.AreaId,
                         Area = r.Area == null ? null : new AreaNombre(r.Area.Id, r.Area.Name),
                         Comentarios = r.Comentarios,

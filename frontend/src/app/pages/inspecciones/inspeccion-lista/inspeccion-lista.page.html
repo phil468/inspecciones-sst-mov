@@ -45,9 +45,9 @@
         placeholder="Estado"
         aria-label="Filtrar por estado">
         <ion-select-option value="all">Todos los estados</ion-select-option>
-        <ion-select-option value="Pendiente">Pendiente</ion-select-option>
-        <ion-select-option value="Cumplimiento">Cumplimiento</ion-select-option>
-        <ion-select-option value="Ejecutado">Ejecutado</ion-select-option>
+        <ion-select-option value="Abierto">Con hallazgos abiertos</ion-select-option>
+        <ion-select-option value="Vencido">Con hallazgos vencidos</ion-select-option>
+        <ion-select-option value="Cerrado">Cerradas</ion-select-option>
       </ion-select>
 
       <ion-button fill="clear" color="light" size="small" (click)="clearFilters()">
@@ -106,9 +106,9 @@
       <!-- <ion-icon name="business-outline" size="small" slot="start" color="primary"></ion-icon> -->
       
       <ion-label>
-        <h2>{{ inspeccion.numero_registro || 'No Definido' }}</h2>
+        <h2>{{ inspeccion.fundo?.nombre || 'Sin sede' }}</h2>
         <p>{{ inspeccion.empresa?.name || 'Sin empresa' }}</p>
-        <p>{{ inspeccion.fundo?.nombre || 'Sin sede' }}</p>
+        <p *ngIf="inspeccion.numero_registro">Registro: {{ inspeccion.numero_registro }}</p>
         <p>{{ inspeccion.area?.name || 'Sin área' }}</p>
         <p class="detail-text">
           <ion-icon name="calendar-outline"></ion-icon>

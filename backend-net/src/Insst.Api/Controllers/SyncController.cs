@@ -288,23 +288,15 @@ public class SyncController(AppDbContext db, IOptions<Microsoft.AspNetCore.Mvc.J
                 r.NivelRiesgo, r.AccionTomar, r.Estado, r.FechaCierre, r.RegistroFotograficoFinal,
                 r.FotoFinalEstado, r.FotoFinalComentario, r.FotoFinalAprobadorId, r.FotoFinalAprobadaAt,
                 r.Synced, r.SyncedAt, r.CreatedAt, r.UpdatedAt, r.DeletedAt,
-                r.Visores.Where(v => v.Personal != null).OrderBy(v => v.Id)
-                    .Select(v => new PersonaDeResultado(v.Personal!.Id, v.Personal.Nombres, v.Personal.ApellidoPaterno,
-                        v.Personal.ApellidoMaterno,
-                        new PivotResultadoPersona(v.ResultadoId, v.PersonalId, v.CreatedAt, v.UpdatedAt, v.LocalId)))
-                    .ToList(),
-                r.ResponsablesLevantamiento.Where(v => v.Personal != null).OrderBy(v => v.Id)
-                    .Select(v => new PersonaDeResultado(v.Personal!.Id, v.Personal.Nombres, v.Personal.ApellidoPaterno,
-                        v.Personal.ApellidoMaterno,
-                        new PivotResultadoPersona(v.ResultadoId, v.PersonalId, v.CreatedAt, v.UpdatedAt, v.LocalId)))
-                    .ToList(),
+                // Visores y responsables de levantamiento ya no se usan (noviembre de 2026): solo el responsable.
+                new List<PersonaDeResultado>(), new List<PersonaDeResultado>(),
                 r.Responsable == null ? null
                     : new PersonaMini(r.Responsable.Id, r.Responsable.Nombres, r.Responsable.ApellidoPaterno, r.Responsable.ApellidoMaterno),
                 r.FotoFinalAprobador == null ? null
                     : new PersonaMini(r.FotoFinalAprobador.Id, r.FotoFinalAprobador.Nombres, r.FotoFinalAprobador.ApellidoPaterno, r.FotoFinalAprobador.ApellidoMaterno),
                 r.FotoInicialAprobador == null ? null
                     : new PersonaMini(r.FotoInicialAprobador.Id, r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno, r.FotoInicialAprobador.ApellidoMaterno))
-                { AreaId = r.AreaId, Comentarios = r.Comentarios })
+                { FechaLimite = r.FechaLimite, AreaId = r.AreaId, Comentarios = r.Comentarios })
             .ToList(),
         i.ResponsableRegistro == null ? null : new ResponsableRegistroDto(
             i.ResponsableRegistro.Id, i.ResponsableRegistro.LocalId, i.ResponsableRegistro.InspeccionId,

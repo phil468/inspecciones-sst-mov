@@ -58,6 +58,16 @@ import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { InspeccionService } from '../../../services/inspeccion.service';
 import { ImageService } from '../../../services/image.service';
+import { PersonalService } from '../../../services/personal.service';
+import {
+  ESTADOS_HALLAZGO,
+  colorEstado,
+  estadoVisible,
+  formatoDia,
+  hoyLima,
+  normalizarEstado,
+  soloFecha,
+} from '../../../models/estados-hallazgo';
 import {
   Inspeccion,
   TipoInspeccion,
@@ -91,6 +101,8 @@ import {
   closeCircleOutline,
   closeCircle,
   time,
+  lockClosedOutline,
+  mailOutline,
 } from 'ionicons/icons';
 import { AreaSelectionModalComponent } from './area-selection-modal/area-selection-modal.component';
 import { InspectorSelectionModalComponent } from './inspector-selection-modal/inspector-selection-modal.component';
@@ -137,6 +149,9 @@ import { SignaturePadComponent } from '../../../components/signature-pad/signatu
   ],
 })
 export class InspeccionFormPage implements OnInit {
+  static readonly OBJETIVO_POR_DEFECTO =
+    'Verificar el cumplimiento de las normas, reglamentos y procedimientos de seguridad';
+
   inspeccionForm!: FormGroup;
   empresas: Empresa[] = [];
   areas: Area[] = [];
@@ -151,12 +166,12 @@ export class InspeccionFormPage implements OnInit {
 
   tiposInspeccion: TipoInspeccion[] = ['Planeada', 'No Planeada', 'Gerencia', 'Comité SST', 'Otro'];
   nivelesRiesgo: NivelRiesgo[] = ['Alto', 'Medio', 'Bajo'];
-  estadosResultado: EstadoResultado[] = [
-    'Buena Práctica',
-    'Cumplimiento',
-    'Pendiente',
-    'Ejecutado',
-  ];
+  estadosResultado: EstadoResultado[] = ESTADOS_HALLAZGO;
+  readonly hoy = hoyLima();
+  readonly formatoDia = formatoDia;
+
+  /** Hallazgos que ya estaban cerrados en el servidor: solo el administrador los modifica. */
+  private cerradosEnServidor = new Set<string>();
 
   // Arrays para gestionar selecciones múltiples
   areasSeleccionadas: Area[] = [];
@@ -187,6 +202,7 @@ export class InspeccionFormPage implements OnInit {
     private alertController: AlertController,
     private actionSheetController: ActionSheetController,
     private modalController: ModalController,
+    private personalService: PersonalService,
   ) {
     addIcons({
       'save-outline': saveOutline,
@@ -208,6 +224,8 @@ export class InspeccionFormPage implements OnInit {
       'close-circle-outline': closeCircleOutline,
       'close-circle': closeCircle,
       time: time,
+      'lock-closed-outline': lockClosedOutline,
+      'mail-outline': mailOutline,
     });
   }
 
@@ -255,10 +273,9 @@ export class InspeccionFormPage implements OnInit {
     return this.perfil === 'administrador' && this.inspeccionForm?.get('tipo_inspeccion')?.value === 'Planeada';
   }
 
-  /** El inspector solo ve la vigencia cuando la inspección ya la tiene (asignada por otro). */
+  /** La vigencia es para asignar inspecciones: solo la ven el administrador y el supervisor. */
   get mostrarVigencia(): boolean {
-    if (this.perfil !== 'inspector') return true;
-    return !!this.inspeccionForm?.get('vigencia_desde')?.value;
+    return this.perfil !== 'inspector';
   }
 
   private async aplicarReglasDeRol(): Promise<void> {
@@ -335,10 +352,9 @@ export class InspeccionFormPage implements OnInit {
       vigencia_desde: [now],
       vigencia_hasta: [now],
       zona_inspeccionada: [''],
-      numero_registro: ['', Validators.required],
       fecha_hora_inspeccion: [now],
       comentario: [''],
-      objetivo: [''],
+      objetivo: [this.isEditMode ? '' : InspeccionFormPage.OBJETIVO_POR_DEFECTO],
       descripcion_causa: [''],
       conclusiones_recomendaciones: [''],
     });
@@ -425,6 +441,12 @@ export class InspeccionFormPage implements OnInit {
         this.areas = await this.databaseService.getAreas();
         this.sedes = await this.databaseService.getFundos();
         this.personalList = await this.databaseService.personal.toArray();
+      }
+      // Con una sola empresa registrada, se elige sola.
+      if (!this.isEditMode && this.empresas.length === 1 && !this.inspeccionForm.get('empresa_id')?.value) {
+        this.inspeccionForm.patchValue({ empresa_id: this.empresas[0].id });
+        this.inspeccionForm.markAsPristine();
+        this.hasUnsavedChanges = false;
       }
     } catch (error) {
       console.error('Error al cargar catálogos:', error);
@@ -554,7 +576,6 @@ export class InspeccionFormPage implements OnInit {
           vigencia_desde: normalizarFecha(inspeccion.vigencia_desde),
           vigencia_hasta: normalizarFecha(inspeccion.vigencia_hasta),
           zona_inspeccionada: inspeccion.zona_inspeccionada,
-          numero_registro: inspeccion.numero_registro,
           fecha_hora_inspeccion: normalizarFecha(
             inspeccion.fecha_hora_inspeccion,
           ),
@@ -613,19 +634,10 @@ export class InspeccionFormPage implements OnInit {
 
         // Normalizar resultados: convertir snake_case a camelCase
         this.resultados = resultadosRaw.map((resultado: any) => {
-          // Normalizar responsables_levantamiento → responsablesLevantamiento
-          if (
-            resultado.responsables_levantamiento &&
-            !resultado.responsablesLevantamiento
-          ) {
-            resultado.responsablesLevantamiento =
-              resultado.responsables_levantamiento;
-          }
-
-          // Normalizar visores
-          if (!resultado.visores) {
-            resultado.visores = [];
-          }
+          // Estados anteriores (Pendiente, Ejecutado...) → Abierto / Cerrado.
+          resultado.estado = normalizarEstado(resultado.estado);
+          resultado.fecha_limite = soloFecha(resultado.fecha_limite);
+          resultado.fecha_cierre = soloFecha(resultado.fecha_cierre);
 
           // Normalizar fotoFinalAprobador
           if (resultado.foto_final_aprobador && !resultado.fotoFinalAprobador) {
@@ -640,16 +652,12 @@ export class InspeccionFormPage implements OnInit {
             resultado.fotoInicialAprobador = resultado.foto_inicial_aprobador;
           }
 
-          // Normalizar fecha_cierre (quitar microsegundos extra)
-          if (resultado.fecha_cierre) {
-            resultado.fecha_cierre = resultado.fecha_cierre.replace(
-              /(\.[0-9]{3})[0-9]*Z$/,
-              '$1Z',
-            );
-          }
-
           return resultado;
         });
+        this.cerradosEnServidor = new Set(
+          this.resultados.filter((r) => r.id && r.estado === 'Cerrado').map((r) => r.local_id),
+        );
+        if (this.inspeccionCerrada) this.bloquearFormulario();
       }
     } catch (error) {
       console.error('Error al cargar inspección:', error);
@@ -686,6 +694,12 @@ export class InspeccionFormPage implements OnInit {
       return false;
     }
 
+    const errorHallazgos = this.errorDeHallazgos();
+    if (errorHallazgos) {
+      await this.showToast(errorHallazgos, 'warning');
+      return false;
+    }
+
     const errorPlanificacion = this.errorDePlanificacion(this.inspeccionForm.getRawValue());
     if (errorPlanificacion) {
       await this.showToast(errorPlanificacion, 'warning');
@@ -713,10 +727,7 @@ export class InspeccionFormPage implements OnInit {
             : uuidv4(),
         user_id: user?.id || 0,
         empresa_id: formData.empresa_id,
-        area_id:
-          this.areasSeleccionadas.length > 0
-            ? this.areasSeleccionadas[0].id
-            : null, // Compatibilidad: usar primera área o null
+        area_id: this.areasDeLosHallazgos()[0]?.id ?? null, // compatibilidad: la primera área
         tipo_inspeccion: formData.tipo_inspeccion,
         tipo_inspeccion_otro: formData.tipo_inspeccion_otro,
         vigencia_desde: formData.vigencia_desde,
@@ -729,7 +740,8 @@ export class InspeccionFormPage implements OnInit {
         // Datos de inspección
         fundo_id: formData.fundo_id || null,
         zona_inspeccionada: formData.zona_inspeccionada,
-        numero_registro: formData.numero_registro,
+        // Ya no se pide: se conserva el de las inspecciones anteriores.
+        numero_registro: this.inspeccionOriginal?.numero_registro,
         fecha_hora_inspeccion: formData.fecha_hora_inspeccion,
         comentario: formData.comentario,
         objetivo: formData.objetivo,
@@ -830,7 +842,8 @@ export class InspeccionFormPage implements OnInit {
         .delete();
     }
 
-    // 1. Guardar áreas seleccionadas
+    // 1. Áreas de la inspección: las de sus hallazgos (la sección "Áreas inspeccionadas" ya no se muestra).
+    this.areasSeleccionadas = this.areasDeLosHallazgos();
     const inspeccionAreas: InspeccionArea[] = this.areasSeleccionadas.map(
       (area) => ({
         local_id: uuidv4(),
@@ -865,23 +878,6 @@ export class InspeccionFormPage implements OnInit {
         ...r,
         inspeccion_id: inspeccionIndexedDBId,
       };
-
-      // Limpiar visores: copiar objetos completos válidos
-      if (r.visores && Array.isArray(r.visores)) {
-        resultadoLimpio.visores = r.visores
-          .filter((v) => v && v.id !== undefined)
-          .map((v) => ({ ...v }));
-      }
-
-      // Limpiar responsablesLevantamiento: copiar objetos completos válidos
-      if (
-        r.responsablesLevantamiento &&
-        Array.isArray(r.responsablesLevantamiento)
-      ) {
-        resultadoLimpio.responsablesLevantamiento = r.responsablesLevantamiento
-          .filter((rl) => rl && rl.id !== undefined)
-          .map((rl) => ({ ...rl }));
-      }
 
       return resultadoLimpio;
     });
@@ -991,6 +987,23 @@ export class InspeccionFormPage implements OnInit {
     }
   }
 
+  /** Áreas distintas de los hallazgos, en orden de aparición. */
+  private areasDeLosHallazgos(): Area[] {
+    const ids = [...new Set(this.resultados.map((r) => r.area_id).filter((id): id is number => id != null))];
+    const areas = ids.map((id) => this.areas.find((a) => a.id === id)).filter((a): a is Area => !!a);
+    // Inspecciones anteriores sin área por hallazgo: se conservan sus áreas.
+    return areas.length > 0 ? areas : this.areasSeleccionadas;
+  }
+
+  areaEnLista(areaId: number): boolean {
+    return this.areasFiltradas.some((a) => a.id === areaId);
+  }
+
+  /** Nombre del área de un hallazgo (también si el área ya no está activa). */
+  nombreArea(areaId?: number | null): string {
+    return areaId == null ? '' : (this.areas.find((a) => a.id === areaId)?.name ?? '');
+  }
+
   getAreasSeleccionadasText(): string {
     if (this.areasSeleccionadas.length === 0) {
       return 'Seleccionar Áreas';
@@ -1078,18 +1091,13 @@ export class InspeccionFormPage implements OnInit {
       inspeccion_id: 0, // Se asignará al guardar
       descripcion: '',
       nivel_riesgo: 'Medio',
-      estado: 'Pendiente',
+      estado: 'Abierto',
       synced: false,
       responsable_id: undefined,
       responsable: undefined,
-      visores: [],
-      responsablesLevantamiento: [],
-      // Con una sola área en la inspección, el hallazgo es de esa área.
-      area_id: this.areasSeleccionadas.length === 1 ? this.areasSeleccionadas[0].id : undefined,
+      // El área se completa con la del responsable al elegirlo.
+      area_id: undefined,
     };
-
-    // Calcular fecha límite automática según nivel de riesgo
-    this.calcularFechaLimite(nuevoResultado);
 
     this.resultados.push(nuevoResultado);
     this.markUnsavedChanges();
@@ -1132,16 +1140,12 @@ export class InspeccionFormPage implements OnInit {
         this.markUnsavedChanges();
         await this.showToast('Foto inicial capturada', 'success');
       } else {
+        // En el formulario, la foto final la toma el inspector para cerrar el hallazgo en el momento.
+        // El responsable sube la suya desde "Mis inspecciones".
         resultado.registro_fotografico_final = imageData;
-        resultado.foto_final_estado = 'pendiente';
+        resultado.foto_final_estado = undefined;
         this.markUnsavedChanges();
-
-        // Si el resultado ya está guardado en el servidor (tiene ID), subir la foto inmediatamente
-        if (resultado.id && this.isOnline) {
-          await this.subirFotoFinalAlServidor(resultado, imageData);
-        } else {
-          await this.showToast('Foto final capturada', 'success');
-        }
+        await this.showToast('Foto final capturada', 'success');
       }
     } catch (error: any) {
       console.error('Error al capturar foto:', error);
@@ -1154,49 +1158,6 @@ export class InspeccionFormPage implements OnInit {
       } else {
         await this.showToast('Error al capturar foto', 'danger');
       }
-    }
-  }
-
-  async subirFotoFinalAlServidor(
-    resultado: ResultadoInspeccion,
-    imageData: string,
-  ) {
-    const loading = await this.loadingController.create({
-      message: 'Subiendo foto...',
-    });
-    await loading.present();
-
-    try {
-      const response = await this.apiService.post(
-        `/resultados/${resultado.id}/foto-final`,
-        { foto: imageData },
-      );
-
-      if (response && response.success) {
-        // Actualizar el resultado con la ruta del servidor
-        resultado.registro_fotografico_final =
-          response.data?.registro_fotografico_final;
-        resultado.foto_final_estado = 'pendiente';
-
-        // Sincronizar la inspección a IndexedDB
-        if (this.inspeccionOriginal?.id) {
-          await this.syncService.syncInspeccionFromServer(
-            this.inspeccionOriginal.id,
-          );
-        }
-
-        await this.showToast(
-          'Foto subida. Esperando validación del inspector.',
-          'success',
-        );
-      } else {
-        await this.showToast('Error al subir la foto', 'danger');
-      }
-    } catch (error: any) {
-      console.error('Error al subir foto:', error);
-      await this.showToast(error.message || 'Error al subir la foto', 'danger');
-    } finally {
-      await loading.dismiss();
     }
   }
 
@@ -1229,87 +1190,139 @@ export class InspeccionFormPage implements OnInit {
     }
   }
 
-  /**
-   * Obtener días de plazo según nivel de riesgo
-   */
-  getDiasPlazo(nivel: NivelRiesgo): number {
-    switch (nivel) {
-      case 'Alto':
-        return 2; // 48 horas = 2 días
-      case 'Medio':
-        return 7;
-      case 'Bajo':
-        return 15;
-      default:
-        return 7;
-    }
-  }
-
-  /**
-   * Calcular fecha límite automática según nivel de riesgo
-   */
-  calcularFechaLimite(resultado: ResultadoInspeccion): void {
-    // Solo calcular automáticamente si está en Pendiente
-    if (resultado.estado === 'Pendiente') {
-      const fechaInspeccion = this.inspeccionForm.get(
-        'fecha_hora_inspeccion',
-      )?.value;
-      const fechaBase = fechaInspeccion
-        ? new Date(fechaInspeccion)
-        : new Date();
-      const diasPlazo = this.getDiasPlazo(resultado.nivel_riesgo);
-
-      const fechaLimite = new Date(fechaBase);
-      fechaLimite.setDate(fechaLimite.getDate() + diasPlazo);
-
-      resultado.fecha_cierre = fechaLimite.toISOString();
-    }
-  }
-
-  /**
-   * Evento cuando cambia el nivel de riesgo
-   */
-  onNivelRiesgoChange(resultado: ResultadoInspeccion): void {
-    this.calcularFechaLimite(resultado);
+  /** La fecha límite la escribe el inspector; el plazo por nivel de riesgo es solo una guía. */
+  onNivelRiesgoChange(_resultado: ResultadoInspeccion): void {
     this.markUnsavedChanges();
   }
 
   /**
-   * Evento cuando cambia el estado
+   * Cerrado en el momento: pide la foto final (la toma el inspector). Si vuelve a Abierto, se
+   * descarta la foto que se había tomado en este formulario.
    */
-  onEstadoChange(resultado: ResultadoInspeccion): void {
-    // Buena Práctica, Cumplimiento y Ejecutado: fecha = fecha de inspección
-    if (
-      resultado.estado === 'Buena Práctica' ||
-      resultado.estado === 'Cumplimiento' ||
-      resultado.estado === 'Ejecutado'
-    ) {
-      const fechaInspeccion = this.inspeccionForm.get(
-        'fecha_hora_inspeccion',
-      )?.value;
-      resultado.fecha_cierre = fechaInspeccion
-        ? fechaInspeccion
-        : new Date().toISOString();
-    } else {
-      // Pendiente: recalcular fecha límite según nivel de riesgo
-      this.calcularFechaLimite(resultado);
-    }
+  async onEstadoChange(resultado: ResultadoInspeccion): Promise<void> {
     this.markUnsavedChanges();
+    if (resultado.estado === 'Cerrado' && !resultado.registro_fotografico_final) {
+      await this.openPhotoSourceModal(resultado, 'final');
+    } else if (resultado.estado === 'Abierto' && resultado.registro_fotografico_final?.startsWith('data:')) {
+      resultado.registro_fotografico_final = undefined;
+    }
+  }
+
+  /** Abierto con la fecha límite pasada se muestra como Vencido. */
+  estadoDe(resultado: ResultadoInspeccion): string {
+    return estadoVisible(resultado);
+  }
+
+  colorDe(resultado: ResultadoInspeccion): string {
+    return colorEstado(estadoVisible(resultado));
+  }
+
+  /** Cerrado en el servidor: solo el administrador lo modifica (o lo reabre). */
+  hallazgoBloqueado(resultado: ResultadoInspeccion): boolean {
+    return !this.authService.isAdmin() && this.cerradosEnServidor.has(resultado.local_id);
+  }
+
+  /** Todos sus hallazgos están cerrados: ya no se edita (salvo el administrador). */
+  get inspeccionCerrada(): boolean {
+    return (
+      this.isEditMode &&
+      !this.authService.isAdmin() &&
+      this.resultados.length > 0 &&
+      this.resultados.every((r) => this.cerradosEnServidor.has(r.local_id))
+    );
+  }
+
+  private bloquearFormulario(): void {
+    this.inspeccionForm.disable({ emitEvent: false });
+  }
+
+  /** Mensaje si algún hallazgo no cumple las reglas de estado, o null si está bien. */
+  private errorDeHallazgos(): string | null {
+    for (let i = 0; i < this.resultados.length; i++) {
+      const r = this.resultados[i];
+      if (this.hallazgoBloqueado(r)) continue;
+      if (r.estado === 'Cerrado' && !r.registro_fotografico_final) {
+        return `El hallazgo #${i + 1} está Cerrado: toma la foto final (levantamiento).`;
+      }
+      if (r.estado === 'Abierto' && !soloFecha(r.fecha_limite)) {
+        return `Indica la fecha límite del hallazgo #${i + 1}.`;
+      }
+    }
+    return null;
+  }
+
+  onFechaLimiteChange(resultado: ResultadoInspeccion): void {
+    resultado.fecha_limite = soloFecha(resultado.fecha_limite);
+    this.markUnsavedChanges();
+  }
+
+  /**
+   * Cambia el correo del responsable (necesita conexión). Si el correo lo usa otra persona (correo
+   * compartido), al confirmar pasa a esta y la otra deja de recibir avisos.
+   */
+  async editarCorreoResponsable(resultado: ResultadoInspeccion, evento?: Event): Promise<void> {
+    evento?.stopPropagation();
+    const persona = resultado.responsable;
+    if (!persona?.id) return;
+    if (!this.isOnline) {
+      await this.showToast('Necesitas conexión para cambiar el correo', 'warning');
+      return;
+    }
+    const alerta = await this.alertController.create({
+      header: 'Correo para avisos',
+      subHeader: this.getNombrePersonal(persona),
+      message: 'A este correo llegarán los avisos de sus hallazgos.',
+      inputs: [{ name: 'correo', type: 'email', placeholder: 'correo@empresa.com', value: persona.correo_empresa ?? '' }],
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Guardar', role: 'confirm' },
+      ],
+    });
+    await alerta.present();
+    const { role, data } = await alerta.onDidDismiss();
+    const correo = (data?.values?.correo ?? '').trim();
+    if (role !== 'confirm' || !correo) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+      await this.showToast('Ingresa un correo válido', 'warning');
+      return;
+    }
+    await this.guardarCorreo(persona, correo, false);
+  }
+
+  private async guardarCorreo(persona: Personal, correo: string, forzar: boolean): Promise<void> {
+    const loading = await this.loadingController.create({ message: 'Guardando correo...' });
+    await loading.present();
+    try {
+      const r: any = await this.personalService.asegurarAccesoSistema(persona.id!, correo, forzar);
+      persona.correo_empresa = correo;
+      await this.databaseService.personal.update(persona.id!, { correo_empresa: correo } as any);
+      for (const otro of r?.data?.correo_liberado_en ?? []) {
+        await this.databaseService.personal.update(otro, { correo_empresa: undefined } as any);
+      }
+      await loading.dismiss();
+      await this.showToast(r?.message || 'Correo actualizado', 'success');
+    } catch (error: any) {
+      await loading.dismiss();
+      if (error?.status === 409 && error?.error?.error_code === 'CORREO_EN_USO') {
+        const actual = error.error?.data?.usuario_existente?.personal_actual ?? 'otra persona';
+        const confirmar = await this.alertController.create({
+          header: 'Correo compartido',
+          message: `"${correo}" ya está asignado a ${actual}. Si continúas, el correo pasará a ${this.getNombrePersonal(persona)} y ${actual} dejará de recibir los avisos.`,
+          buttons: [
+            { text: 'Cancelar', role: 'cancel' },
+            { text: 'Reasignar', role: 'confirm' },
+          ],
+        });
+        await confirmar.present();
+        if ((await confirmar.onDidDismiss()).role === 'confirm') await this.guardarCorreo(persona, correo, true);
+        return;
+      }
+      await this.showToast(error?.message || 'No se pudo guardar el correo', 'danger');
+    }
   }
 
   getEstadoColor(estado: EstadoResultado): string {
-    switch (estado) {
-      case 'Buena Práctica':
-        return 'success';
-      case 'Cumplimiento':
-        return 'primary';
-      case 'Pendiente':
-        return 'warning';
-      case 'Ejecutado':
-        return 'tertiary';
-      default:
-        return 'medium';
-    }
+    return colorEstado(estado);
   }
 
   getNombrePersonal(personal: Personal | undefined): string {
@@ -1348,6 +1361,8 @@ export class InspeccionFormPage implements OnInit {
       const nuevoResponsable = data.inspectores[0];
       this.resultados[resultadoIndex].responsable = nuevoResponsable;
       this.resultados[resultadoIndex].responsable_id = nuevoResponsable.id;
+      // El área del hallazgo es la del responsable (se puede cambiar).
+      if (nuevoResponsable.area_id) this.resultados[resultadoIndex].area_id = nuevoResponsable.area_id;
       // Forzar detección de cambios reasignando el array
       this.resultados = [...this.resultados];
       this.markUnsavedChanges();
@@ -1355,106 +1370,6 @@ export class InspeccionFormPage implements OnInit {
       // Si deseleccionó todo, limpiar el responsable
       this.resultados[resultadoIndex].responsable = undefined;
       this.resultados[resultadoIndex].responsable_id = undefined;
-      this.resultados = [...this.resultados];
-      this.markUnsavedChanges();
-    }
-  }
-
-  async seleccionarVisores(resultadoIndex: number) {
-    if (!this.inspeccionForm.get('empresa_id')?.value) {
-      await this.showToast('Primero selecciona una empresa', 'warning');
-      return;
-    }
-
-    const modal = await this.modalController.create({
-      component: InspectorSelectionModalComponent,
-      componentProps: {
-        personalList: this.personalList,
-        inspectoresSeleccionados: this.resultados[resultadoIndex].visores || [],
-        filtrarSoloInspectores: false, // Mostrar todo el personal
-        // También busca en el directorio de la empresa y permite registrar a quien falte.
-        buscarEnDirectorio: true,
-        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
-      },
-    });
-
-    await modal.present();
-    const { data } = await modal.onWillDismiss();
-
-    if (data && data.inspectores) {
-      this.resultados[resultadoIndex].visores = data.inspectores;
-      // Forzar detección de cambios
-      this.resultados = [...this.resultados];
-      this.markUnsavedChanges();
-    }
-  }
-
-  // Obtener lista de nombres de visores para un resultado
-  getVisoresNombresLista(resultado: ResultadoInspeccion): string {
-    if (!resultado.visores || resultado.visores.length === 0) return '';
-    return resultado.visores
-      .map((v: any) => {
-        // Puede ser Personal directamente o ResultadoVisor con personal anidado
-        if (v.nombres) {
-          return this.getNombrePersonal(v as Personal);
-        } else if (v.personal) {
-          return this.getNombrePersonal(v.personal);
-        }
-        return '';
-      })
-      .filter((n: string) => n)
-      .join(', ');
-  }
-
-  // Obtener lista de nombres de responsables de levantamiento para un resultado
-  getResponsablesLevantamientoNombresLista(
-    resultado: ResultadoInspeccion,
-  ): string {
-    if (
-      !resultado.responsablesLevantamiento ||
-      resultado.responsablesLevantamiento.length === 0
-    )
-      return '';
-    return resultado.responsablesLevantamiento
-      .map((r: any) => {
-        // Puede ser Personal directamente o ResultadoResponsableLevantamiento con personal anidado
-        if (r.nombres) {
-          return this.getNombrePersonal(r as Personal);
-        } else if (r.personal) {
-          return this.getNombrePersonal(r.personal);
-        }
-        return '';
-      })
-      .filter((n: string) => n)
-      .join(', ');
-  }
-
-  async seleccionarResponsablesLevantamiento(resultadoIndex: number) {
-    if (!this.inspeccionForm.get('empresa_id')?.value) {
-      await this.showToast('Primero selecciona una empresa', 'warning');
-      return;
-    }
-
-    const modal = await this.modalController.create({
-      component: InspectorSelectionModalComponent,
-      componentProps: {
-        personalList: this.personalList,
-        inspectoresSeleccionados:
-          this.resultados[resultadoIndex].responsablesLevantamiento || [],
-        filtrarSoloInspectores: false, // Mostrar todo el personal
-        // También busca en el directorio de la empresa y permite registrar a quien falte.
-        buscarEnDirectorio: true,
-        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
-      },
-    });
-
-    await modal.present();
-    const { data } = await modal.onWillDismiss();
-
-    if (data && data.inspectores) {
-      this.resultados[resultadoIndex].responsablesLevantamiento =
-        data.inspectores;
-      // Forzar detección de cambios
       this.resultados = [...this.resultados];
       this.markUnsavedChanges();
     }
@@ -1471,16 +1386,7 @@ export class InspeccionFormPage implements OnInit {
   }
 
   puedeSubirFotoFinal(resultado: ResultadoInspeccion): boolean {
-    // Puede subir foto final si es responsable de levantamiento o inspector
-    const currentUser = this.authService.currentUserValue;
-    if (!currentUser) return false;
-
-    const esResponsableLevantamiento =
-      resultado.responsablesLevantamiento?.some(
-        (resp) => resp.id === currentUser.personal_id,
-      );
-
-    return this.esInspector || esResponsableLevantamiento || false;
+    return !this.hallazgoBloqueado(resultado) && resultado.estado === 'Cerrado';
   }
 
   async aprobarFoto(
@@ -1542,6 +1448,12 @@ export class InspeccionFormPage implements OnInit {
           if (accion === 'aprobar' && currentUser) {
             resultado.foto_final_aprobada_at = new Date().toISOString();
             resultado.foto_final_aprobador_id = currentUser.personal_id;
+          }
+          if (accion === 'aprobar') {
+            // Aprobada la foto, el hallazgo queda Cerrado.
+            resultado.estado = 'Cerrado';
+            resultado.fecha_cierre = hoyLima();
+            this.cerradosEnServidor.add(resultado.local_id);
           }
         }
 

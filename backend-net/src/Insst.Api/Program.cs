@@ -72,6 +72,8 @@ builder.Services.AddSingleton<Insst.Api.Services.Directorio.DirectorioPersonal>(
 builder.Services.AddScoped<Insst.Api.Services.Directorio.CatalogosDelDirectorio>();
 builder.Services.AddSingleton<Insst.Api.Services.Directorio.SincronizacionCesados>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.SincronizacionCesados>());
+builder.Services.AddSingleton<Insst.Api.Services.Directorio.ImportacionCatalogos>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.ImportacionCatalogos>());
 builder.Services.AddSingleton<ColaCorreos>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ColaCorreos>());
 // Login con Microsoft: el state y la clave de sesión de un solo uso viven en la caché distribuida.
@@ -135,7 +137,9 @@ builder.Services.AddAuthorization();
 // Mismos orígenes que config/cors.php del backend Laravel.
 var origenes = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
-    p.WithOrigins(origenes).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    p.WithOrigins(origenes).AllowAnyHeader().AllowAnyMethod().AllowCredentials()
+        // El nombre del Excel (fecha, hora de Lima y sede) va en Content-Disposition.
+        .WithExposedHeaders("Content-Disposition")));
 
 // Controladores MVC que devuelven JSON en snake_case, igual que la API de Laravel,
 // para que la app Ionic funcione sin cambios.

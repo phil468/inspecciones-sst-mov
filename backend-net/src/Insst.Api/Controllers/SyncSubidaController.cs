@@ -103,7 +103,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                         {
                             local_id = d.LocalId,
                             server_id = existente.Id,
-                            message = $"Conflicto: la inspección {existente.NumeroRegistro} en el servidor es más reciente",
+                            message = "Conflicto: la inspección en el servidor es más reciente",
                             conflict = true,
                             server_version = existente.Version,
                             server_updated_at = existente.UpdatedAt is { } su ? Fechas.IsoUtc(su) : null,
@@ -112,10 +112,28 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                         continue;
                     }
 
-                    var errorHallazgos = await HallazgosDeOtraInspeccionAsync(d, existente.Id, ct);
+                    var errorHallazgos = await HallazgosDeOtraInspeccionAsync(d, existente.Id, ct)
+                        ?? await CerradosSinFotoAsync(d, existente.Id, ct);
                     if (errorHallazgos is not null)
                     {
                         conError.Add(new { local_id = d.LocalId, server_id = existente.Id, message = errorHallazgos });
+                        continue;
+                    }
+
+                    // Con todos sus hallazgos cerrados, la inspección ya no se edita (salvo el administrador).
+                    // Solo se aceptan las firmas que faltaban.
+                    if (perfil != Perfil.Administrador && await EstaCerradaAsync(existente.Id, ct))
+                    {
+                        if (await GuardarFirmasFaltantesAsync(existente, d, ct))
+                        {
+                            MarcarCambio(existente);
+                            await GuardarConFechaAsync(existente, DateTime.UtcNow, ct);
+                            sincronizados.Add(new { local_id = d.LocalId, server_id = existente.Id, version = existente.Version, message = "La inspección está cerrada: solo se guardaron las firmas" });
+                        }
+                        else
+                        {
+                            conError.Add(new { local_id = d.LocalId, server_id = existente.Id, message = MensajeCerrada, locked = true });
+                        }
                         continue;
                     }
 
@@ -135,10 +153,17 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                             (tipoPrevio, otroPrevio, desdePrevio, hastaPrevio);
                     d = ajustada;
                     MarcarCambio(existente);
-                    await GuardarRelacionesAsync(existente, d, ct);
+                    var bloqueados = await GuardarRelacionesAsync(existente, d, perfil == Perfil.Administrador, personalId, ct);
                     await GuardarConFechaAsync(existente, d.UpdatedAt is { } cliente ? Fechas.Utc(cliente) : DateTime.UtcNow, ct);
 
-                    sincronizados.Add(new { local_id = d.LocalId, server_id = existente.Id, version = existente.Version, message = "Inspección actualizada exitosamente" });
+                    sincronizados.Add(new
+                    {
+                        local_id = d.LocalId, server_id = existente.Id, version = existente.Version,
+                        message = bloqueados > 0
+                            ? $"Inspección actualizada. {bloqueados} hallazgo(s) cerrado(s) no se modificaron."
+                            : "Inspección actualizada exitosamente",
+                        hallazgos_bloqueados = bloqueados,
+                    });
                     continue;
                 }
 
@@ -148,7 +173,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                     continue;
                 }
 
-                var errorNueva = await HallazgosDeOtraInspeccionAsync(d, null, ct);
+                var errorNueva = await HallazgosDeOtraInspeccionAsync(d, null, ct) ?? await CerradosSinFotoAsync(d, null, ct);
                 if (errorNueva is not null)
                 {
                     conError.Add(new { local_id = d.LocalId, message = errorNueva });
@@ -169,7 +194,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 MarcarCambio(nueva);
                 db.Inspecciones.Add(nueva);
                 await db.SaveChangesAsync(ct);
-                await GuardarRelacionesAsync(nueva, d, ct);
+                await GuardarRelacionesAsync(nueva, d, perfil == Perfil.Administrador, personalId, ct);
                 await GuardarConFechaAsync(nueva, d.UpdatedAt is { } up ? Fechas.Muro(up) : DateTime.UtcNow, ct);
 
                 sincronizados.Add(new { local_id = d.LocalId, server_id = nueva.Id, version = nueva.Version, message = "Inspección sincronizada exitosamente" });
@@ -366,15 +391,19 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
 
     private sealed record InspectorRecibido(long PersonalId, bool TraeFecha, DateOnly? FechaFirma, bool TraeFirma, string? FirmaDigital);
 
+    /// <summary>
+    /// TraeFechaLimite: la app la envió (aunque sea vacía). La fecha de cierre no se recibe: la pone
+    /// el servidor al cerrar. Visores y responsables de levantamiento ya no se reciben.
+    /// </summary>
     private sealed record HallazgoRecibido(
         string LocalId, string Descripcion, string NivelRiesgo, string Estado, string? AccionTomar,
-        DateOnly? FechaCierre, string? FotoInicial, string? FotoFinal, long? ResponsableId,
-        bool TraeArea, long? AreaId, bool TraeComentarios, string? Comentarios, List<long>? Visores, List<long>? ResponsablesLevantamiento, Entrada Entrada);
+        bool TraeFechaLimite, DateOnly? FechaLimite, string? FotoInicial, string? FotoFinal, long? ResponsableId,
+        bool TraeArea, long? AreaId, bool TraeComentarios, string? Comentarios, Entrada Entrada);
 
     private sealed record InspeccionRecibida(
         string LocalId, long? EmpresaId, long? AreaId, long? FundoId, string TipoInspeccion, string? TipoInspeccionOtro,
         DateTimeOffset? VigenciaDesde, DateTimeOffset? VigenciaHasta, string? RazonSocial, string? Ruc,
-        string? Domicilio, string? ActividadEconomica, string? ZonaInspeccionada, string NumeroRegistro,
+        string? Domicilio, string? ActividadEconomica, string? ZonaInspeccionada, string? NumeroRegistro,
         DateTimeOffset FechaHoraInspeccion, string? Comentario, string? Objetivo, string? DescripcionCausa,
         string? ConclusionesRecomendaciones, DateTimeOffset? CreatedAt, DateTimeOffset? UpdatedAt, long? Version,
         List<long>? Areas, List<InspectorRecibido>? Inspectores, List<HallazgoRecibido>? Resultados, Entrada Entrada);
@@ -410,16 +439,22 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             if (lid is not null && !r.EsUuid(lid)) r.Error("local_id", "El campo local_id debe ser un UUID.");
             var nivel = r.Texto("nivel_riesgo", requerido: true);
             if (nivel is not null && !Valores.NivelesRiesgo.Contains(nivel)) r.Error("nivel_riesgo", "El nivel de riesgo no es válido.");
-            var estado = r.Texto("estado") ?? "Pendiente";
-            if (!Valores.EstadosResultado.Contains(estado)) r.Error("estado", "El estado no es válido.");
-            var cierre = r.Fecha("fecha_cierre");
-            return new HallazgoRecibido(lid ?? "", r.Texto("descripcion", requerido: true) ?? "", nivel ?? "", estado,
-                r.Texto("accion_tomar"), cierre is { } c ? Fechas.Dia(c) : null,
+            // Acepta también los estados anteriores (Pendiente, Ejecutado...) de versiones viejas de la app.
+            var estado = EstadosHallazgo.Normalizar(r.Texto("estado"));
+            if (estado is null) r.Error("estado", "El estado no es válido.");
+            var traeLimite = r.Tiene("fecha_limite");
+            var limite = r.Fecha("fecha_limite");
+            // Una app anterior manda el plazo en fecha_cierre.
+            if (!traeLimite && estado == Valores.Abierto && r.Tiene("fecha_cierre"))
+            {
+                limite = r.Fecha("fecha_cierre");
+                traeLimite = true;
+            }
+            return new HallazgoRecibido(lid ?? "", r.Texto("descripcion", requerido: true) ?? "", nivel ?? "",
+                estado ?? Valores.Abierto, r.Texto("accion_tomar"), traeLimite, limite is { } l ? Fechas.Dia(l) : null,
                 r.Texto("registro_fotografico_inicial"), r.Texto("registro_fotografico_final"),
                 r.Entero("responsable_id"), r.Tiene("area_id"), r.Entero("area_id"),
-                r.Tiene("comentarios"), r.Texto("comentarios", max: 2000), IdsDePersonal(r, "visores"),
-                IdsDePersonal(r, r.Tiene("responsablesLevantamiento") ? "responsablesLevantamiento" : "responsables_levantamiento"),
-                r);
+                r.Tiene("comentarios"), r.Texto("comentarios", max: 2000), r);
         }).ToList();
 
         return new InspeccionRecibida(
@@ -427,22 +462,10 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             e.Texto("tipo_inspeccion_otro"), e.Fecha("vigencia_desde"), e.Fecha("vigencia_hasta"),
             e.Texto("razon_social", max: 250), e.Texto("ruc", max: 11), e.Texto("domicilio"),
             e.Texto("actividad_economica", max: 250), e.Texto("zona_inspeccionada"),
-            e.Texto("numero_registro", requerido: true, max: 100) ?? "",
+            e.Texto("numero_registro", max: 100),
             e.Fecha("fecha_hora_inspeccion", requerido: true) ?? default, e.Texto("comentario"), e.Texto("objetivo"),
             e.Texto("descripcion_causa"), e.Texto("conclusiones_recomendaciones"), e.Fecha("created_at"),
             e.Fecha("updated_at"), e.Entero("version"), areas, inspectores, resultados, e);
-    }
-
-    /// <summary>Visores y responsables llegan como [{ personal_id }], [{ id }] o [id].</summary>
-    private static List<long>? IdsDePersonal(Entrada r, string campo)
-    {
-        if (!r.Tiene(campo)) return null;
-        var lista = r.Lista(campo);
-        if (lista is null) return null;
-        return lista.Select(x => x.Objeto.ValueKind == JsonValueKind.Object
-                ? x.Entero("personal_id") ?? x.Entero("id")
-                : x.Objeto.ValueKind == JsonValueKind.Number && x.Objeto.TryGetInt64(out var n) ? n : null)
-            .Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
     }
 
     /// <summary>Equivalente a las reglas "exists" de Laravel, consultando cada tabla una sola vez.</summary>
@@ -455,8 +478,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         var fundos = await Existentes(db.Fundos, datos.Select(d => d.FundoId), ct);
         var personas = datos.SelectMany(d =>
             (d.Inspectores ?? []).Select(i => (long?)i.PersonalId)
-            .Concat((d.Resultados ?? []).SelectMany(r =>
-                new[] { r.ResponsableId }.Concat((r.Visores ?? []).Concat(r.ResponsablesLevantamiento ?? []).Select(p => (long?)p)))));
+            .Concat((d.Resultados ?? []).Select(r => r.ResponsableId)));
         var personal = await Existentes(db.Personal, personas, ct);
 
         foreach (var d in datos)
@@ -473,8 +495,6 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             {
                 if (r.ResponsableId is { } rid && !personal.Contains(rid)) r.Entrada.Error("responsable_id", "El responsable seleccionado no existe.");
                 if (r.AreaId is { } rar && !areas.Contains(rar)) r.Entrada.Error("area_id", "El área seleccionada no existe.");
-                if ((r.Visores ?? []).Concat(r.ResponsablesLevantamiento ?? []).Any(p => !personal.Contains(p)))
-                    r.Entrada.Error("visores", "Alguna persona seleccionada no existe.");
             }
         }
     }
@@ -496,6 +516,57 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             ? await mismos.AnyAsync(r => r.InspeccionId != id, ct)
             : await mismos.AnyAsync(ct);
         return ajeno ? "Algún hallazgo enviado pertenece a otra inspección" : null;
+    }
+
+    private const string MensajeCerrada =
+        "La inspección está cerrada: todos sus hallazgos están cerrados. Solo un administrador puede modificarla.";
+
+    /// <summary>Tiene hallazgos y todos están cerrados.</summary>
+    private async Task<bool> EstaCerradaAsync(long inspeccionId, CancellationToken ct)
+    {
+        var hallazgos = db.ResultadosInspeccion.Where(r => r.InspeccionId == inspeccionId);
+        return await hallazgos.AnyAsync(ct) && await hallazgos.AllAsync(r => r.Estado == Valores.Cerrado, ct);
+    }
+
+    /// <summary>
+    /// Un hallazgo que pasa a Cerrado necesita la foto final (la toma el inspector en el momento).
+    /// No se exige a los que ya estaban cerrados en el servidor (datos anteriores sin foto).
+    /// </summary>
+    private async Task<string?> CerradosSinFotoAsync(InspeccionRecibida d, long? inspeccionId, CancellationToken ct)
+    {
+        var resultados = d.Resultados ?? [];
+        if (!resultados.Any(r => r.Estado == Valores.Cerrado && string.IsNullOrEmpty(r.FotoFinal))) return null;
+        var yaCerrados = inspeccionId is { } id
+            ? (await db.ResultadosInspeccion.Where(r => r.InspeccionId == id && r.Estado == Valores.Cerrado)
+                .Select(r => r.LocalId).ToListAsync(ct)).ToHashSet()
+            : [];
+        for (var i = 0; i < resultados.Count; i++)
+        {
+            var r = resultados[i];
+            if (r.Estado == Valores.Cerrado && string.IsNullOrEmpty(r.FotoFinal) && !yaCerrados.Contains(r.LocalId))
+                return $"El hallazgo #{i + 1} está Cerrado: falta la foto final (levantamiento).";
+        }
+        return null;
+    }
+
+    /// <summary>En una inspección cerrada solo se guardan las firmas de inspectores que aún no firmaron.</summary>
+    private async Task<bool> GuardarFirmasFaltantesAsync(Inspeccion inspeccion, InspeccionRecibida d, CancellationToken ct)
+    {
+        var recibidas = (d.Inspectores ?? []).Where(i => i.TraeFirma && !string.IsNullOrEmpty(i.FirmaDigital)).ToList();
+        if (recibidas.Count == 0) return false;
+        var sinFirma = await db.InspeccionInspectores
+            .Where(x => x.InspeccionId == inspeccion.Id && (x.FirmaDigital == null || x.FirmaDigital == ""))
+            .ToListAsync(ct);
+        var cambios = false;
+        foreach (var inspector in sinFirma)
+        {
+            var firma = recibidas.FirstOrDefault(r => r.PersonalId == inspector.PersonalId);
+            if (firma is null) continue;
+            inspector.FirmaDigital = firma.FirmaDigital;
+            inspector.FechaFirma = firma.FechaFirma ?? EstadosHallazgo.HoyLima();
+            cambios = true;
+        }
+        return cambios;
     }
 
     // ---------------------------------------------------------------- Reglas por rol
@@ -574,7 +645,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         i.Domicilio = d.Domicilio;
         i.ActividadEconomica = d.ActividadEconomica;
         i.ZonaInspeccionada = d.ZonaInspeccionada;
-        i.NumeroRegistro = d.NumeroRegistro;
+        if (d.NumeroRegistro is not null) i.NumeroRegistro = d.NumeroRegistro; // ya no se pide; se conserva el anterior
         i.FechaHoraInspeccion = Fechas.Muro(d.FechaHoraInspeccion);
         i.Comentario = d.Comentario;
         i.Objetivo = d.Objetivo;
@@ -602,7 +673,8 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.UpdatedAt, updatedAt), ct);
     }
 
-    private async Task GuardarRelacionesAsync(Inspeccion inspeccion, InspeccionRecibida d, CancellationToken ct)
+    /// <summary>Devuelve cuántos hallazgos cerrados se dejaron sin cambios (solo el administrador los edita).</summary>
+    private async Task<int> GuardarRelacionesAsync(Inspeccion inspeccion, InspeccionRecibida d, bool esAdmin, long? personalId, CancellationToken ct)
     {
         // 1. Áreas: se reemplazan.
         if (d.Areas is not null)
@@ -637,11 +709,13 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         }
 
         // 3. Hallazgos: se eliminan los que el usuario quitó y se actualizan o crean los demás.
-        if (d.Resultados is null) return;
+        //    Un hallazgo cerrado no se modifica ni se elimina, salvo que lo haga el administrador.
+        if (d.Resultados is null) return 0;
 
         var recibidos = d.Resultados.Select(r => r.LocalId).ToList();
         var quitados = db.ResultadosInspeccion.IgnoreQueryFilters()
-            .Where(r => r.InspeccionId == inspeccion.Id && !recibidos.Contains(r.LocalId));
+            .Where(r => r.InspeccionId == inspeccion.Id && !recibidos.Contains(r.LocalId)
+                && (esAdmin || r.Estado != Valores.Cerrado || r.DeletedAt != null));
         await db.ResultadoVisores.IgnoreQueryFilters().Where(v => quitados.Any(q => q.Id == v.ResultadoId)).ExecuteDeleteAsync(ct);
         await db.ResultadoResponsablesLevantamiento.IgnoreQueryFilters().Where(v => quitados.Any(q => q.Id == v.ResultadoId)).ExecuteDeleteAsync(ct);
         await db.ResultadoResponsables.IgnoreQueryFilters().Where(v => quitados.Any(q => q.Id == v.ResultadoId)).ExecuteDeleteAsync(ct);
@@ -651,6 +725,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         var existentes = await db.ResultadosInspeccion.IgnoreQueryFilters()
             .Where(r => r.InspeccionId == inspeccion.Id).ToDictionaryAsync(r => r.LocalId, ct);
 
+        var bloqueados = 0;
         foreach (var h in d.Resultados)
         {
             existentes.TryGetValue(h.LocalId, out var resultado);
@@ -660,42 +735,55 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 db.ResultadosInspeccion.Add(resultado);
                 existentes[h.LocalId] = resultado;
             }
+            else if (resultado.DeletedAt is null && resultado.Estado == Valores.Cerrado && !esAdmin)
+            {
+                bloqueados++;
+                continue;
+            }
 
+            var eraCerrado = resultado.Id != 0 && resultado.DeletedAt is null && resultado.Estado == Valores.Cerrado;
+            var fotoFinalAnterior = resultado.RegistroFotograficoFinal;
             resultado.DeletedAt = null;
             resultado.Descripcion = h.Descripcion;
             resultado.NivelRiesgo = h.NivelRiesgo;
             resultado.Estado = h.Estado;
             resultado.AccionTomar = h.AccionTomar;
-            resultado.FechaCierre = h.FechaCierre;
+            if (h.TraeFechaLimite) resultado.FechaLimite = h.FechaLimite;
             resultado.RegistroFotograficoInicial = await FotoAsync(h.FotoInicial, resultado.RegistroFotograficoInicial,
                 "inspecciones/fotos_iniciales", "inicial_" + h.LocalId, ct);
             resultado.RegistroFotograficoFinal = await FotoAsync(h.FotoFinal, resultado.RegistroFotograficoFinal,
                 "inspecciones/fotos_finales", "final_" + h.LocalId, ct);
             resultado.ResponsableId = h.ResponsableId;
+
+            if (h.Estado == Valores.Cerrado && !eraCerrado)
+            {
+                // Cerrado en el momento: la foto final la tomó el inspector, que lo aprueba al guardar.
+                resultado.FechaCierre = EstadosHallazgo.HoyLima();
+                resultado.FotoFinalEstado = "aprobada";
+                resultado.FotoFinalComentario = null;
+                resultado.FotoFinalAprobadorId = personalId;
+                resultado.FotoFinalAprobadaAt = DateTime.UtcNow;
+            }
+            else if (h.Estado == Valores.Abierto)
+            {
+                if (eraCerrado || resultado.RegistroFotograficoFinal != fotoFinalAnterior)
+                {
+                    // Reapertura (solo el administrador) o foto final nueva: la foto queda por revisar.
+                    resultado.FotoFinalEstado = string.IsNullOrEmpty(resultado.RegistroFotograficoFinal) ? null : "pendiente";
+                    resultado.FotoFinalAprobadorId = null;
+                    resultado.FotoFinalAprobadaAt = null;
+                }
+                resultado.FechaCierre = null;
+            }
             // Solo si la app los manda: una versión anterior de la app no los borra.
             if (h.TraeArea) resultado.AreaId = h.AreaId;
             if (h.TraeComentarios) resultado.Comentarios = h.Comentarios;
             resultado.Synced = true;
             resultado.SyncedAt = DateTime.UtcNow;
-
-            await db.SaveChangesAsync(ct); // para tener el id de los hallazgos nuevos
-
-            if (h.Visores is not null)
-            {
-                await db.ResultadoVisores.IgnoreQueryFilters().Where(v => v.ResultadoId == resultado.Id).ExecuteDeleteAsync(ct);
-                foreach (var p in h.Visores)
-                    db.ResultadoVisores.Add(new ResultadoVisor { LocalId = Guid.NewGuid().ToString(), ResultadoId = resultado.Id, PersonalId = p });
-            }
-
-            if (h.ResponsablesLevantamiento is not null)
-            {
-                await db.ResultadoResponsablesLevantamiento.IgnoreQueryFilters().Where(v => v.ResultadoId == resultado.Id).ExecuteDeleteAsync(ct);
-                foreach (var p in h.ResponsablesLevantamiento)
-                    db.ResultadoResponsablesLevantamiento.Add(new ResultadoResponsableLevantamiento { LocalId = Guid.NewGuid().ToString(), ResultadoId = resultado.Id, PersonalId = p });
-            }
         }
 
         await db.SaveChangesAsync(ct);
+        return bloqueados;
     }
 
     /// <summary>

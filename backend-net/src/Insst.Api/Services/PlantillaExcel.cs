@@ -51,7 +51,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         var i = await db.Inspecciones.AsNoTracking().Where(x => x.Id == inspeccionId)
             .Select(x => new
             {
-                x.Id, x.NumeroRegistro, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica, x.FundoId,
+                x.Id, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica, x.FundoId,
                 x.FechaHoraInspeccion, x.TipoInspeccion, x.TipoInspeccionOtro, x.Objetivo, x.DescripcionCausa,
                 x.ConclusionesRecomendaciones,
                 Empresa = x.Empresa == null ? null : new { x.Empresa.RazonSocial, x.Empresa.Ruc, x.Empresa.Domicilio, x.Empresa.ActividadEconomica },
@@ -74,11 +74,13 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
                 },
                 Resultados = x.Resultados.OrderBy(r => r.Id).Select(r => new
                 {
-                    r.Descripcion, r.NivelRiesgo, r.AccionTomar, r.Estado, r.FechaCierre, r.Comentarios,
+                    r.Descripcion, r.NivelRiesgo, r.AccionTomar, r.Estado, r.FechaLimite, r.Comentarios,
                     r.RegistroFotograficoInicial, r.RegistroFotograficoFinal,
                     Area = r.Area == null ? null : r.Area.Name,
                     Responsable = r.Responsable == null ? null
                         : new Persona(r.Responsable.Name, r.Responsable.Nombres, r.Responsable.ApellidoPaterno, r.Responsable.ApellidoMaterno),
+                    PuestoResponsable = r.Responsable == null || r.Responsable.Cargo == null ? null : r.Responsable.Cargo.Name,
+                    AreaResponsable = r.Responsable == null || r.Responsable.Area == null ? null : r.Responsable.Area.Name,
                 }).ToList(),
             })
             .AsSplitQuery()
@@ -135,7 +137,9 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
                 hoja.Cell("R11").Style.Alignment.ShrinkToFit = true;
                 break;
         }
-        if (i.FechaHoraInspeccion is { } fecha)
+        // La fecha se guarda en UTC; el formato va siempre en hora de Lima.
+        DateTime? fechaLima = i.FechaHoraInspeccion is { } utc ? EstadosHallazgo.Lima(utc) : null;
+        if (fechaLima is { } fecha)
         {
             Texto(hoja, "T8", fecha.ToString("hh:mm tt", Cultura));
             Texto(hoja, "U8", fecha.ToString("dd/MM/yyyy", Cultura));
@@ -147,19 +151,23 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         var n = i.Resultados.Count;
         if (n > 1) AgregarFilasDeHallazgos(hoja, filaHallazgo, n - 1);
         var areasInspeccion = i.Areas.Count > 0 ? string.Join(", ", i.Areas) : i.Area;
+        var hoy = EstadosHallazgo.HoyLima();
         for (var k = 0; k < n; k++)
         {
             var r = i.Resultados[k];
             var fila = filaHallazgo + k;
             Numero(hoja, $"A{fila}", k + 1);
-            // Los hallazgos anteriores al formato no tienen área propia: se usa la de la inspección.
-            Texto(hoja, $"B{fila}", r.Area ?? areasInspeccion);
+            // El área es la del responsable; los hallazgos sin área propia usan esa o, si no, la de la inspección.
+            Texto(hoja, $"B{fila}", r.Area ?? r.AreaResponsable ?? areasInspeccion);
             Texto(hoja, $"C{fila}", r.Descripcion);
             NivelDeRiesgo(hoja.Cell($"I{fila}"), r.NivelRiesgo);
             Texto(hoja, $"J{fila}", r.AccionTomar);
-            Texto(hoja, $"L{fila}", r.Responsable?.Completo());
-            Texto(hoja, $"N{fila}", r.FechaCierre?.ToString("dd/MM/yyyy", Cultura));
-            Texto(hoja, $"T{fila}", TextoEstado(r.Estado));
+            // RESPONSABLE DE LA IMPLEMENTACIÓN: "Nombre - Puesto".
+            Texto(hoja, $"L{fila}", r.Responsable is null ? null
+                : string.IsNullOrWhiteSpace(r.PuestoResponsable) ? r.Responsable.Completo()
+                : $"{r.Responsable.Completo()} - {r.PuestoResponsable.Trim()}");
+            Texto(hoja, $"N{fila}", r.FechaLimite?.ToString("dd/MM/yyyy", Cultura));
+            Texto(hoja, $"T{fila}", EstadosHallazgo.Mostrar(r.Estado, r.FechaLimite, hoy).ToUpperInvariant());
             Texto(hoja, $"U{fila}", r.Comentarios);
             imagenes.Add(new Imagen($"F{fila}:H{fila}", r.RegistroFotograficoInicial));
             imagenes.Add(new Imagen($"P{fila}:S{fila}", r.RegistroFotograficoFinal));
@@ -189,16 +197,24 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
 
         using var salida = new MemoryStream();
         libro.SaveAs(salida);
-        var numero = string.IsNullOrEmpty(i.NumeroRegistro) ? i.Id.ToString(Cultura) : i.NumeroRegistro;
-        var limpio = string.Concat(numero.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '"' ? '_' : c));
-        return (salida.ToArray(), $"inspeccion_{limpio}.xlsx");
+        return (salida.ToArray(), NombreArchivo(fechaLima, sede?.Nombre, i.Id));
     }
 
-    /// <summary>
-    /// Estado tal como lo maneja la app. El formato pide ABIERTO / CERRADO: la equivalencia con los
-    /// estados actuales queda pendiente de la reunión con el usuario.
-    /// </summary>
-    private static string? TextoEstado(string? estado) => estado?.ToUpperInvariant();
+    /// <summary>inspeccion_2026-11-27_09-30_Chilca.xlsx (fecha y hora de Lima). Sin fecha: inspeccion_{id}.</summary>
+    public static string NombreArchivo(DateTime? fechaLima, string? sede, long id)
+    {
+        var partes = new List<string> { "inspeccion" };
+        if (fechaLima is { } f)
+        {
+            partes.Add(f.ToString("yyyy-MM-dd", Cultura));
+            partes.Add(f.ToString("HH-mm", Cultura));
+        }
+        else partes.Add(id.ToString(Cultura));
+        if (!string.IsNullOrWhiteSpace(sede)) partes.Add(sede.Trim());
+        var nombre = string.Join('_', partes);
+        var invalidos = Path.GetInvalidFileNameChars();
+        return string.Concat(nombre.Select(c => invalidos.Contains(c) || c is '"' ? '_' : c)) + ".xlsx";
+    }
 
     /// <summary>ALTO rojo con letra blanca, MEDIO amarillo y BAJO verde, como el formato.</summary>
     private static void NivelDeRiesgo(IXLCell celda, string? nivel)

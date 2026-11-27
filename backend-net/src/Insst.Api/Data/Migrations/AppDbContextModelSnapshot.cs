@@ -1305,6 +1305,10 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("fecha_cierre");
 
+                    b.Property<DateOnly?>("FechaLimite")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_limite");
+
                     b.Property<DateTime?>("FotoFinalAprobadaAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("foto_final_aprobada_at");
@@ -1398,7 +1402,7 @@ namespace Insst.Api.Data.Migrations
 
                     b.ToTable("resultados_inspeccion", t =>
                         {
-                            t.HasCheckConstraint("CK_resultados_estado", "estado IN (N'Pendiente', N'En Proceso', N'Ejecutado', N'Cerrado', N'Cumplimiento', N'Buena Práctica')");
+                            t.HasCheckConstraint("CK_resultados_estado", "estado IN (N'Abierto', N'Cerrado')");
 
                             t.HasCheckConstraint("CK_resultados_foto_final_estado", "foto_final_estado IS NULL OR foto_final_estado IN (N'pendiente', N'aprobada', N'rechazada')");
 

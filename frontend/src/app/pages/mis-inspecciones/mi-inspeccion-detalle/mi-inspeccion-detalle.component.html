@@ -25,7 +25,7 @@
     <ion-card>
       <ion-card-header>
         <ion-card-subtitle>{{ inspeccion.tipo_inspeccion }} | Empresa: {{ inspeccion.empresa?.name }}</ion-card-subtitle>
-        <ion-card-title>Registro: {{ inspeccion.numero_registro || 'N/A' }}</ion-card-title>
+        <ion-card-title>{{ inspeccion.fundo?.nombre || 'Inspección' }} · {{ formatDateTime(inspeccion.fecha_hora_inspeccion) }}</ion-card-title>
       </ion-card-header>
       <ion-card-content>
         <ion-item lines="none">
@@ -34,7 +34,6 @@
             <p><strong>Sede:</strong> {{ inspeccion.fundo?.nombre || 'N/A' }}</p>
              <!-- área -->
             <p><strong>Área:</strong> {{ inspeccion.area?.name || 'N/A' }}</p>
-            <!-- <p><strong>Número de registro:</strong> {{ inspeccion.numero_registro || 'N/A' }}</p> -->
             <p><strong>Fecha:</strong> {{ formatDateTime(inspeccion.fecha_hora_inspeccion) }}</p>
           </ion-label>
         </ion-item>
@@ -58,8 +57,8 @@
       <ion-card-header>
         <ion-row class="ion-align-items-center">
           <ion-col size="8">
-            <ion-badge [color]="getEstadoColor(resultado.estado)">
-              {{ resultado.estado }}
+            <ion-badge [color]="getEstadoColor(estadoDe(resultado))">
+              {{ estadoDe(resultado) }}
             </ion-badge>
             <ion-chip *ngIf="resultado.miRol" [color]="getRolColor(resultado.miRol)" size="small">
               {{ getRolTexto(resultado.miRol) }}
@@ -76,6 +75,10 @@
       <ion-card-content>
         <!-- Descripción -->
         <p class="descripcion">{{ resultado.descripcion }}</p>
+        <p class="fechas-hallazgo">
+          <small *ngIf="resultado.fecha_limite">Fecha límite: <strong>{{ formatoDia(resultado.fecha_limite) }}</strong></small>
+          <small *ngIf="resultado.fecha_cierre"> · Cerrado el {{ formatoDia(resultado.fecha_cierre) }}</small>
+        </p>
 
         <!-- Acción a tomar -->
         <div class="accion-tomar" *ngIf="resultado.accion_tomar">
@@ -111,7 +114,7 @@
 
           <!-- Foto Final / Levantamiento -->
            <!-- si es diferente de cumplimiento -->
-          <ion-col size="6" *ngIf="resultado.estado !== 'Cumplimiento'">
+          <ion-col size="6">
             <div class="foto-container">
               <ion-label><strong>Foto Levantamiento</strong></ion-label>
               
@@ -154,7 +157,7 @@
 
         <!-- Acciones -->
         <div class="acciones">
-          <!-- Botón para subir foto (responsable de levantamiento) -->
+          <!-- Botón para subir foto (responsable del hallazgo) -->
           <ion-button 
             *ngIf="resultado.puedeSubirFoto" 
             expand="block" 
@@ -180,15 +183,6 @@
             </ion-col>
           </ion-row>
 
-          <!-- Mensaje informativo para visor -->
-          <ion-item *ngIf="resultado.miRol === 'visor'" lines="none" class="visor-message">
-            <ion-icon name="eye-outline" slot="start" color="secondary"></ion-icon>
-            <ion-label class="ion-text-wrap">
-              <ion-text color="secondary">
-                <small>Tienes acceso de solo lectura a este resultado.</small>
-              </ion-text>
-            </ion-label>
-          </ion-item>
 
           <!-- Mensaje cuando está en revisión (solo si hay foto subida) -->
           <ion-item *ngIf="resultado.registro_fotografico_final && resultado.foto_final_estado === 'pendiente' && !resultado.puedeValidar" lines="none" class="revision-message">

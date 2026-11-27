@@ -27,6 +27,8 @@ public class OpcionesDirectorio
     public int MinutosEnMemoria { get; set; } = 10;
     /// <summary>Cada cuánto se marcan como cesados en la app los cesados recientes. 0 = nunca.</summary>
     public int MinutosEntreCesados { get; set; } = 60;
+    /// <summary>Cada cuántas horas se importan al catálogo las sedes y áreas nuevas del directorio. 0 = nunca.</summary>
+    public int HorasEntreImportaciones { get; set; } = 24;
     public int SegundosConsulta { get; set; } = 30;
 }
 

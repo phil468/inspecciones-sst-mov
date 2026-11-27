@@ -21,6 +21,7 @@ import {
   checkmarkCircleOutline,
   closeCircleOutline,
   businessOutline,
+  cloudDownloadOutline,
 } from 'ionicons/icons';
 
 @Component({
@@ -49,6 +50,7 @@ export class AreasListaPage implements OnInit {
     private alertController: AlertController,
   ) {
     addIcons({
+      cloudDownloadOutline,
       addOutline,
       searchOutline,
       createOutline,
@@ -74,6 +76,21 @@ export class AreasListaPage implements OnInit {
     this.networkService.isOnline$.subscribe((status: boolean) => {
       this.isOnline = status;
     });
+  }
+
+  /** Crea las áreas que usa el personal vigente del directorio (.31) y aún no están en el catálogo. */
+  async actualizarDesdeDirectorio() {
+    const loading = await this.loadingController.create({ message: 'Consultando el directorio...' });
+    await loading.present();
+    try {
+      const r: any = await this.apiService.post('/directorio/importar-catalogos', { catalogo: 'areas', empresa_id: this.empresaFiltro !== 'all' ? Number(this.empresaFiltro) : undefined });
+      await loading.dismiss();
+      await this.showToast(r?.message || 'Catálogo actualizado', 'success');
+      await this.loadAreas();
+    } catch (error: any) {
+      await loading.dismiss();
+      await this.showToast(error?.message || 'No se pudo consultar el directorio', 'danger');
+    }
   }
 
   async loadEmpresas() {

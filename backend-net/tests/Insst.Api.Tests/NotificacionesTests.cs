@@ -56,7 +56,7 @@ public class ApiNotificacionesFactory : ApiSinLimiteFactory
 
 /// <summary>
 /// Rosa crea las inspecciones. Pedro es responsable (con correo, usuario y un dispositivo push),
-/// Vera es visora (con correo, sin usuario) y Lino es responsable de levantamiento sin correo.
+/// Vera es responsable del segundo hallazgo (con correo, sin usuario); Lino no tiene correo.
 /// </summary>
 [Collection("api")]
 public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
@@ -101,7 +101,7 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
         }
     }
 
-    private async Task<(long Id, string LocalId)> CrearAsync(string estado = "Pendiente", string? fotoFinalEstado = null,
+    private async Task<(long Id, string LocalId)> CrearAsync(string estado = "Abierto", string? fotoFinalEstado = null,
         string descripcion = "Extintor <b>vencido</b>")
     {
         using var scope = _factory.Services.CreateScope();
@@ -109,7 +109,6 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
         var rosa = await db.Users.SingleAsync(u => u.Email == EmailRosa);
         var pedro = await db.Personal.SingleAsync(p => p.Dni == "55500001");
         var vera = await db.Personal.SingleAsync(p => p.Dni == "55500002");
-        var lino = await db.Personal.SingleAsync(p => p.Dni == "55500003");
 
         var inspeccion = new Inspeccion
         {
@@ -122,8 +121,12 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
                 {
                     LocalId = Guid.NewGuid().ToString(), Descripcion = descripcion, NivelRiesgo = "Alto",
                     Estado = estado, FotoFinalEstado = fotoFinalEstado, ResponsableId = pedro.Id,
-                    Visores = [new ResultadoVisor { LocalId = Guid.NewGuid().ToString(), PersonalId = vera.Id }],
-                    ResponsablesLevantamiento = [new ResultadoResponsableLevantamiento { LocalId = Guid.NewGuid().ToString(), PersonalId = lino.Id }],
+                    FechaLimite = new DateOnly(2026, 11, 14),
+                },
+                new ResultadoInspeccion
+                {
+                    LocalId = Guid.NewGuid().ToString(), Descripcion = descripcion + " (2)", NivelRiesgo = "Bajo",
+                    Estado = estado, FotoFinalEstado = fotoFinalEstado, ResponsableId = vera.Id,
                 },
             ],
         };
@@ -188,15 +191,18 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
 
         bool DeEsta(MimeMessage m) => m.HtmlBody!.Contains($"/mis-inspecciones/{id}\"");
         var correo = Assert.Single(_factory.Correo.Para(CorreoPedro), DeEsta);
-        Assert.Contains("⚠ Resultados Pendientes - Empresa de prueba", correo.Subject);
-        Assert.StartsWith("NOT-", correo.Subject);
+        Assert.Equal("⚠ Hallazgos Pendientes - Empresa de prueba · 07/11/2026", correo.Subject);
         var html = correo.HtmlBody!;
         Assert.Contains("Hola <strong>Pedro Ríos</strong>", html);
         Assert.Contains("Extintor &lt;b&gt;vencido&lt;/b&gt;", html);
         Assert.DoesNotContain("<b>vencido</b>", html);
         Assert.Contains("Responsable del Resultado", html);
         Assert.Contains($"https://app.prueba.test/mis-inspecciones/{id}", html);
-        Assert.Contains("07/11/2026 03:52 PM", html);
+        // Guardada en UTC (15:52), se muestra en hora de Lima.
+        Assert.Contains("07/11/2026 10:52 AM", html);
+        Assert.Contains("Fecha límite:</strong> 14/11/2026", html);
+        Assert.Contains("badge-vencido", html);
+        Assert.DoesNotContain("Levantamiento", html);
         Assert.Contains("cid:", html);
         Assert.Single(_factory.Correo.Para(CorreoVera), DeEsta);
 
@@ -213,14 +219,14 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
     [Fact]
     public async Task Felicita_cuando_todos_los_hallazgos_estan_cerrados()
     {
-        var (id, localId) = await CrearAsync(estado: "Ejecutado", fotoFinalEstado: "aprobada", descripcion: "Felicitar");
+        var (id, localId) = await CrearAsync(estado: "Cerrado", fotoFinalEstado: "aprobada", descripcion: "Felicitar");
         await Post($"/api/v1/inspecciones/{localId}/notificar", await Login(EmailRosa));
         await ProcesarColaAsync();
 
         var correo = _factory.Correo.Para(CorreoVera).Single(m => m.HtmlBody!.Contains("Felicitar"));
         Assert.Contains("✓ Inspección Completada", correo.Subject);
         Assert.Contains("Gracias por tu compromiso", correo.HtmlBody);
-        Assert.Contains("Visor (Solo Lectura)", correo.HtmlBody);
+        Assert.Contains("Responsable del Resultado", correo.HtmlBody);
         Assert.NotEmpty(await LogsAsync(id));
     }
 

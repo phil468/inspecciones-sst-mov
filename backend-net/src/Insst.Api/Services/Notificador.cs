@@ -36,7 +36,6 @@ public interface INotificador
 public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNotificaciones> opciones,
     ILogger<Notificador> log) : INotificador
 {
-    private static readonly HashSet<string> EstadosCerrados = ["Cerrado", "Ejecutado", "Cumplimiento", "Buena Práctica"];
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     public Task<ResumenNotificacion> NotificarInspeccionAsync(long inspeccionId, CancellationToken ct) =>
@@ -71,12 +70,10 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
             {
                 Hallazgo = new Hallazgo(r.Id, r.Estado, r.FotoFinalEstado),
                 r.ResponsableId,
-                Visores = r.Visores.OrderBy(v => v.Id).Select(v => v.PersonalId).ToList(),
-                Levantamiento = r.ResponsablesLevantamiento.OrderBy(v => v.Id).Select(v => v.PersonalId).ToList(),
             })
             .ToListAsync(ct);
 
-        // Mismo orden que Laravel: por hallazgo, primero el responsable, luego visores y levantamiento.
+        // Solo el responsable de cada hallazgo recibe avisos (ya no hay visores ni responsables de levantamiento).
         var grupos = new Dictionary<long, Grupo>();
         void Agregar(long personalId, Hallazgo r, string rol)
         {
@@ -86,8 +83,6 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
         foreach (var r in resultados)
         {
             if (r.ResponsableId is { } resp) Agregar(resp, r.Hallazgo, "responsable");
-            foreach (var v in r.Visores) Agregar(v, r.Hallazgo, "visor");
-            foreach (var v in r.Levantamiento) Agregar(v, r.Hallazgo, "responsable_levantamiento");
         }
 
         var ids = grupos.Keys.Where(id => soloPersonas is null || soloPersonas.Contains(id)).ToList();
@@ -105,7 +100,7 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
         {
             if (!correos.TryGetValue(personalId, out var correo) || string.IsNullOrWhiteSpace(correo)) continue;
             var grupo = grupos[personalId];
-            var tipo = grupo.Resultados.All(r => EstadosCerrados.Contains(r.Estado))
+            var tipo = grupo.Resultados.All(r => EstadosHallazgo.EsCerrado(r.Estado))
                 ? PlantillaCorreo.Felicitaciones : PlantillaCorreo.Pendientes;
 
             try

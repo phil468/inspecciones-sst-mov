@@ -88,7 +88,7 @@ export class InspectorSelectionModalComponent implements OnInit {
   filtrarSoloInspectores: boolean = true;
   validarCorreoUsuario: boolean = true; // Activar validación de correo y usuario
   seleccionUnica: boolean = false; // Modo de selección única (solo un elemento)
-  /** Responsable, visores y responsables de levantamiento: también busca en el directorio de la empresa. */
+  /** Responsable del hallazgo: también busca en el directorio de la empresa. */
   buscarEnDirectorio = false;
   /** Empresa de la inspección: con ella se registra a quien se agregue desde el directorio. */
   empresaId: number | null = null;

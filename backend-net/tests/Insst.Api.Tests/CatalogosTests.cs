@@ -257,27 +257,57 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
     }
 
     [Fact]
-    public async Task Quien_arma_inspecciones_da_acceso_a_personal_nuevo_pero_no_cambia_correos()
+    public async Task Quien_arma_inspecciones_cambia_correos_de_personas_sin_cuenta_de_trabajo()
     {
         var marta = await Login(EmailMarta);
         var (_, sinCorreo) = await Enviar(HttpMethod.Post, "personal", marta, new { dni = "70000004", nombres = "Nora", apellido_paterno = "Vidal" });
         var (_, conCorreo) = await Enviar(HttpMethod.Post, "personal", marta,
             new { dni = "70000005", nombres = "Óscar", apellido_paterno = "Luna", correo_empresa = "oscar@prueba.test" });
+        var nora = sinCorreo.GetProperty("data").GetProperty("id").GetInt64();
+        var oscar = conCorreo.GetProperty("data").GetProperty("id").GetInt64();
 
         // El administrador de la base de prueba tiene inspecciones.create, pero no personal.update.
         var inspector = await Login(BaseDePruebaFixture.EmailAdmin);
-        var (status, json) = await Enviar(HttpMethod.Post, $"personal/{sinCorreo.GetProperty("data").GetProperty("id").GetInt64()}/asegurar-acceso",
+        var (status, json) = await Enviar(HttpMethod.Post, $"personal/{nora}/asegurar-acceso",
             inspector, new { correo_empresa = "nora@prueba.test" });
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("usuario_creado", json.GetProperty("data").GetProperty("accion").GetString());
         Assert.False(json.GetProperty("data").GetProperty("usuario").TryGetProperty("password", out _));
 
-        (status, _) = await Enviar(HttpMethod.Post, $"personal/{conCorreo.GetProperty("data").GetProperty("id").GetInt64()}/asegurar-acceso",
-            inspector, new { correo_empresa = "buzon.ajeno@prueba.test" });
+        // Óscar no tiene cuenta: el inspector puede cambiar su correo.
+        (status, _) = await Enviar(HttpMethod.Post, $"personal/{oscar}/asegurar-acceso",
+            inspector, new { correo_empresa = "buzon.oscar@prueba.test" });
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        // Correo compartido: primero avisa; al confirmar, pasa a Óscar y Nora deja de recibir avisos.
+        (status, json) = await Enviar(HttpMethod.Post, $"personal/{oscar}/asegurar-acceso",
+            inspector, new { correo_empresa = "nora@prueba.test" });
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("CORREO_EN_USO", json.GetProperty("error_code").GetString());
+        (status, json) = await Enviar(HttpMethod.Post, $"personal/{oscar}/asegurar-acceso",
+            inspector, new { correo_empresa = "nora@prueba.test", forzar_reasignacion = true });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("reasignado", json.GetProperty("data").GetProperty("accion").GetString());
+        Assert.Equal(nora, Assert.Single(json.GetProperty("data").GetProperty("correo_liberado_en").EnumerateArray()).GetInt64());
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Null(await db.Personal.Where(p => p.Id == nora).Select(p => p.CorreoEmpresa).SingleAsync());
+            Assert.Equal("nora@prueba.test", await db.Personal.Where(p => p.Id == oscar).Select(p => p.CorreoEmpresa).SingleAsync());
+            Assert.Equal(oscar, await db.Users.Where(u => u.Email == "nora@prueba.test").Select(u => u.PersonalId).SingleAsync());
+            // La cuenta anterior de Óscar queda inactiva.
+            Assert.False(await db.Users.Where(u => u.Email == "buzon.oscar@prueba.test").Select(u => u.Activo).SingleAsync());
+        }
+
+        // El usuario de acceso de una cuenta con rol de trabajo no se toca.
+        (status, json) = await Enviar(HttpMethod.Post, $"personal/{oscar}/asegurar-acceso",
+            inspector, new { correo_empresa = BaseDePruebaFixture.EmailAdmin, forzar_reasignacion = true });
         Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal("CUENTA_PROTEGIDA", json.GetProperty("error_code").GetString());
 
         var ana = await Login(BaseDePruebaFixture.EmailActivo);
-        (status, _) = await Enviar(HttpMethod.Post, $"personal/{conCorreo.GetProperty("data").GetProperty("id").GetInt64()}/asegurar-acceso",
+        (status, _) = await Enviar(HttpMethod.Post, $"personal/{oscar}/asegurar-acceso",
             ana, new { correo_empresa = "x@prueba.test" });
         Assert.Equal(HttpStatusCode.Forbidden, status);
     }

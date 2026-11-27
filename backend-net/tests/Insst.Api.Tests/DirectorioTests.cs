@@ -37,6 +37,7 @@ public class ApiConDirectorioFactory : ApiSinLimiteFactory
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Directorio:MinutosEntreCesados", "0"); // la prueba la ejecuta a mano
+        builder.UseSetting("Directorio:HorasEntreImportaciones", "0");
         builder.ConfigureTestServices(s => s.AddSingleton<IFuenteDirectorio>(new FuenteDirectorioFalsa(Configurado)));
     }
 }

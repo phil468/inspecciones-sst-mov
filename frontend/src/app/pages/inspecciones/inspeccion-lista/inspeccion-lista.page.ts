@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { estadoVisible } from '../../../models/estados-hallazgo';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
@@ -103,7 +104,7 @@ export class InspeccionListaPage implements OnInit {
   sedes: any[] = [];
   searchTerm = '';
   sedeFilter: number | 'all' = 'all';
-  estadoFilter: 'all' | 'Pendiente' | 'Cumplimiento' | 'Ejecutado' = 'all';
+  estadoFilter: 'all' | 'Abierto' | 'Vencido' | 'Cerrado' = 'all';
   isLoadingInspecciones = false;
   private readonly pageSize = 25;
   private visibleCount = this.pageSize;
@@ -192,7 +193,8 @@ export class InspeccionListaPage implements OnInit {
       if (!response.ok)
         throw new Error(`Error al descargar plantilla: ${response.status}`);
       const blob = await response.blob();
-      const nombre = `inspeccion_${inspeccion.numero_registro || inspeccion.id || 'template'}.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
+      // El servidor arma el nombre con la fecha y hora de Lima y la sede (inspeccion_2026-11-27_09-30_Chilca.xlsx).
+      const nombre = this.nombreDelArchivo(response.headers.get('content-disposition'), inspeccion);
       if (Capacitor.isNativePlatform()) {
         // En la app Android el WebView no descarga archivos: se guarda y se comparte
         // (abrir con Excel, enviar por WhatsApp o correo, guardar en Drive...).
@@ -448,24 +450,37 @@ export class InspeccionListaPage implements OnInit {
     return this.inspeccionesVisibles.length < this.inspeccionesFiltradas.length;
   }
 
-  getEstadoInspeccion(
-    inspeccion: Inspeccion,
-  ): 'Pendiente' | 'Cumplimiento' | 'Ejecutado' {
-    const estados = (inspeccion.resultados || []).map((r: any) => r.estado);
+  /** Vencido si algún hallazgo abierto pasó su fecha límite; Cerrado si todos están cerrados. */
+  getEstadoInspeccion(inspeccion: Inspeccion): 'Abierto' | 'Vencido' | 'Cerrado' {
+    const estados = (inspeccion.resultados || []).map((r: any) => estadoVisible(r));
+    if (estados.includes('Vencido')) return 'Vencido';
+    if (estados.length > 0 && estados.every((e) => e === 'Cerrado')) return 'Cerrado';
+    return 'Abierto';
+  }
 
-    if (estados.includes('Pendiente')) {
-      return 'Pendiente';
+  private nombreDelArchivo(disposicion: string | null, inspeccion: Inspeccion): string {
+    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposicion ?? '');
+    const simple = /filename="?([^";]+)"?/i.exec(disposicion ?? '');
+    let nombre = utf8 ? decodeURIComponent(utf8[1]) : simple?.[1];
+    if (!nombre) {
+      // Sin la cabecera (otro origen sin exponerla): se arma igual, con la hora de Lima.
+      const partes = ['inspeccion'];
+      const fecha = inspeccion.fecha_hora_inspeccion ? new Date(inspeccion.fecha_hora_inspeccion) : null;
+      if (fecha && !isNaN(fecha.getTime())) {
+        const p: Record<string, string> = {};
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hour12: false,
+        }).formatToParts(fecha).forEach((x) => (p[x.type] = x.value));
+        const hora = p['hour'] === '24' ? '00' : p['hour'];
+        partes.push(`${p['year']}-${p['month']}-${p['day']}`, `${hora}-${p['minute']}`);
+      } else {
+        partes.push(String(inspeccion.server_id ?? inspeccion.id ?? 'plantilla'));
+      }
+      if (inspeccion.fundo?.nombre) partes.push(inspeccion.fundo.nombre.trim());
+      nombre = partes.join('_') + '.xlsx';
     }
-
-    if (estados.includes('Cumplimiento')) {
-      return 'Cumplimiento';
-    }
-
-    if (estados.includes('Ejecutado')) {
-      return 'Ejecutado';
-    }
-
-    return 'Pendiente';
+    return nombre.replace(/[\\/:*?"<>|]/g, '_');
   }
 
   async nuevaInspeccion() {

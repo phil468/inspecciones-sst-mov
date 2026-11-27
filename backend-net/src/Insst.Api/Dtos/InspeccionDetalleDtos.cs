@@ -36,6 +36,7 @@ public record ResultadoDetalleDto(
     List<PersonaDeResultadoDetalle> Visores, List<PersonaDeResultadoDetalle> ResponsablesLevantamiento,
     PersonaConCargo? FotoFinalAprobador, PersonaConCargo? FotoInicialAprobador)
 {
+    public DateOnly? FechaLimite { get; init; }
     public long? AreaId { get; init; }
     public AreaNombre? Area { get; init; }
     public string? Comentarios { get; init; }
@@ -65,6 +66,8 @@ public record ResultadoAprobacionDto(
     string? FotoFinalComentario, long? FotoFinalAprobadorId, DateTime? FotoFinalAprobadaAt, bool Synced,
     DateTime? SyncedAt, DateTime? CreatedAt, DateTime? UpdatedAt, DateTime? DeletedAt)
 {
+    public DateOnly? FechaLimite { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PersonaMini? FotoInicialAprobador { get; init; }
 

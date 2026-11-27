@@ -20,7 +20,6 @@ export interface ComparacionConflicto {
 const VACIO = '—';
 
 const CAMPOS: [string, string, 'texto' | 'fecha' | 'fechaHora'][] = [
-  ['numero_registro', 'N.º de registro', 'texto'],
   ['tipo_inspeccion', 'Tipo', 'texto'],
   ['tipo_inspeccion_otro', 'Tipo (otro)', 'texto'],
   ['vigencia_desde', 'Vigencia desde', 'fechaHora'],
@@ -39,6 +38,7 @@ const CAMPOS_HALLAZGO: [string, string, 'texto' | 'fecha' | 'fechaHora'][] = [
   ['estado', 'Estado', 'texto'],
   ['accion_tomar', 'Acción a tomar', 'texto'],
   ['comentarios', 'Comentarios', 'texto'],
+  ['fecha_limite', 'Fecha límite', 'fecha'],
   ['fecha_cierre', 'Fecha de cierre', 'fecha'],
 ];
 

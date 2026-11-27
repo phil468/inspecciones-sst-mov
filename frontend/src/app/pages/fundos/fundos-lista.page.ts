@@ -1,7 +1,7 @@
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import { AlertController, ToastController } from '@ionic/angular/standalone';
+import { AlertController, LoadingController, ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
@@ -15,6 +15,7 @@ import {
   trashOutline,
   arrowBackOutline,
   searchOutline,
+  cloudDownloadOutline,
 } from 'ionicons/icons';
 
 @Component({
@@ -39,8 +40,10 @@ export class FundosListaPage implements OnInit {
     private networkService: NetworkService,
     private alertController: AlertController,
     private toastController: ToastController,
+    private loadingCtrl: LoadingController,
   ) {
     addIcons({
+      cloudDownloadOutline,
       add,
       createOutline,
       trashOutline,
@@ -105,6 +108,21 @@ export class FundosListaPage implements OnInit {
         fundo.ubicacion?.toLowerCase().includes(this.searchTerm)
       );
     });
+  }
+
+  /** Crea las sedes que usa el personal vigente del directorio (.31) y aún no están en el catálogo. */
+  async actualizarDesdeDirectorio() {
+    const loading = await this.loadingCtrl.create({ message: 'Consultando el directorio...' });
+    await loading.present();
+    try {
+      const r: any = await this.apiService.post('/directorio/importar-catalogos', { catalogo: 'sedes' });
+      await loading.dismiss();
+      await this.showToast(r?.message || 'Catálogo actualizado', 'success');
+      await this.loadFundos();
+    } catch (error: any) {
+      await loading.dismiss();
+      await this.showToast(error?.message || 'No se pudo consultar el directorio', 'danger');
+    }
   }
 
   async nuevoFundo() {

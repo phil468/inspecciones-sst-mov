@@ -9,12 +9,12 @@ namespace Insst.Api.Services.Notificaciones;
 
 public record PersonaCorreo(string? Nombres, string? ApellidoPaterno);
 
-public record InspeccionCorreo(long Id, string NumeroRegistro, string? Empresa, string? Sede, string? Area,
+/// <summary>FechaHora está en UTC; el correo la muestra en hora de Lima.</summary>
+public record InspeccionCorreo(long Id, string? Empresa, string? Sede, string? Area,
     DateTime? FechaHora, string TipoInspeccion);
 
 public record ResultadoCorreo(string Estado, string Descripcion, string NivelRiesgo, string? AccionTomar,
-    PersonaCorreo? Responsable, IReadOnlyList<PersonaCorreo> ResponsablesLevantamiento,
-    string? FotoFinalEstado, string? FotoFinalComentario);
+    PersonaCorreo? Responsable, DateOnly? FechaLimite, string? FotoFinalEstado, string? FotoFinalComentario);
 
 /// <summary>
 /// Correo de notificación de una inspección. Traduce la vista
@@ -35,9 +35,17 @@ public static class PlantillaCorreo
         return copia.ToArray();
     });
 
-    public static string Asunto(string tipo, InspeccionCorreo i) => tipo == Felicitaciones
-        ? $"{i.NumeroRegistro} ✓ Inspección Completada - {i.Empresa}"
-        : $"{i.NumeroRegistro} ⚠ Resultados Pendientes - {i.Empresa}";
+    public static string Asunto(string tipo, InspeccionCorreo i)
+    {
+        var detalle = string.Join(" · ", new[] { i.Empresa, i.Sede, FechaLima(i.FechaHora, "dd/MM/yyyy") }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+        return tipo == Felicitaciones
+            ? $"✓ Inspección Completada - {detalle}"
+            : $"⚠ Hallazgos Pendientes - {detalle}";
+    }
+
+    private static string? FechaLima(DateTime? utc, string formato) =>
+        utc is { } f ? EstadosHallazgo.Lima(f).ToString(formato, CultureInfo.InvariantCulture) : null;
 
     public static MimeMessage Crear(string para, string tipo, PersonaCorreo persona, InspeccionCorreo inspeccion,
         IReadOnlyList<ResultadoCorreo> resultados, IReadOnlyList<string> roles, string frontendUrl,
@@ -68,7 +76,8 @@ public static class PlantillaCorreo
     {
         var felicitaciones = tipo == Felicitaciones;
         var enlace = $"{frontendUrl.TrimEnd('/')}/mis-inspecciones/{i.Id}";
-        var fecha = i.FechaHora?.ToString("dd/MM/yyyy hh:mm tt", CultureInfo.InvariantCulture) ?? "N/A";
+        var fecha = FechaLima(i.FechaHora, "dd/MM/yyyy hh:mm tt") ?? "N/A";
+        var hoy = EstadosHallazgo.HoyLima();
         var html = new StringBuilder();
 
         html.Append($$"""
@@ -99,9 +108,8 @@ public static class PlantillaCorreo
             .resultado-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
             .resultado-titulo { font-weight: 600; color: #11182A; font-size: 16px; }
             .badge { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; }
-            .badge-pendiente { background-color: #FDECEC; color: #C9262F; }
-            .badge-proceso { background-color: #FFF4D6; color: #8F5A00; }
-            .badge-ejecutado { background-color: #E7EAF1; color: #11182A; }
+            .badge-abierto { background-color: #FFF4D6; color: #8F5A00; }
+            .badge-vencido { background-color: #FDECEC; color: #C9262F; }
             .badge-cerrado { background-color: #E3F4E8; color: #137539; }
             .resultado-descripcion { color: #5A6172; font-size: 14px; margin-top: 8px; }
             .riesgo { display: inline-block; padding: 3px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-top: 8px; }
@@ -131,7 +139,6 @@ public static class PlantillaCorreo
                 : "Tienes resultados pendientes que requieren tu atención en la siguiente inspección:")}}</p>
             <div class="info-box">
             <h3>📋 Detalles de la Inspección</h3>
-            <h4><strong>Número de Registro:</strong> {{E(string.IsNullOrEmpty(i.NumeroRegistro) ? "N/A" : i.NumeroRegistro)}}</h4>
             <p><strong>Empresa:</strong> {{E(i.Empresa ?? "N/A")}}</p>
             <p><strong>Sede:</strong> {{E(i.Sede ?? "N/A")}}</p>
             <p><strong>Área:</strong> {{E(i.Area ?? "N/A")}}</p>
@@ -149,8 +156,6 @@ public static class PlantillaCorreo
                 var texto = rol switch
                 {
                     "responsable" => "Responsable del Resultado",
-                    "visor" => "Visor (Solo Lectura)",
-                    "responsable_levantamiento" => "Responsable de Levantamiento",
                     _ => null,
                 };
                 if (texto is not null) html.Append($"<span class=\"role-badge\">{texto}</span>");
@@ -162,10 +167,11 @@ public static class PlantillaCorreo
         for (var n = 0; n < resultados.Count; n++)
         {
             var r = resultados[n];
+            var estado = EstadosHallazgo.Mostrar(r.Estado, r.FechaLimite, hoy);
             html.Append($"""
                 <div class="resultado-item">
                 <div class="resultado-header"><span class="resultado-titulo">Resultado #{n + 1}</span>
-                <span class="badge badge-{E(r.Estado.ToLowerInvariant())}">{E(r.Estado)}</span></div>
+                <span class="badge badge-{E(estado.ToLowerInvariant())}">{E(estado)}</span></div>
                 <p class="resultado-descripcion">{E(r.Descripcion)}</p>
                 <div><span class="riesgo riesgo-{E(r.NivelRiesgo.ToLowerInvariant())}">Riesgo {E(r.NivelRiesgo)}</span></div>
 
@@ -174,8 +180,8 @@ public static class PlantillaCorreo
                 html.Append($"<p style=\"margin-top: 10px; font-size: 13px; color: #5A6172;\"><strong>Acción:</strong> {E(r.AccionTomar)}</p>\n");
             if (r.Responsable is not null)
                 html.Append($"<p style=\"margin-top: 8px; font-size:13px; color:#5A6172;\"><strong>Responsable del Resultado:</strong> {E(Nombre(r.Responsable))}</p>\n");
-            if (r.ResponsablesLevantamiento.Count > 0)
-                html.Append($"<p style=\"margin-top: 8px; font-size:13px; color:#5A6172;\"><strong>Responsable(s) de Levantamiento:</strong> {E(string.Join(", ", r.ResponsablesLevantamiento.Select(Nombre)))}</p>\n");
+            if (r.FechaLimite is { } limite)
+                html.Append($"<p style=\"margin-top: 8px; font-size:13px; color:#5A6172;\"><strong>Fecha límite:</strong> {limite.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}</p>\n");
             if (r.FotoFinalEstado == "rechazada")
                 html.Append($"<p style=\"margin-top:8px; font-size:13px; color:#C9262F;\"><strong>Registro fotográfico por corregir:</strong><br><em>{E(string.IsNullOrEmpty(r.FotoFinalComentario) ? "Sin comentarios." : r.FotoFinalComentario)}</em></p>\n");
             html.Append("</div>\n");

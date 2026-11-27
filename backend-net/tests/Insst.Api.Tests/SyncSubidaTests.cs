@@ -83,11 +83,9 @@ public class SyncSubidaTests : IClassFixture<ApiSinLimiteFactory>
         local_id = localId,
         descripcion = "Cable expuesto",
         nivel_riesgo = nivel,
-        estado = "Pendiente",
-        fecha_cierre = "2026-04-20T05:00:00.000Z",
+        estado = "Abierto",
+        fecha_limite = "2026-04-20",
         registro_fotografico_inicial = fotoInicial,
-        visores = new object[] { new { personal_id = _luisId } },
-        responsablesLevantamiento = new object[] { new { id = _luisId } },
     };
 
     private static JsonElement Sincronizado(JsonElement json) =>
@@ -125,9 +123,9 @@ public class SyncSubidaTests : IClassFixture<ApiSinLimiteFactory>
         Assert.Equal("firma-luis", inspector.GetProperty("pivot").GetProperty("firma_digital").GetString());
 
         var resultado = Assert.Single(guardada.GetProperty("resultados").EnumerateArray());
-        Assert.Equal("2026-04-20T00:00:00.000000Z", resultado.GetProperty("fecha_cierre").GetString());
-        Assert.Single(resultado.GetProperty("visores").EnumerateArray());
-        Assert.Single(resultado.GetProperty("responsables_levantamiento").EnumerateArray());
+        Assert.Equal("2026-04-20T00:00:00.000000Z", resultado.GetProperty("fecha_limite").GetString());
+        Assert.Equal(JsonValueKind.Null, resultado.GetProperty("fecha_cierre").ValueKind);
+        Assert.Equal("Abierto", resultado.GetProperty("estado").GetString());
 
         var ruta = resultado.GetProperty("registro_fotografico_inicial").GetString()!;
         Assert.Matches($"^inspecciones/fotos_iniciales/inicial_{hallazgo}_[A-Za-z0-9]{{10}}\\.png$", ruta);
@@ -262,14 +260,14 @@ public class SyncSubidaTests : IClassFixture<ApiSinLimiteFactory>
             tipo_inspeccion = "Planeada",
             fecha_hora_inspeccion = "2026-04-10T15:30:00Z",
             inspectores = new object[] { new { personal_id = 987654 } },
-            resultados = new object[] { new { local_id = Guid.NewGuid().ToString(), descripcion = "x", nivel_riesgo = "Altísimo" } },
+            resultados = new object[] { new { local_id = Guid.NewGuid().ToString(), descripcion = "x", nivel_riesgo = "Altísimo", estado = "Raro" } },
         };
 
         var (status, json) = await Subir(token, Inspeccion(valida), invalida);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
         var errores = json.GetProperty("errors");
-        foreach (var campo in new[] { "inspecciones.1.local_id", "inspecciones.1.numero_registro", "inspecciones.1.resultados.0.nivel_riesgo" })
+        foreach (var campo in new[] { "inspecciones.1.local_id", "inspecciones.1.resultados.0.estado", "inspecciones.1.resultados.0.nivel_riesgo" })
             Assert.True(errores.TryGetProperty(campo, out _), campo);
 
         var (noExiste, _) = await Enviar(HttpMethod.Get, $"/api/v1/sync/inspecciones/show/{valida}", token);

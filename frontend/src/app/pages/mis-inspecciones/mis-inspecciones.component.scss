@@ -116,3 +116,7 @@
     // font-size: 12px;
   }
 }
+.stat-vencido {
+  background-color: rgba(var(--ion-color-danger-rgb), 0.15);
+  color: var(--ion-color-danger-shade);
+}

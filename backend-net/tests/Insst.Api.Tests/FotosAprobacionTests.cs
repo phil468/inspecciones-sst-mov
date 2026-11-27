@@ -1,3 +1,4 @@
+using Insst.Api.Services;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -72,7 +73,7 @@ public class FotosAprobacionTests : IClassFixture<ApiSinLimiteFactory>
         {
             LocalId = Guid.NewGuid().ToString(), Descripcion = "Extintor vencido", NivelRiesgo = "Alto",
             RegistroFotograficoInicial = ruta, RegistroFotograficoFinal = fotoFinal, FotoFinalEstado = estadoFotoFinal,
-            ResponsablesLevantamiento = [new ResultadoResponsableLevantamiento { LocalId = Guid.NewGuid().ToString(), PersonalId = carla.Id }],
+            ResponsableId = carla.Id,
         };
         var inspeccion = new Inspeccion
         {
@@ -141,7 +142,7 @@ public class FotosAprobacionTests : IClassFixture<ApiSinLimiteFactory>
     }
 
     [Fact]
-    public async Task Solo_la_responsable_de_levantamiento_sube_la_foto_final()
+    public async Task Solo_la_responsable_del_hallazgo_sube_la_foto_final()
     {
         var (inspeccion, resultado, _) = await CrearAsync();
         var versionAntes = await ConDb(db => db.Inspecciones.Where(i => i.Id == inspeccion).Select(i => i.Version).SingleAsync());
@@ -174,7 +175,7 @@ public class FotosAprobacionTests : IClassFixture<ApiSinLimiteFactory>
     }
 
     [Fact]
-    public async Task La_inspectora_aprueba_la_foto_final_y_el_hallazgo_queda_ejecutado()
+    public async Task La_inspectora_aprueba_la_foto_final_y_el_hallazgo_queda_cerrado()
     {
         var (_, resultado, _) = await CrearAsync(estadoFotoFinal: "pendiente", fotoFinal: "inspecciones/fotos_finales/x.png");
 
@@ -185,16 +186,20 @@ public class FotosAprobacionTests : IClassFixture<ApiSinLimiteFactory>
         var aprobada = await Enviar(HttpMethod.Post, $"/api/v1/resultados/{resultado}/foto-final/validar", ines, new { accion = "aprobar", comentario = "Bien" });
         Assert.Equal(HttpStatusCode.OK, aprobada.StatusCode);
         var data = (await Json(aprobada)).GetProperty("data");
-        Assert.Equal("Ejecutado", data.GetProperty("estado").GetString());
+        Assert.Equal("Cerrado", data.GetProperty("estado").GetString());
         Assert.Equal("aprobada", data.GetProperty("foto_final_estado").GetString());
-        Assert.Equal(DateTime.UtcNow.ToString("yyyy-MM-dd") + "T00:00:00.000000Z", data.GetProperty("fecha_cierre").GetString());
+        Assert.Equal(EstadosHallazgo.HoyLima().ToString("yyyy-MM-dd") + "T00:00:00.000000Z", data.GetProperty("fecha_cierre").GetString());
         var aprobador = data.GetProperty("foto_final_aprobador");
         Assert.Equal("Inés", aprobador.GetProperty("nombres").GetString());
         Assert.False(aprobador.TryGetProperty("dni", out _));
 
-        // Aprobar otra vez cambiaría la fecha de cierre: se rechaza.
+        // Cerrado: ya no se aprueba, rechaza ni sube otra foto.
         var otraVez = await Enviar(HttpMethod.Post, $"/api/v1/resultados/{resultado}/foto-final/aprobar", ines, new { accion = "aprobar" });
         Assert.Equal(HttpStatusCode.BadRequest, otraVez.StatusCode);
+        var rechazo = await Enviar(HttpMethod.Post, $"/api/v1/resultados/{resultado}/foto-final/aprobar", ines, new { accion = "rechazar" });
+        Assert.Equal(HttpStatusCode.BadRequest, rechazo.StatusCode);
+        var subir = await Enviar(HttpMethod.Post, $"/api/v1/resultados/{resultado}/foto-final", await Login(EmailCarla), new { foto = Png });
+        Assert.Equal(HttpStatusCode.BadRequest, subir.StatusCode);
     }
 
     [Fact]

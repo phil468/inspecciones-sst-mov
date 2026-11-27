@@ -2,11 +2,8 @@ import { Empresa, Area, Personal, Fundo } from './catalogo.model';
 
 export type TipoInspeccion = 'Planeada' | 'No Planeada' | 'Gerencia' | 'Comité SST' | 'Otro';
 export type NivelRiesgo = 'Alto' | 'Medio' | 'Bajo';
-export type EstadoResultado =
-  | 'Buena Práctica'
-  | 'Cumplimiento'
-  | 'Pendiente'
-  | 'Ejecutado';
+/** "Vencido" no se guarda: es un Abierto con la fecha límite pasada (ver estados-hallazgo.ts). */
+export type EstadoResultado = 'Abierto' | 'Cerrado';
 
 // Tabla pivot: inspección -> áreas
 export interface InspeccionArea {
@@ -66,6 +63,9 @@ export interface ResultadoInspeccion {
   area_id?: number;
   comentarios?: string;
   estado: EstadoResultado;
+  /** Plazo para levantarlo (AAAA-MM-DD), lo escribe el inspector. */
+  fecha_limite?: string;
+  /** Día en que quedó Cerrado; lo pone el servidor. */
   fecha_cierre?: string;
   registro_fotografico_final?: string;
   foto_final_estado?: 'pendiente' | 'aprobada' | 'rechazada';
@@ -155,7 +155,8 @@ export interface Inspeccion {
 
   // Datos de la inspección
   zona_inspeccionada?: string;
-  numero_registro: string; // Ahora es requerido
+  /** Ya no se pide; se conserva el de inspecciones anteriores. */
+  numero_registro?: string;
   fecha_hora_inspeccion?: string;
   comentario?: string;
   objetivo?: string;

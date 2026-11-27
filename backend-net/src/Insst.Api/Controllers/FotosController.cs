@@ -50,7 +50,10 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         return PhysicalFile(absoluta, TiposMime.GetValueOrDefault(Path.GetExtension(absoluta), "application/octet-stream"));
     }
 
-    /// <summary>El responsable de levantamiento sube la foto que prueba la corrección.</summary>
+    /// <summary>
+    /// El responsable del hallazgo sube la foto que prueba la corrección; queda "pendiente" hasta
+    /// que un inspector la apruebe (el hallazgo se cierra) o la rechace (sigue Abierto).
+    /// </summary>
     [HttpPost("resultados/{id:long}/foto-final")]
     [RequestSizeLimit(20_000_000)]
     public async Task<IActionResult> SubirFotoFinal(long id, [FromBody] FotoFinalRequest? body, CancellationToken ct)
@@ -62,13 +65,12 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         if (resultado is null) return NoEncontrado();
 
         var personalId = await Inspecciones.PersonalIdAsync(db, User, ct);
-        var esResponsable = personalId is { } pid && await db.ResultadoResponsablesLevantamiento
-            .AnyAsync(r => r.ResultadoId == id && r.PersonalId == pid && r.Personal != null, ct);
+        var esResponsable = personalId is { } pid && resultado.ResponsableId == pid;
         if (!esResponsable && !Inspecciones.EsAdministrador(User))
-            return Prohibido("Solo los responsables de levantamiento pueden subir la foto final");
+            return Prohibido("Solo el responsable del hallazgo puede subir la foto final");
 
-        if (resultado.Estado != "Pendiente" && resultado.FotoFinalEstado != "rechazada")
-            return BadRequest(new { success = false, message = "Solo se puede subir foto en resultados pendientes o con foto rechazada" });
+        if (EstadosHallazgo.EsCerrado(resultado.Estado))
+            return BadRequest(new { success = false, message = "El hallazgo ya está cerrado" });
 
         var ruta = await fotos.GuardarAsync(body.Foto, "inspecciones/fotos_finales", $"levantamiento_{id}", ct);
         if (ruta is null)
@@ -105,6 +107,8 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
 
         if (string.IsNullOrEmpty(resultado.RegistroFotograficoInicial))
             return BadRequest(new { success = false, message = "No hay foto inicial para aprobar" });
+        if (EstadosHallazgo.EsCerrado(resultado.Estado))
+            return BadRequest(new { success = false, message = "El hallazgo ya está cerrado" });
 
         var aprobar = body!.Accion == "aprobar";
         resultado.FotoInicialEstado = aprobar ? "aprobada" : "rechazada";
@@ -124,8 +128,8 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
     }
 
     /// <summary>
-    /// El inspector valida la foto del levantamiento. Si la aprueba, el hallazgo pasa a
-    /// Ejecutado con fecha de cierre de hoy y se avisa a las personas vinculadas.
+    /// El inspector valida la foto del levantamiento. Si la aprueba, el hallazgo pasa a Cerrado con
+    /// fecha de cierre de hoy (Lima) y se avisa al responsable; si la rechaza, sigue Abierto.
     /// A diferencia de Laravel, una foto ya aprobada no se vuelve a aprobar (eso cambiaba la
     /// fecha de cierre), e inspectores sin cargo asignado también pueden validar.
     /// </summary>
@@ -146,8 +150,8 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
             return BadRequest(new { success = false, message = "No hay foto final para aprobar" });
 
         var aprobar = body!.Accion == "aprobar";
-        if (aprobar && resultado.FotoFinalEstado == "aprobada")
-            return BadRequest(new { success = false, message = "La foto final ya está aprobada" });
+        if (EstadosHallazgo.EsCerrado(resultado.Estado))
+            return BadRequest(new { success = false, message = "El hallazgo ya está cerrado" });
 
         resultado.FotoFinalEstado = aprobar ? "aprobada" : "rechazada";
         resultado.FotoFinalComentario = body.Comentario;
@@ -155,8 +159,8 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         resultado.FotoFinalAprobadaAt = DateTime.UtcNow;
         if (aprobar)
         {
-            resultado.Estado = "Ejecutado";
-            resultado.FechaCierre = DateOnly.FromDateTime(DateTime.UtcNow);
+            resultado.Estado = Valores.Cerrado;
+            resultado.FechaCierre = EstadosHallazgo.HoyLima();
         }
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
@@ -166,17 +170,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         object? notificacion = null;
         try
         {
-            var destinatarios = await db.ResultadosInspeccion.Where(r => r.Id == id)
-                .Select(r => new
-                {
-                    r.ResponsableId,
-                    Levantamiento = r.ResponsablesLevantamiento.Where(x => x.Personal != null).Select(x => x.PersonalId).ToList(),
-                    Visores = r.Visores.Where(x => x.Personal != null).Select(x => x.PersonalId).ToList(),
-                })
-                .FirstAsync(ct);
-            var personas = new[] { destinatarios.ResponsableId }
-                .Concat(destinatarios.Levantamiento.Concat(destinatarios.Visores).Select(p => (long?)p))
-                .Where(p => p is not null).Select(p => p!.Value).Distinct().ToList();
+            var personas = resultado.ResponsableId is { } responsable ? new List<long> { responsable } : [];
             if (personas.Count > 0)
                 notificacion = await notificador.NotificarPersonasAsync(resultado.InspeccionId, personas, ct);
         }
@@ -189,7 +183,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         {
             success = true,
             message = aprobar
-                ? "Foto final aprobada correctamente. El resultado ha sido marcado como Ejecutado."
+                ? "Foto final aprobada. El hallazgo quedó Cerrado."
                 : "Foto final rechazada. El responsable debe subir una nueva foto.",
             data = await AprobacionAsync(id, ct),
             notificacion,
@@ -257,6 +251,7 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
                 r.FotoFinalComentario, r.FotoFinalAprobadorId, r.FotoFinalAprobadaAt, r.Synced, r.SyncedAt,
                 r.CreatedAt, r.UpdatedAt, r.DeletedAt)
             {
+                FechaLimite = r.FechaLimite,
                 FotoInicialAprobador = r.FotoInicialAprobador == null ? null : new PersonaMini(r.FotoInicialAprobador.Id,
                     r.FotoInicialAprobador.Nombres, r.FotoInicialAprobador.ApellidoPaterno, r.FotoInicialAprobador.ApellidoMaterno),
                 FotoFinalAprobador = r.FotoFinalAprobador == null ? null : new PersonaMini(r.FotoFinalAprobador.Id,

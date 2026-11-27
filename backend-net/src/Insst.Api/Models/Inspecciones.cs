@@ -8,8 +8,13 @@ public static class Valores
 {
     public static readonly string[] TiposInspeccion = ["Planeada", "No Planeada", "Gerencia", "Comité SST", "Otro"];
     public static readonly string[] NivelesRiesgo = ["Alto", "Medio", "Bajo"];
-    public static readonly string[] EstadosResultado =
-        ["Pendiente", "En Proceso", "Ejecutado", "Cerrado", "Cumplimiento", "Buena Práctica"];
+    public const string Abierto = "Abierto";
+    public const string Cerrado = "Cerrado";
+    /// <summary>
+    /// Estados guardados. "Vencido" no se guarda: es un hallazgo Abierto cuya fecha límite ya pasó
+    /// (ver <see cref="Services.EstadosHallazgo"/>).
+    /// </summary>
+    public static readonly string[] EstadosResultado = [Abierto, Cerrado];
     public static readonly string[] EstadosFoto = ["pendiente", "aprobada", "rechazada"];
 }
 
@@ -36,6 +41,7 @@ public class Inspeccion : EntidadOffline
     public string? Domicilio { get; set; }
     [MaxLength(250)] public string? ActividadEconomica { get; set; }
     public string? ZonaInspeccionada { get; set; }
+    /// <summary>Ya no se pide (noviembre de 2026); se conserva el de las inspecciones anteriores.</summary>
     [MaxLength(100)] public string NumeroRegistro { get; set; } = string.Empty;
     public DateTime? FechaHoraInspeccion { get; set; }
     public string? Comentario { get; set; }
@@ -119,7 +125,10 @@ public class ResultadoInspeccion : EntidadOffline
     public Area? Area { get; set; }
     /// <summary>Comentarios del hallazgo (columna COMENTARIOS del formato).</summary>
     public string? Comentarios { get; set; }
-    [MaxLength(20)] public string Estado { get; set; } = "Pendiente";
+    [MaxLength(20)] public string Estado { get; set; } = Valores.Abierto;
+    /// <summary>Plazo para levantar el hallazgo; lo escribe el inspector ("FECHA PROGRAMADA" del formato).</summary>
+    public DateOnly? FechaLimite { get; set; }
+    /// <summary>Día en que el hallazgo quedó Cerrado (hora de Lima). Lo pone el servidor.</summary>
     public DateOnly? FechaCierre { get; set; }
     public string? RegistroFotograficoFinal { get; set; }
     [MaxLength(20)] public string? FotoFinalEstado { get; set; }

@@ -1,4 +1,5 @@
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { estadoVisible } from '../../models/estados-hallazgo';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { NavController } from '@ionic/angular/standalone';
@@ -164,58 +165,15 @@ export class MisInspeccionesComponent implements OnInit {
           resultado.responsable_id === personalId
       );
 
-      // Visor: ve resultados donde está como visor
-      // El backend puede retornar con snake_case o camelCase
-      const esVisor = inspeccion.resultados?.some((resultado: any) => {
-        const visoresList = resultado.visores || [];
-        return visoresList.some(
-          (visor: any) =>
-            visor.id === personalId ||
-            visor.personal_id === personalId ||
-            visor.pivot?.personal_id === personalId
-        );
-      });
-
-      // Responsable de levantamiento: ve resultados donde está como responsable de levantamiento
-      // El backend puede retornar con snake_case o camelCase
-      const esResponsableLevantamiento = inspeccion.resultados?.some(
-        (resultado: any) => {
-          const responsablesLev =
-            resultado.responsables_levantamiento ||
-            resultado.responsablesLevantamiento ||
-            [];
-          return responsablesLev.some(
-            (resp: any) =>
-              resp.id === personalId ||
-              resp.personal_id === personalId ||
-              resp.pivot?.personal_id === personalId
-          );
-        }
-      );
-
-      if (
-        esInspector ||
-        esResponsable ||
-        esVisor ||
-        esResponsableLevantamiento
-      ) {
-        console.log(`Inspección ${inspeccion.id} coincide:`, {
-          esInspector,
-          esResponsable,
-          esVisor,
-          esResponsableLevantamiento,
-        });
-      }
-
-      return (
-        esInspector || esResponsable || esVisor || esResponsableLevantamiento
-      );
+      // Ya no hay visores ni responsables de levantamiento: solo inspector o responsable.
+      return esInspector || esResponsable;
     });
   }
 
+  /** Cuenta por estado visible: Abierto, Vencido (abierto con fecha límite pasada) o Cerrado. */
   getConteoEstado(inspeccion: InspeccionConResultados, estado: string): number {
     if (!inspeccion.resultados) return 0;
-    return inspeccion.resultados.filter((r) => r.estado === estado).length;
+    return inspeccion.resultados.filter((r) => estadoVisible(r) === estado).length;
   }
 
   verDetalle(inspeccion: Inspeccion) {

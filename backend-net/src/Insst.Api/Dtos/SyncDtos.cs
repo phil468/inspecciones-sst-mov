@@ -39,6 +39,7 @@ public record ResultadoDto(
     List<PersonaDeResultado> Visores, List<PersonaDeResultado> ResponsablesLevantamiento,
     PersonaMini? Responsable, PersonaMini? FotoFinalAprobador, PersonaMini? FotoInicialAprobador)
 {
+    public DateOnly? FechaLimite { get; init; }
     public long? AreaId { get; init; }
     public string? Comentarios { get; init; }
 }

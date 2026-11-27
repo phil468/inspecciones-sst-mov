@@ -27,7 +27,7 @@
             <!-- Columna izquierda: Info de la inspección -->
             <ion-col size="7" size-md="8">
               <div class="inspeccion-info">
-                <h1 class="inspeccion-id">{{ inspeccion.numero_registro }}</h1>
+                <h1 class="inspeccion-id">{{ inspeccion.fundo?.nombre || 'Inspección' }}</h1>
                 <p class="empresa-name">{{ inspeccion.empresa?.name || 'Sin empresa' }}</p>
                 <!-- sede -->
                 <p><strong>Sede:</strong> {{ inspeccion.fundo?.nombre || 'N/A' }}</p>
@@ -43,21 +43,17 @@
             <!-- Columna derecha: Resumen de resultados -->
             <ion-col size="5" size-md="4">
               <div class="resumen-column" *ngIf="inspeccion.resultados && inspeccion.resultados.length > 0">
-                <div class="stat-row stat-buena-practica">
-                  <span class="stat-label">Buena práctica:</span>
-                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Buena Práctica') }}</span>
-                </div>
-                <div class="stat-row stat-cumplimiento">
-                  <span class="stat-label">Cumplimiento:</span>
-                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Cumplimiento') }}</span>
-                </div>
                 <div class="stat-row stat-pendiente">
-                  <span class="stat-label">Pendiente:</span>
-                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Pendiente') }}</span>
+                  <span class="stat-label">Abiertos:</span>
+                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Abierto') }}</span>
                 </div>
-                <div class="stat-row stat-ejecutado">
-                  <span class="stat-label">Ejecutado:</span>
-                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Ejecutado') }}</span>
+                <div class="stat-row stat-vencido">
+                  <span class="stat-label">Vencidos:</span>
+                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Vencido') }}</span>
+                </div>
+                <div class="stat-row stat-buena-practica">
+                  <span class="stat-label">Cerrados:</span>
+                  <span class="stat-value">{{ getConteoEstado(inspeccion, 'Cerrado') }}</span>
                 </div>
               </div>
               <div class="ver-detalle">

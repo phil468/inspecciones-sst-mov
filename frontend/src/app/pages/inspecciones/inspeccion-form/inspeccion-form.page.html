@@ -119,16 +119,6 @@
       </ion-list-header>
 
       <ion-item>
-        <ion-input
-          label="N.° de Registro *"
-          labelPlacement="stacked"
-          formControlName="numero_registro"
-          placeholder="Ingrese el número de registro"
-          [clearInput]="true"
-        ></ion-input>
-      </ion-item>
-
-      <ion-item>
         <ion-label position="stacked">Fecha y Hora de Inspección</ion-label>
         <ion-datetime-button datetime="fecha-hora-inspeccion"></ion-datetime-button>
         <ion-modal [keepContentsMounted]="true">
@@ -145,7 +135,7 @@
         </ion-modal>
       </ion-item>
 
-      <ion-item>
+      <ion-item *ngIf="false">
         <ion-textarea
           label="Zona Inspeccionada"
           labelPlacement="stacked"
@@ -195,7 +185,8 @@
         ></ion-textarea>
       </ion-item>
 
-      <!-- ========== SECCIÓN: ÁREAS INSPECCIONADAS (MÚLTIPLES) ========== -->
+      <!-- ========== SECCIÓN: ÁREAS INSPECCIONADAS (oculta: el área va en cada hallazgo) ========== -->
+      <ng-container *ngIf="false">
       <ion-list-header>
         <ion-label>Áreas Inspeccionadas</ion-label>
       </ion-list-header>
@@ -221,6 +212,7 @@
           <p><small>Primero selecciona una empresa</small></p>
         </ion-label>
       </ion-item>
+      </ng-container>
 
       <!-- ========== SECCIÓN: INSPECTORES/RESPONSABLES ========== -->
       <ion-list-header>
@@ -286,14 +278,25 @@
         <ion-label>Resultados de la Inspección / Hallazgos</ion-label>
       </ion-list-header>
 
+      <ion-item *ngIf="inspeccionCerrada" lines="none" class="aviso-cerrada">
+        <ion-icon name="lock-closed-outline" slot="start" color="success"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <ion-text color="success">
+            <small>Inspección cerrada: todos sus hallazgos están cerrados. Solo puedes agregar las firmas que falten; para otros cambios, pide ayuda a un administrador.</small>
+          </ion-text>
+        </ion-label>
+      </ion-item>
+
       <ion-card *ngFor="let resultado of resultados; let i = index" class="resultado-card">
         <ion-card-header color="primary">
           <div class="resultado-header">
             <ion-card-title color="light">
               <ion-icon name="clipboard-outline" class="resultado-icon"></ion-icon>
               Resultado #{{ i + 1 }}
+              <ion-chip [color]="colorDe(resultado)" class="estado-chip">{{ estadoDe(resultado) }}</ion-chip>
             </ion-card-title>
-            <ion-button fill="solid" color="danger" size="small" (click)="eliminarResultado(i)">
+            <ion-icon *ngIf="hallazgoBloqueado(resultado)" name="lock-closed-outline" color="light" aria-label="Hallazgo cerrado"></ion-icon>
+            <ion-button *ngIf="!hallazgoBloqueado(resultado) && !inspeccionCerrada" fill="solid" color="danger" size="small" (click)="eliminarResultado(i)">
               <ion-icon slot="start" name="trash-outline"></ion-icon>
               Eliminar
             </ion-button>
@@ -301,23 +304,33 @@
         </ion-card-header>
 
         <ion-card-content>
-          <ion-item *ngIf="areasSeleccionadas.length > 0">
+          <ion-item *ngIf="hallazgoBloqueado(resultado)" lines="none">
+            <ion-label class="ion-text-wrap">
+              <ion-text color="medium">
+                <small>Hallazgo cerrado el {{ formatoDia(resultado.fecha_cierre) || '—' }}. Ya no se puede modificar.</small>
+              </ion-text>
+            </ion-label>
+          </ion-item>
+          <ion-item [disabled]="hallazgoBloqueado(resultado) || !inspeccionForm.get('empresa_id')?.value">
             <ion-select
               label="Área inspeccionada"
               labelPlacement="stacked"
               [(ngModel)]="resultado.area_id"
               [ngModelOptions]="{standalone: true}"
               interface="action-sheet"
-              placeholder="Seleccione el área del hallazgo"
+              placeholder="Se toma del responsable"
               (ionChange)="markUnsavedChanges()"
             >
-              <ion-select-option *ngFor="let area of areasSeleccionadas" [value]="area.id">
+              <ion-select-option *ngFor="let area of areasFiltradas" [value]="area.id">
                 {{ area.name }}
+              </ion-select-option>
+              <ion-select-option *ngIf="resultado.area_id && !areaEnLista(resultado.area_id)" [value]="resultado.area_id">
+                {{ nombreArea(resultado.area_id) }}
               </ion-select-option>
             </ion-select>
           </ion-item>
 
-          <ion-item>
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-textarea
               label="Descripción *"
               labelPlacement="stacked"
@@ -328,7 +341,7 @@
             ></ion-textarea>
           </ion-item>
 
-          <ion-item>
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-select
               label="Nivel de Riesgo *"
               labelPlacement="stacked"
@@ -343,74 +356,35 @@
             </ion-select>
             <ion-chip [color]="getRiesgoColor(resultado.nivel_riesgo)" slot="end">
               {{ resultado.nivel_riesgo }}
-              <ion-label class="plazo-label">{{ getPlazoTexto(resultado.nivel_riesgo) }}</ion-label>
+              <ion-label class="plazo-label">Plazo sugerido: {{ getPlazoTexto(resultado.nivel_riesgo) }}</ion-label>
             </ion-chip>
           </ion-item>
 
           <!-- Responsable del Resultado -->
-          <ion-item button (click)="seleccionarResponsable(i)">
+          <ion-item button (click)="seleccionarResponsable(i)" [disabled]="hallazgoBloqueado(resultado)">
             <ion-icon name="person-outline" slot="start" [color]="resultado.responsable ? 'success' : 'medium'"></ion-icon>
             <ion-label>
               <h3>Responsable</h3>
               <p *ngIf="resultado.responsable">
                 <ion-text color="success">{{ getNombrePersonal(resultado.responsable) }}</ion-text>
               </p>
+              <p *ngIf="resultado.responsable" class="ion-text-wrap">
+                <ion-text color="medium"><small>{{ resultado.responsable.correo_empresa || 'Sin correo: no recibirá avisos' }}</small></ion-text>
+              </p>
               <p *ngIf="!resultado.responsable">
                 <ion-text color="medium">Seleccionar responsable</ion-text>
               </p>
             </ion-label>
-            <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
-          </ion-item>
-
-          <!-- Visores (acceso solo lectura) -->
-          <ion-item button (click)="seleccionarVisores(i)">
-            <ion-icon name="eye-outline" slot="start" [color]="resultado.visores && resultado.visores.length > 0 ? 'primary' : 'medium'"></ion-icon>
-            <ion-label>
-              <h3>Visores (Solo Lectura)</h3>
-              <p *ngIf="resultado.visores && resultado.visores.length > 0">
-                <ion-text color="primary">{{ resultado.visores.length }} seleccionado(s)</ion-text>
-              </p>
-              <p *ngIf="resultado.visores && resultado.visores.length > 0" class="ion-text-wrap">
-                <ion-text color="medium">
-                  <small>{{ getVisoresNombresLista(resultado) }}</small>
-                </ion-text>
-              </p>
-              <p *ngIf="!resultado.visores || resultado.visores.length === 0">
-                <ion-text color="medium">Sin visores asignados</ion-text>
-              </p>
-            </ion-label>
-            <ion-badge slot="end" [color]="resultado.visores && resultado.visores.length > 0 ? 'primary' : 'medium'">
-              {{ resultado.visores?.length || 0 }}
-            </ion-badge>
-            <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
-          </ion-item>
-
-          <!-- Responsables de Levantamiento -->
-          <ion-item button (click)="seleccionarResponsablesLevantamiento(i)">
-            <ion-icon name="construct-outline" slot="start" [color]="resultado.responsablesLevantamiento && resultado.responsablesLevantamiento.length > 0 ? 'warning' : 'medium'"></ion-icon>
-            <ion-label>
-              <h3>Responsables de Levantamiento</h3>
-              <p *ngIf="resultado.responsablesLevantamiento && resultado.responsablesLevantamiento.length > 0">
-                <ion-text color="warning">{{ resultado.responsablesLevantamiento.length }} seleccionado(s)</ion-text>
-              </p>
-              <p *ngIf="resultado.responsablesLevantamiento && resultado.responsablesLevantamiento.length > 0" class="ion-text-wrap">
-                <ion-text color="medium">
-                  <small>{{ getResponsablesLevantamientoNombresLista(resultado) }}</small>
-                </ion-text>
-              </p>
-              <p *ngIf="!resultado.responsablesLevantamiento || resultado.responsablesLevantamiento.length === 0">
-                <ion-text color="medium">Sin responsables asignados</ion-text>
-              </p>
-            </ion-label>
-            <ion-badge slot="end" [color]="resultado.responsablesLevantamiento && resultado.responsablesLevantamiento.length > 0 ? 'warning' : 'medium'">
-              {{ resultado.responsablesLevantamiento?.length || 0 }}
-            </ion-badge>
+            <ion-button *ngIf="resultado.responsable" slot="end" fill="clear" size="small"
+              (click)="editarCorreoResponsable(resultado, $event)" aria-label="Cambiar correo del responsable">
+              <ion-icon slot="icon-only" name="mail-outline"></ion-icon>
+            </ion-button>
             <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
           </ion-item>
 
           <ion-item>
             <ion-label>Foto Inicial</ion-label>
-            <ion-button fill="outline"
+            <ion-button fill="outline" [disabled]="hallazgoBloqueado(resultado)"
             (click)="openPhotoSourceModal(resultado, 'inicial')" 
             >
               <ion-icon slot="start" name="camera-outline"></ion-icon>
@@ -444,7 +418,7 @@
             </ion-label>
           </ion-item>
 
-          <ion-item>
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-textarea
               label="Acción a Tomar"
               labelPlacement="stacked"
@@ -455,7 +429,7 @@
             ></ion-textarea>
           </ion-item>
 
-          <ion-item>
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-select
               label="Estado"
               labelPlacement="stacked"
@@ -468,23 +442,21 @@
                 {{ estado }}
               </ion-select-option>
             </ion-select>
-            <ion-chip [color]="getEstadoColor(resultado.estado)" slot="end">
-              {{ resultado.estado }}
+            <ion-chip [color]="colorDe(resultado)" slot="end">
+              {{ estadoDe(resultado) }}
             </ion-chip>
           </ion-item>
 
-          <!-- Fecha de Ejecución/Cierre - siempre visible -->
-          <ion-item>
-            <ion-label position="stacked">
-              {{ resultado.estado === 'Pendiente' ? 'Fecha Límite (calculada)' : 'Fecha de Ejecución' }}
-            </ion-label>
-            <ion-datetime-button datetime="fecha-cierre-{{ i }}" [disabled]="resultado.estado === 'Pendiente' || resultado.estado ==='Ejecutado'"></ion-datetime-button>
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
+            <ion-label position="stacked">Fecha límite {{ resultado.estado === 'Abierto' ? '*' : '' }}</ion-label>
+            <ion-datetime-button datetime="fecha-limite-{{ i }}"></ion-datetime-button>
             <ion-modal [keepContentsMounted]="true">
               <ng-template>
                 <ion-datetime
-                  id="fecha-cierre-{{ i }}"
-                  [(ngModel)]="resultado.fecha_cierre"
+                  id="fecha-limite-{{ i }}"
+                  [(ngModel)]="resultado.fecha_limite"
                   [ngModelOptions]="{standalone: true}"
+                  (ionChange)="onFechaLimiteChange(resultado)"
                   presentation="date"
                   [showDefaultButtons]="true"
                   cancelText="Cancelar"
@@ -492,12 +464,30 @@
                 ></ion-datetime>
               </ng-template>
             </ion-modal>
-            <ion-note slot="end" *ngIf="resultado.estado === 'Pendiente'">
-              <small>Auto: {{ getPlazoTexto(resultado.nivel_riesgo) }}</small>
+            <ion-note slot="end" *ngIf="estadoDe(resultado) === 'Vencido'" color="danger">
+              <small>Vencido</small>
             </ion-note>
           </ion-item>
 
-          <ion-item>
+          <ion-item *ngIf="resultado.fecha_cierre" lines="none">
+            <ion-label>
+              <p><ion-text color="success"><small>Cerrado el {{ formatoDia(resultado.fecha_cierre) }}</small></ion-text></p>
+            </ion-label>
+          </ion-item>
+
+          <!-- Cerrado en el momento: el inspector toma la foto final -->
+          <ion-item *ngIf="puedeSubirFotoFinal(resultado)">
+            <ion-label class="ion-text-wrap">
+              Foto final (levantamiento) *
+              <p><small>Al cerrar en el momento, tómala tú.</small></p>
+            </ion-label>
+            <ion-button fill="outline" (click)="openPhotoSourceModal(resultado, 'final')">
+              <ion-icon slot="start" name="camera-outline"></ion-icon>
+              {{ resultado.registro_fotografico_final ? 'Cambiar' : 'Tomar' }}
+            </ion-button>
+          </ion-item>
+
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-textarea
               label="Comentarios"
               labelPlacement="stacked"
@@ -510,20 +500,15 @@
             ></ion-textarea>
           </ion-item>
 
-          <!-- <ion-item *ngIf="resultado.estado === 'Ejecutado' || puedeSubirFotoFinal(resultado)">
-            <ion-label>Foto Final / Levantamiento</ion-label>
-            <ion-button fill="outline" (click)="openPhotoSourceModal(resultado, 'final')" [disabled]="!puedeSubirFotoFinal(resultado)">
-              <ion-icon slot="start" name="camera-outline"></ion-icon>
-              {{ resultado.registro_fotografico_final ? 'Cambiar' : 'Tomar' }}
-            </ion-button>
-          </ion-item> -->
-
           <ion-item *ngIf="resultado.registro_fotografico_final">
             <ion-thumbnail slot="start">
               <img [src]="(resultado.registro_fotografico_final | fotoPrivada | async) ?? ''" alt="Foto final" (click)="verFoto(resultado.registro_fotografico_final)" style="cursor: pointer;" />
             </ion-thumbnail>
             <ion-label>
               <h3>Foto de levantamiento</h3>
+              <p *ngIf="!resultado.foto_final_estado && resultado.estado === 'Cerrado'">
+                <ion-text color="medium"><small>Se aprueba al guardar</small></ion-text>
+              </p>
               <p *ngIf="resultado.foto_final_estado">
                 <ion-chip [color]="getEstadoFotoColor(resultado.foto_final_estado)" size="small">
                   <ion-icon [name]="getEstadoFotoIcon(resultado.foto_final_estado)"></ion-icon>
@@ -576,7 +561,7 @@
         </ion-label>
       </ion-item>
 
-      <div style="display: flex; justify-content: flex-end;">
+      <div style="display: flex; justify-content: flex-end;" *ngIf="!inspeccionCerrada">
         <ion-button fill="clear" (click)="agregarResultado()" aria-label="Agregar nuevo resultado de inspección">
           <ion-icon slot="start" name="add-outline"></ion-icon>
           Agregar
@@ -586,7 +571,7 @@
     </ion-list>
 
     <div class="ion-padding">
-      <ion-button expand="block" type="submit" [disabled]="inspeccionForm.invalid">
+      <ion-button expand="block" type="submit" [disabled]="inspeccionForm.invalid && !inspeccionCerrada">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ isEditMode ? 'Actualizar' : 'Guardar' }}
       </ion-button>

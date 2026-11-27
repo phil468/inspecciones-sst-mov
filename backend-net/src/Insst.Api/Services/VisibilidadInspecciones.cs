@@ -18,7 +18,8 @@ public static class VisibilidadInspecciones
 
     /// <summary>
     /// El resto ve las que creó y aquellas en las que participa su ficha de personal:
-    /// como inspector, responsable, visor o responsable de levantamiento.
+    /// como inspector o como responsable de algún hallazgo. Desde noviembre de 2026 ya no hay visores
+    /// ni responsables de levantamiento: al migrar, el de levantamiento pasó a ser el responsable.
     /// A diferencia de Laravel, un inspector sin cargo asignado también cuenta.
     /// </summary>
     public static IQueryable<Inspeccion> Filtrar(IQueryable<Inspeccion> query, ClaimsPrincipal user, long userId, long? personalId)
@@ -29,8 +30,6 @@ public static class VisibilidadInspecciones
         return query.Where(i =>
             i.UserId == userId
             || i.Inspectores.Any(x => x.PersonalId == pid && x.Personal != null)
-            || i.Resultados.Any(r => r.ResponsableId == pid && r.Responsable != null)
-            || i.Resultados.Any(r => r.Visores.Any(v => v.PersonalId == pid && v.Personal != null))
-            || i.Resultados.Any(r => r.ResponsablesLevantamiento.Any(v => v.PersonalId == pid && v.Personal != null)));
+            || i.Resultados.Any(r => r.ResponsableId == pid && r.Responsable != null));
     }
 }

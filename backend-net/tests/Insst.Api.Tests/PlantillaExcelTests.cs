@@ -36,6 +36,14 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         var almacen = new Area { Name = "Almacén", EmpresaId = empresa.Id };
         db.AddRange(sede, patio, almacen);
         await db.SaveChangesAsync();
+        // Guardados antes, para que los hallazgos se creen en orden.
+        var responsables = new[]
+        {
+            new Personal { Nombres = "Resp1", ApellidoPaterno = "Soto", EmpresaId = empresa.Id, Cargo = cargo },
+            new Personal { Nombres = "Resp2", ApellidoPaterno = "Soto", EmpresaId = empresa.Id, AreaId = patio.Id },
+        };
+        db.Personal.AddRange(responsables);
+        await db.SaveChangesAsync();
 
         var ruta = $"inspecciones/fotos_iniciales/plantilla_{Guid.NewGuid():N}.png";
         var absoluta = Path.Combine(ApiFactory.CarpetaFotos, ruta);
@@ -61,9 +69,11 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
             Resultados = Enumerable.Range(1, hallazgos).Select(k => new ResultadoInspeccion
             {
                 LocalId = Guid.NewGuid().ToString(), Descripcion = $"{descripcion} {k}", NivelRiesgo = k == 1 ? "Alto" : "Bajo",
-                AccionTomar = "Aislar", RegistroFotograficoInicial = ruta, FechaCierre = new DateOnly(2026, 11, 9),
+                AccionTomar = "Aislar", RegistroFotograficoInicial = ruta, FechaLimite = new DateOnly(2026, 11, 9),
                 // El primero con área propia; los demás, como los hallazgos anteriores al formato.
                 AreaId = k == 1 ? patio.Id : null, Comentarios = k == 1 ? "Revisar el lunes" : null,
+                // El primero con responsable y puesto; el segundo sin área propia toma la del responsable.
+                Responsable = k <= 2 ? responsables[k - 1] : null,
             }).ToList(),
             ResponsableRegistro = new ResponsableRegistro
             {
@@ -105,7 +115,7 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
     {
         var localId = await CrearAsync(hallazgos: 2, inspectores: 2);
         var res = await Descargar(localId, BaseDePruebaFixture.EmailAdmin);
-        Assert.Equal("inspeccion_2026_X.xlsx", res.Content.Headers.ContentDisposition!.FileName);
+        Assert.Equal("inspeccion_2026-11-07_10-52_Chilca.xlsx", res.Content.Headers.ContentDisposition!.FileName);
         var hoja = await Hoja(res);
 
         Assert.Equal("SIG-FR-056", hoja.Cell("U1").GetString());
@@ -119,7 +129,7 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         Assert.Equal("Chilca", hoja.Cell("J8").GetString());
         Assert.Equal("x", hoja.Cell("Q9").GetString());
         Assert.Equal("", hoja.Cell("O9").GetString());
-        Assert.Equal("03:52 PM", hoja.Cell("T8").GetString());
+        Assert.Equal("10:52 AM", hoja.Cell("T8").GetString()); // UTC 15:52 en hora de Lima
         Assert.Equal("07/11/2026", hoja.Cell("U8").GetString());
         Assert.Equal("Verificar", hoja.Cell("A14").GetString());
 
@@ -127,7 +137,9 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         Assert.Equal(1, hoja.Cell("A17").GetValue<int>());
         Assert.Equal(2, hoja.Cell("A18").GetValue<int>());
         Assert.Equal("Patio de maniobras", hoja.Cell("B17").GetString());
-        Assert.Equal("Almacén", hoja.Cell("B18").GetString()); // sin área propia: la de la inspección
+        Assert.Equal("Patio de maniobras", hoja.Cell("B18").GetString()); // sin área propia: la de su responsable
+        Assert.Equal("Resp1 Soto - Supervisor SST", hoja.Cell("L17").GetString());
+        Assert.Equal("Resp2 Soto", hoja.Cell("L18").GetString());
         Assert.Equal("Cable expuesto 1", hoja.Cell("C17").GetString());
         Assert.Equal("Cable expuesto 2", hoja.Cell("C18").GetString());
         Assert.True(hoja.Cell("C18").IsMerged());
@@ -136,7 +148,7 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         Assert.Equal(XLColor.FromHtml("#FF0000"), hoja.Cell("I17").Style.Fill.BackgroundColor);
         Assert.Equal("BAJO", hoja.Cell("I18").GetString());
         Assert.Equal("09/11/2026", hoja.Cell("N17").GetString());
-        Assert.Equal("PENDIENTE", hoja.Cell("T17").GetString());
+        Assert.Equal("VENCIDO", hoja.Cell("T17").GetString()); // abierto con fecha límite pasada
         Assert.Equal("Revisar el lunes", hoja.Cell("U17").GetString());
 
         // Lo de abajo baja una fila (2 hallazgos; la plantilla trae 1).

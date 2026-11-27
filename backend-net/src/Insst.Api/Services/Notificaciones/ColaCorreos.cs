@@ -113,7 +113,7 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
                 ?? throw new FalloDefinitivo("Faltan los datos del correo");
 
             var inspeccion = await db.Inspecciones.AsNoTracking().Where(i => i.Id == registro.InspeccionId)
-                .Select(i => new InspeccionCorreo(i.Id, i.NumeroRegistro, i.Empresa == null ? null : i.Empresa.Name,
+                .Select(i => new InspeccionCorreo(i.Id, i.Empresa == null ? null : i.Empresa.Name,
                     db.Fundos.Where(f => f.Id == i.FundoId).Select(f => f.Nombre).FirstOrDefault(),
                     i.Area == null ? null : i.Area.Name, i.FechaHoraInspeccion, i.TipoInspeccion))
                 .FirstOrDefaultAsync(ct)
@@ -129,9 +129,7 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
                 .Where(r => datos.ResultadoIds.Contains(r.Id) && r.InspeccionId == inspeccion.Id).OrderBy(r => r.Id)
                 .Select(r => new ResultadoCorreo(r.Estado, r.Descripcion, r.NivelRiesgo, r.AccionTomar,
                     r.Responsable == null ? null : new PersonaCorreo(r.Responsable.Nombres, r.Responsable.ApellidoPaterno),
-                    r.ResponsablesLevantamiento.Where(x => x.Personal != null).OrderBy(x => x.Id)
-                        .Select(x => new PersonaCorreo(x.Personal!.Nombres, x.Personal.ApellidoPaterno)).ToList(),
-                    r.FotoFinalEstado, r.FotoFinalComentario))
+                    r.FechaLimite, r.FotoFinalEstado, r.FotoFinalComentario))
                 .ToListAsync(ct);
             if (resultados.Count == 0)
                 throw new FalloDefinitivo("No se encontraron resultados para enviar en notificación", "omitted");

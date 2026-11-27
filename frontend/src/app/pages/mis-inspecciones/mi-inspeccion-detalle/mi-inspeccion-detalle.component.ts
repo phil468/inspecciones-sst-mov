@@ -49,6 +49,7 @@ import {
   ResultadoInspeccion,
 } from '../../../models/inspeccion.model';
 import { FotoService } from '../../../services/foto.service';
+import { colorEstado, estadoVisible, formatoDia, normalizarEstado, soloFecha } from '../../../models/estados-hallazgo';
 import { FotoPrivadaPipe } from '../../../pipes/foto-privada.pipe';
 import { FotoViewerModalComponent } from '../../../components/foto-viewer-modal/foto-viewer-modal.component';
 import { addIcons } from 'ionicons';
@@ -71,7 +72,7 @@ import {
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
 interface ResultadoConRol extends ResultadoInspeccion {
-  miRol: 'responsable_levantamiento' | 'visor' | 'inspector' | null;
+  miRol: 'responsable' | 'inspector' | null;
   puedeSubirFoto: boolean;
   puedeValidar: boolean;
 }
@@ -204,91 +205,26 @@ export class MiInspeccionDetalleComponent implements OnInit {
     // console.log('Procesando resultados para personal ID:', personalId);
     // console.log('Resultados originales:', this.inspeccion.resultados);
 
-    this.resultados = this.inspeccion.resultados.map((resultado) => {
-      // Determinar el rol del usuario en este resultado
-      // Puede subir foto si es responsable_id O está en responsablesLevantamiento
-      const esResponsableDirecto = resultado.responsable_id === personalId;
+    this.resultados = this.inspeccion.resultados.map((original) => {
+      // Estados anteriores (Pendiente, Ejecutado...) → Abierto / Cerrado.
+      const resultado = {
+        ...original,
+        estado: normalizarEstado(original.estado),
+        fecha_limite: soloFecha(original.fecha_limite),
+        fecha_cierre: soloFecha(original.fecha_cierre),
+      };
+      // Solo el responsable del hallazgo sube la foto final (ya no hay visores ni responsables de levantamiento).
+      const esResponsable = resultado.responsable_id === personalId;
+      const miRol: ResultadoConRol['miRol'] = this.esInspector ? 'inspector' : esResponsable ? 'responsable' : null;
 
-      // El backend puede retornar con snake_case o camelCase
-      const responsablesLev =
-        (resultado as any).responsables_levantamiento ||
-        resultado.responsablesLevantamiento ||
-        [];
-      const esResponsableLevantamientoPivot = responsablesLev.some(
-        (r: any) =>
-          r.id === personalId ||
-          r.personal_id === personalId ||
-          r.pivot?.personal_id === personalId
-      );
-      const esResponsableLevantamiento =
-        esResponsableDirecto || esResponsableLevantamientoPivot;
-
-      // El backend puede retornar con snake_case o camelCase
-      const visoresList = (resultado as any).visores || [];
-      const esVisor = visoresList.some(
-        (v: any) =>
-          v.id === personalId ||
-          v.personal_id === personalId ||
-          v.pivot?.personal_id === personalId
-      );
-
-      let miRol: ResultadoConRol['miRol'] = null;
-      if (this.esInspector) {
-        miRol = 'inspector';
-      } else if (esResponsableLevantamiento) {
-        miRol = 'responsable_levantamiento';
-      } else if (esVisor) {
-        miRol = 'visor';
-      }
-
-      // Determinar si puede subir foto:
-      // - Es responsable de levantamiento (responsable_id O responsablesLevantamiento)
-      // - Y el resultado está en estado Pendiente
-      // - Y NO hay foto subida O la foto fue rechazada
-      const noHayFotoOFueRechazada =
-        !resultado.registro_fotografico_final ||
-        resultado.foto_final_estado === 'rechazada';
-
-      // console.log('Resultado ID:', resultado.id);
-      // console.log(
-      //   'Es responsable directo (responsable_id):',
-      //   esResponsableDirecto
-      // );
-      // console.log(
-      //   'Es responsable levantamiento (pivot):',
-      //   esResponsableLevantamientoPivot
-      // );
-      // console.log(
-      //   'Es responsable de levantamiento (combinado):',
-      //   esResponsableLevantamiento
-      // );
-      // console.log('Estado del resultado:', resultado.estado);
-      // console.log(
-      //   'Registro fotográfico final:',
-      //   resultado.registro_fotografico_final
-      // );
-      // console.log('Estado de la foto final:', resultado.foto_final_estado);
-      // console.log('No hay foto o fue rechazada:', noHayFotoOFueRechazada);
-
+      // Abierto y sin foto en revisión: puede subirla (o reemplazar una rechazada).
       const puedeSubirFoto: boolean =
-        esResponsableLevantamiento &&
-        resultado.estado === 'Pendiente' &&
-        noHayFotoOFueRechazada;
+        esResponsable && resultado.estado === 'Abierto' && resultado.foto_final_estado !== 'pendiente';
 
-      // console.log('Puede subir foto:', puedeSubirFoto);
-
-      // console.log('Mi rol en este resultado:', miRol);
-      // console.log('Es inspector:', this.esInspector);
-      // console.log(
-      //   'Puede validar:',
-      //   this.esInspector &&
-      //     !!resultado.registro_fotografico_final &&
-      //     resultado.foto_final_estado === 'pendiente'
-      // );
-
-      // Determinar si puede validar (inspector y HAY foto Y está pendiente de revisión)
+      // El inspector valida la foto en revisión de un hallazgo abierto.
       const puedeValidar: boolean =
         this.esInspector &&
+        resultado.estado === 'Abierto' &&
         !!resultado.registro_fotografico_final &&
         resultado.foto_final_estado === 'pendiente';
 
@@ -310,19 +246,15 @@ export class MiInspeccionDetalleComponent implements OnInit {
     }
   }
 
+  readonly formatoDia = formatoDia;
+
+  /** Abierto, Cerrado o Vencido (Abierto con la fecha límite pasada). */
+  estadoDe(resultado: ResultadoInspeccion): string {
+    return estadoVisible(resultado);
+  }
+
   getEstadoColor(estado: string): string {
-    switch (estado) {
-      case 'Buena Práctica':
-        return 'success';
-      case 'Cumplimiento':
-        return 'primary';
-      case 'Pendiente':
-        return 'warning';
-      case 'Ejecutado':
-        return 'tertiary';
-      default:
-        return 'medium';
-    }
+    return colorEstado(estado);
   }
 
   getFotoEstadoColor(estado?: string): string {
@@ -353,10 +285,8 @@ export class MiInspeccionDetalleComponent implements OnInit {
 
   getRolTexto(rol: string | null): string {
     switch (rol) {
-      case 'responsable_levantamiento':
-        return 'Responsable de Levantamiento';
-      case 'visor':
-        return 'Visor';
+      case 'responsable':
+        return 'Responsable';
       case 'inspector':
         return 'Inspector';
       default:
@@ -366,10 +296,8 @@ export class MiInspeccionDetalleComponent implements OnInit {
 
   getRolColor(rol: string | null): string {
     switch (rol) {
-      case 'responsable_levantamiento':
+      case 'responsable':
         return 'primary';
-      case 'visor':
-        return 'secondary';
       case 'inspector':
         return 'tertiary';
       default:
@@ -529,7 +457,7 @@ export class MiInspeccionDetalleComponent implements OnInit {
 
       if (response && response.success) {
         const mensaje = aprobado
-          ? 'El levantamiento ha sido aprobado. El resultado pasa a estado Ejecutado.'
+          ? 'El levantamiento ha sido aprobado. El hallazgo queda Cerrado.'
           : 'El levantamiento ha sido rechazado. El responsable deberá subir una nueva foto.';
 
         // Sincronizar la inspección a IndexedDB para que otros componentes vean los cambios

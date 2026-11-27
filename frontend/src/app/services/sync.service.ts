@@ -15,6 +15,7 @@ import { ImageService } from './image.service';
 import { DirectorioService, PERMISOS_DIRECTORIO } from './directorio.service';
 import { Registro, NetworkStatus, SyncStatus, SyncResult } from '../models';
 import { InspeccionSync } from '../models/inspeccion.model';
+import { normalizarEstado, soloFecha } from '../models/estados-hallazgo';
 import { environment } from '../../environments/environment';
 
 export interface SyncConflict {
@@ -567,20 +568,22 @@ export class SyncService {
       await this.optimizarFotosDeResultado(resultado);
     }
 
-    // Transformar resultados para incluir visores y responsablesLevantamiento en formato correcto
-    const resultadosTransformados = resultados.map((r) => ({
-      ...r,
-      // Transformar visores: Personal[] -> { personal_id }[]
-      visores: (r.visores || []).map((v: any) => ({
-        personal_id: v.personal_id ?? v.id,
-      })),
-      // Transformar responsablesLevantamiento: Personal[] -> { personal_id }[]
-      responsablesLevantamiento: (r.responsablesLevantamiento || []).map(
-        (rl: any) => ({
-          personal_id: rl.personal_id ?? rl.id,
-        }),
-      ),
-    }));
+    // Ya no hay visores ni responsables de levantamiento; la fecha límite va como AAAA-MM-DD.
+    // La fecha de cierre la pone el servidor.
+    const resultadosTransformados = resultados.map((r: any) => {
+      const {
+        visores: _visores,
+        responsablesLevantamiento: _levantamiento,
+        responsables_levantamiento: _levantamiento2,
+        fecha_cierre: _cierre,
+        ...resto
+      } = r;
+      return {
+        ...resto,
+        estado: normalizarEstado(r.estado),
+        fecha_limite: soloFecha(r.fecha_limite) ?? null,
+      };
+    });
 
     // Excluir el id auto-incremental de IndexedDB del payload enviado al servidor
     // para evitar que el backend lo confunda con el id del servidor
@@ -601,7 +604,6 @@ export class SyncService {
         fecha_firma: i.fecha_firma,
         firma_digital: i.firma_digital,
       })),
-      // Resultados con visores y responsables transformados
       resultados: resultadosTransformados,
     } as InspeccionSync;
   }
@@ -1181,12 +1183,6 @@ export class SyncService {
           const resultadoLocalId =
             resultado.local_id || `resultado-${resultado.id}`;
 
-          // Normalizar snake_case a camelCase para compatibilidad
-          const responsablesLev =
-            resultado.responsables_levantamiento ||
-            resultado.responsablesLevantamiento ||
-            [];
-          const visoresList = resultado.visores || [];
           const fotoFinalAprobador =
             resultado.foto_final_aprobador ||
             resultado.fotoFinalAprobador ||
@@ -1203,11 +1199,11 @@ export class SyncService {
             local_id: resultadoLocalId,
             inspeccion_id: inspeccionIdIndexedDB,
             // Normalizar campos a camelCase
-            responsablesLevantamiento: responsablesLev,
-            visores: visoresList,
             fotoFinalAprobador: fotoFinalAprobador,
             // Normalizar fechas
-            fecha_cierre: normalizarFecha(resultado.fecha_cierre),
+            estado: normalizarEstado(resultado.estado),
+            fecha_limite: soloFecha(resultado.fecha_limite),
+            fecha_cierre: soloFecha(resultado.fecha_cierre),
             foto_final_aprobada_at: normalizarFecha(
               resultado.foto_final_aprobada_at,
             ),
@@ -1360,12 +1356,6 @@ export class SyncService {
         // Guardar los nuevos resultados con datos normalizados
         const resultadosParaGuardar = inspeccionServidor.resultados.map(
           (resultado: any) => {
-            // Normalizar snake_case a camelCase
-            const responsablesLev =
-              resultado.responsables_levantamiento ||
-              resultado.responsablesLevantamiento ||
-              [];
-            const visoresList = resultado.visores || [];
             const fotoFinalAprobador =
               resultado.foto_final_aprobador ||
               resultado.fotoFinalAprobador ||
@@ -1376,11 +1366,11 @@ export class SyncService {
               local_id: resultado.local_id || `resultado-${resultado.id}`,
               inspeccion_id: inspeccionIdIndexedDB,
               // Normalizar campos a camelCase
-              responsablesLevantamiento: responsablesLev,
-              visores: visoresList,
               fotoFinalAprobador: fotoFinalAprobador,
               // Normalizar fechas
-              fecha_cierre: normalizarFecha(resultado.fecha_cierre),
+              estado: normalizarEstado(resultado.estado),
+            fecha_limite: soloFecha(resultado.fecha_limite),
+            fecha_cierre: soloFecha(resultado.fecha_cierre),
               foto_final_aprobada_at: normalizarFecha(
                 resultado.foto_final_aprobada_at,
               ),

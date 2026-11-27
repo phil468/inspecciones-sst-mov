@@ -39,8 +39,8 @@ public record RolSimple(long Id, string Name, string? Description, DateTime? Cre
 ///   el DNI, correo y celular de todo el personal.
 /// - validar-notificacion pide los mismos permisos que ver datos personales en el catálogo.
 /// - Solo se guardan los campos conocidos, validados; antes se asignaba lo que llegara.
-/// - En asegurar-acceso, quien no tiene personal.update no puede cambiar un correo ya registrado
-///   (podía redirigir a su buzón los avisos de otra persona).
+/// - En asegurar-acceso, quien no tiene personal.update solo cambia correos de personas sin cuenta o con
+///   cuenta de rol Personal; nunca el usuario de acceso de un administrador, supervisor o inspector.
 /// - Al marcar inspector a alguien con rol Personal, el rol pasa a Operador. En Laravel ese paso
 ///   fallaba en silencio (syncRoles no existe en el modelo User).
 /// </summary>
@@ -367,19 +367,25 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
     });
 
     /// <summary>
-    /// Da acceso al sistema a una persona: registra su correo y crea o vincula su cuenta. Quien arma
-    /// inspecciones puede dar acceso a personal nuevo; cambiar cuentas o correos existentes queda
-    /// para personal.update.
+    /// Da acceso al sistema a una persona: registra su correo y crea o vincula su cuenta.
+    ///
+    /// Quien arma inspecciones (sin personal.update) puede poner o cambiar el correo de personas sin
+    /// cuenta o con cuenta de solo rol Personal (las que crea este mismo método). No puede tocar cuentas
+    /// con otros roles (administrador, supervisor, inspector...), porque el correo es su usuario de acceso.
+    ///
+    /// Correos compartidos: un correo notifica a una sola persona. Al asignarlo a alguien, se quita de las
+    /// demás fichas que lo tenían (dejan de recibir avisos) y su cuenta pasa a la nueva persona.
     /// </summary>
     [HttpPost("personal/{id:long}/asegurar-acceso")]
-    public async Task<IActionResult> AsegurarAcceso(long id, [FromBody] JsonElement cuerpo, CancellationToken ct)
+    public async Task<IActionResult> AsegurarAcceso(long id, [FromBody] JsonElement cuerpo,
+        [FromServices] ILogger<PersonalController> log, CancellationToken ct)
     {
         var gestiona = User.TienePermiso("personal.update");
         if (!gestiona && !User.TienePermiso("inspecciones.create") && !User.TienePermiso("inspecciones.update"))
             return DenegarGestionDeCuentas();
 
         var (e, errores) = Leer(cuerpo);
-        var correo = e.Texto("correo_empresa", requerido: true, max: 250);
+        var correo = e.Texto("correo_empresa", requerido: true, max: 250)?.Trim();
         if (correo is not null && !EsCorreo(correo)) e.Error("correo_empresa", "El campo correo_empresa debe ser una dirección de correo válida.");
         var forzar = e.Booleano("forzar_reasignacion") ?? false;
         if (errores.Count > 0)
@@ -388,26 +394,43 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         var personal = await Db.Personal.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (personal is null) return NoEncontrado("Personal no encontrado");
 
-        var existente = await Db.Users.FirstOrDefaultAsync(u => u.Email == correo, ct);
+        var existente = await Db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role)
+            .FirstOrDefaultAsync(u => u.Email == correo, ct);
+        var delPersonal = await Db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role)
+            .FirstOrDefaultAsync(u => u.PersonalId == personal.Id && u.Activo, ct);
+        var correoAnterior = personal.CorreoEmpresa;
+
+        if (existente is not null && existente.PersonalId == personal.Id)
+        {
+            var liberadas = await LiberarCorreoCompartidoAsync(correo!, personal.Id, ct);
+            personal.CorreoEmpresa = correo;
+            await Db.SaveChangesAsync(ct);
+            return Ok(new
+            {
+                success = true,
+                message = "El personal ya tiene usuario vinculado",
+                data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(existente), accion = "ya_vinculado", correo_liberado_en = liberadas },
+            });
+        }
+
+        // Sin personal.update no se tocan cuentas con roles de trabajo.
+        if (!gestiona && (EsCuentaProtegida(existente) || EsCuentaProtegida(delPersonal)))
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                success = false,
+                message = "Ese correo es el usuario de acceso de una cuenta del sistema (administrador, supervisor o inspector). Pide a un administrador que lo cambie.",
+                error_code = "CUENTA_PROTEGIDA",
+            });
+
         if (existente is not null)
         {
-            if (existente.PersonalId == personal.Id)
-                return Ok(new
-                {
-                    success = true,
-                    message = "El personal ya tiene usuario vinculado",
-                    data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(existente), accion = "ya_vinculado" },
-                });
-
-            if (!gestiona) return DenegarGestionDeCuentas();
-
             if (existente.PersonalId is { } otroId && !forzar)
             {
                 var otro = await Db.Personal.AsNoTracking().Where(p => p.Id == otroId).Select(p => p.Name).FirstOrDefaultAsync(ct);
                 return Conflict(new
                 {
                     success = false,
-                    message = "El correo ya está asignado a otro usuario que tiene personal vinculado",
+                    message = "El correo ya está asignado a otra persona. Si es un correo compartido, al reasignarlo esa persona dejará de recibir los avisos.",
                     error_code = "CORREO_EN_USO",
                     data = new
                     {
@@ -422,45 +445,47 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
             }
 
             var libre = existente.PersonalId is null;
+            // La cuenta propia anterior (rol Personal) queda inactiva: su acceso pasa a ser el correo compartido.
+            if (delPersonal is not null && delPersonal.Id != existente.Id)
+            {
+                delPersonal.PersonalId = null;
+                delPersonal.Activo = false;
+            }
             existente.PersonalId = personal.Id;
             existente.Name = personal.Name ?? existente.Name;
+            existente.Activo = true;
+            var liberadas = await LiberarCorreoCompartidoAsync(correo!, personal.Id, ct);
             personal.CorreoEmpresa = correo;
             await Db.SaveChangesAsync(ct);
-            var cuenta = libre
-                ? await Db.Users.AsNoTracking().Include(u => u.UserRoles).ThenInclude(r => r.Role).FirstAsync(u => u.Id == existente.Id, ct)
-                : existente;
+            Registrar(log, personal.Id, correoAnterior, correo!, liberadas);
             return Ok(new
             {
                 success = true,
-                message = libre ? "Usuario vinculado exitosamente al personal" : "Usuario reasignado exitosamente al nuevo personal",
+                message = libre ? "Usuario vinculado exitosamente al personal" : "Correo reasignado: la otra persona dejó de recibir los avisos de este correo",
                 data = new
                 {
-                    personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(cuenta, conRoles: libre),
-                    accion = libre ? "usuario_vinculado" : "reasignado",
+                    personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(existente, conRoles: libre),
+                    accion = libre ? "usuario_vinculado" : "reasignado", correo_liberado_en = liberadas,
                 },
             });
         }
 
-        // Sin personal.update solo se completa un correo vacío, nunca se reemplaza uno registrado.
-        if (!gestiona && !string.IsNullOrEmpty(personal.CorreoEmpresa)
-            && !string.Equals(personal.CorreoEmpresa, correo, StringComparison.OrdinalIgnoreCase))
-            return DenegarGestionDeCuentas();
-
-        var delPersonal = await Db.Users.FirstOrDefaultAsync(u => u.PersonalId == personal.Id, ct);
         if (delPersonal is not null)
         {
-            if (!gestiona) return DenegarGestionDeCuentas();
             delPersonal.Email = correo!;
+            var liberadas = await LiberarCorreoCompartidoAsync(correo!, personal.Id, ct);
             personal.CorreoEmpresa = correo;
             await Db.SaveChangesAsync(ct);
+            Registrar(log, personal.Id, correoAnterior, correo!, liberadas);
             return Ok(new
             {
                 success = true,
                 message = "Correo actualizado en personal y usuario",
-                data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(delPersonal), accion = "correo_actualizado" },
+                data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(delPersonal), accion = "correo_actualizado", correo_liberado_en = liberadas },
             });
         }
 
+        var liberadasNuevo = await LiberarCorreoCompartidoAsync(correo!, personal.Id, ct);
         personal.CorreoEmpresa = correo;
         var nuevo = new User
         {
@@ -470,12 +495,34 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         if (rolPersonal is not null) nuevo.UserRoles.Add(new UserRole { RoleId = rolPersonal.Id, Role = rolPersonal });
         Db.Users.Add(nuevo);
         await Db.SaveChangesAsync(ct);
+        Registrar(log, personal.Id, correoAnterior, correo!, liberadasNuevo);
         return Ok(new
         {
             success = true,
             message = "Usuario creado exitosamente con rol Personal",
-            data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(nuevo, conRoles: true), accion = "usuario_creado" },
+            data = new { personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(nuevo, conRoles: true), accion = "usuario_creado", correo_liberado_en = liberadasNuevo },
         });
+    }
+
+    /// <summary>Cuenta activa con algún rol distinto de Personal.</summary>
+    private static bool EsCuentaProtegida(User? cuenta) =>
+        cuenta is not null && cuenta.UserRoles.Any(r => r.Role is not null
+            && !string.Equals(r.Role.Name, "Personal", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Quita el correo de las demás fichas que lo compartían. Devuelve sus id.</summary>
+    private async Task<List<long>> LiberarCorreoCompartidoAsync(string correo, long personalId, CancellationToken ct)
+    {
+        var otras = await Db.Personal.Where(p => p.Id != personalId && p.CorreoEmpresa == correo).ToListAsync(ct);
+        foreach (var p in otras) p.CorreoEmpresa = null;
+        return otras.Select(p => p.Id).ToList();
+    }
+
+    private void Registrar(ILogger log, long personalId, string? anterior, string nuevo, List<long> liberadas)
+    {
+        if (string.Equals(anterior, nuevo, StringComparison.OrdinalIgnoreCase) && liberadas.Count == 0) return;
+        log.LogInformation(
+            "Usuario {UserId} cambió el correo del personal {PersonalId}: {Anterior} → {Nuevo}. Se quitó de: {Liberadas}",
+            User.UserId(), personalId, anterior ?? "(vacío)", nuevo, liberadas.Count == 0 ? "-" : string.Join(", ", liberadas));
     }
 
     private static bool EsCorreo(string valor) =>
