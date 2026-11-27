@@ -124,8 +124,8 @@ export interface ResultadoResponsable {
 // Responsable del registro (firma)
 export interface ResponsableRegistro {
   id?: number;
-  local_id: string;
-  inspeccion_id: number;
+  local_id?: string;
+  inspeccion_id?: number;
   personal_id: number;
   fecha_firma?: string;
   firma_digital?: string;
@@ -186,7 +186,10 @@ export interface Inspeccion {
   inspectores?: InspeccionInspector[]; // Múltiples inspectores
   responsables_area?: InspeccionResponsableArea[];
   resultados?: ResultadoInspeccion[];
-  responsable_registro?: ResponsableRegistro;
+  /** Quien registra la inspección (persona, fecha y firma). null = sin responsable. */
+  responsable_registro?: ResponsableRegistro | null;
+  /** Sede escrita a mano (opción «Otro»); entonces fundo_id es null. */
+  sede_otro?: string | null;
 
   // Timestamps
   created_at?: string;

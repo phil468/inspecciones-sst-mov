@@ -10,7 +10,15 @@ param(
     [switch]$Install,
     
     [Parameter(Mandatory = $false)]
-    [string]$Device
+    [string]$Device,
+
+    # Texto que verán los usuarios en el aviso de actualización.
+    [string]$Notas = '',
+
+    # Copia el APK y su version.json a la carpeta «descargas» del servidor: la web ofrece la
+    # descarga y las apps instaladas avisan que hay una versión nueva.
+    [switch]$Publicar,
+    [string]$DestinoDescargas = '\\192.168.200.71\wwwroot\app_sst_sig\descargas'
 )
 
 # "Continue": npx, gradle y adb escriben avisos en stderr; en PowerShell 5.1, con "Stop", eso corta
@@ -56,6 +64,16 @@ if (-not $sdk) {
 Set-Content "$AndroidDir\local.properties" ("sdk.dir=" + ($sdk -replace '\\', '\\')) -Encoding ascii
 Write-Host "  Android SDK: $sdk" -ForegroundColor Gray
 
+# Versión: versionCode = número de commits (siempre sube) y versionName = versión de package.json.
+$commits = [int]((git -C $ProjectRoot rev-list --count HEAD 2>$null) | Select-Object -First 1)
+if (-not $commits) { $commits = 1 }
+$paquete = Get-Content (Join-Path $ProjectRoot 'package.json') -Raw | ConvertFrom-Json
+$partes = ($paquete.version -split '\.')
+$versionName = "$($partes[0]).$($partes[1]).$commits"
+$versionCode = $commits
+Write-Host "  Versión: $versionName (código $versionCode)" -ForegroundColor Gray
+$propiedades = @("-PinsstVersionCode=$versionCode", "-PinsstVersionName=$versionName")
+
 # 1. Build del frontend (API en https://sst.movitecnica.pe, ver environment.android.ts)
 Write-Host "[1/4] Compilando frontend..." -ForegroundColor Yellow
 npx ng build --configuration android
@@ -88,7 +106,7 @@ if ($BuildType -eq 'release') {
     
     # Compilar AAB (para Play Store)
     Write-Host "  Generando AAB..." -ForegroundColor Cyan
-    .\gradlew.bat bundleRelease
+    .\gradlew.bat bundleRelease @propiedades
     
     if ($LASTEXITCODE -eq 0) {
         $AabPath = "$AndroidDir\app\build\outputs\bundle\release\app-release.aab"
@@ -101,7 +119,7 @@ if ($BuildType -eq 'release') {
     
     # Compilar APK (para distribución directa)
     Write-Host "  Generando APK..." -ForegroundColor Cyan
-    .\gradlew.bat assembleRelease
+    .\gradlew.bat assembleRelease @propiedades
     
     if ($LASTEXITCODE -eq 0) {
         $ApkPath = "$AndroidDir\app\build\outputs\apk\release\app-release.apk"
@@ -119,7 +137,7 @@ if ($BuildType -eq 'release') {
 }
 else {
     Write-Host "[3/4] Compilando APK de Debug..." -ForegroundColor Yellow
-    .\gradlew.bat assembleDebug
+    .\gradlew.bat assembleDebug @propiedades
     
     if ($LASTEXITCODE -ne 0) {
         Write-Host "✗ Error al compilar debug" -ForegroundColor Red
@@ -131,6 +149,39 @@ else {
         $ApkSize = [math]::Round((Get-Item $ApkPath).Length / 1MB, 2)
         Write-Host "✓ APK Debug generado: $ApkSize MB" -ForegroundColor Green
         Write-Host "  Ubicación: $ApkPath" -ForegroundColor Gray
+    }
+}
+
+# APK listo para publicar: frontend\dist-apk\inspecciones-sst.apk + version.json
+$apkGenerado = if ($BuildType -eq 'release') { "$AndroidDir\app\build\outputs\apk\release\app-release.apk" }
+               else { "$AndroidDir\app\build\outputs\apk\debug\app-debug.apk" }
+$distApk = Join-Path $ProjectRoot 'dist-apk'
+if (Test-Path $apkGenerado) {
+    if ($BuildType -eq 'release' -and -not (Test-Path "$AndroidDir\keystore.properties")) {
+        Write-Host "⚠ El APK de release no está firmado: no se puede instalar ni publicar." -ForegroundColor Yellow
+        $Publicar = $false
+    }
+    New-Item -ItemType Directory -Force -Path $distApk | Out-Null
+    Copy-Item -Force $apkGenerado (Join-Path $distApk 'inspecciones-sst.apk')
+    $version = [ordered]@{
+        version   = $versionName
+        codigo    = $versionCode
+        archivo   = 'inspecciones-sst.apk'
+        fecha     = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+        tamano_mb = [math]::Round((Get-Item $apkGenerado).Length / 1MB, 1)
+        tipo      = $BuildType
+        notas     = $Notas
+    }
+    $version | ConvertTo-Json | Set-Content (Join-Path $distApk 'version.json') -Encoding utf8
+    Write-Host "✓ Listo para publicar: $distApk" -ForegroundColor Green
+
+    if ($Publicar) {
+        Write-Host "  Publicando en $DestinoDescargas ..." -ForegroundColor Cyan
+        New-Item -ItemType Directory -Force -Path $DestinoDescargas | Out-Null
+        # Primero el APK y al final version.json: nadie recibe el aviso antes de que el archivo esté.
+        Copy-Item -Force (Join-Path $distApk 'inspecciones-sst.apk') $DestinoDescargas
+        Copy-Item -Force (Join-Path $distApk 'version.json') $DestinoDescargas
+        Write-Host "✓ Publicado: https://sst.movitecnica.pe/descargas/inspecciones-sst.apk" -ForegroundColor Green
     }
 }
 

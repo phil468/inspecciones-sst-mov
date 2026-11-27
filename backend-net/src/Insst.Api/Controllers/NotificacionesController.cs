@@ -45,6 +45,9 @@ public class NotificacionesController(AppDbContext db, INotificador notificador)
             });
 
         var resultado = await notificador.NotificarInspeccionAsync(inspeccion.Id, ct);
+        await Auditoria.AgregarAsync(db, HttpContext, inspeccion.Id, Auditoria.Acciones.Notificada,
+            [$"Notificaciones enviadas: {resultado.Enviadas}"], ct);
+        await db.SaveChangesAsync(ct);
         return Ok(new { success = true, message = $"Se enviaron {resultado.Enviadas} notificaciones", data = resultado });
     }
 

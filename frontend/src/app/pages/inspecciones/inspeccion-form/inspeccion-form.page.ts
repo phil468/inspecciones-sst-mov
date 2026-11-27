@@ -59,15 +59,7 @@ import { NetworkService } from '../../../services/network.service';
 import { InspeccionService } from '../../../services/inspeccion.service';
 import { ImageService } from '../../../services/image.service';
 import { PersonalService } from '../../../services/personal.service';
-import {
-  ESTADOS_HALLAZGO,
-  colorEstado,
-  estadoVisible,
-  formatoDia,
-  hoyLima,
-  normalizarEstado,
-  soloFecha,
-} from '../../../models/estados-hallazgo';
+import { ESTADOS_HALLAZGO, colorEstado, estadoVisible, formatoDia, hoyLima, normalizarEstado, soloFecha } from '../../../models/estados-hallazgo';
 import {
   Inspeccion,
   TipoInspeccion,
@@ -103,10 +95,15 @@ import {
   time,
   lockClosedOutline,
   mailOutline,
+  documentTextOutline,
+  createOutline,
 } from 'ionicons/icons';
 import { AreaSelectionModalComponent } from './area-selection-modal/area-selection-modal.component';
 import { InspectorSelectionModalComponent } from './inspector-selection-modal/inspector-selection-modal.component';
 import { SignaturePadComponent } from '../../../components/signature-pad/signature-pad.component';
+import { CampoBuscableComponent, OpcionBuscable, VALOR_OTRO } from '../../../components/campo-buscable/campo-buscable.component';
+import { FirmaGuardadaComponent } from '../../../components/firma-guardada/firma-guardada.component';
+import { aHoraLocal, ahoraLocal, aUtcIso, formatoFecha } from '../../../models/zona-horaria';
 
 @Component({
   selector: 'app-inspeccion-form',
@@ -146,6 +143,8 @@ import { SignaturePadComponent } from '../../../components/signature-pad/signatu
     IonNote,
     IonBackButton,
     SignaturePadComponent,
+    CampoBuscableComponent,
+    FirmaGuardadaComponent,
   ],
 })
 export class InspeccionFormPage implements OnInit {
@@ -158,6 +157,14 @@ export class InspeccionFormPage implements OnInit {
   areasFiltradas: Area[] = [];
   sedes: any[] = [];
   personalList: Personal[] = [];
+  /** Opciones (ordenadas por el campo) de los selectores con buscador. */
+  opcionesSedes: OpcionBuscable[] = [];
+  opcionesAreas: OpcionBuscable[] = [];
+  readonly valorOtro = VALOR_OTRO;
+
+  /** Responsable del registro: quien registra la inspección (por defecto, el usuario). */
+  registro: { personal_id: number; fecha_firma?: string; firma_digital?: string } | null = null;
+  /** Firma guardada del usuario (con su consentimiento), para «Usar mi firma guardada». */
 
   isOnline = false;
   isEditMode = false;
@@ -226,6 +233,8 @@ export class InspeccionFormPage implements OnInit {
       time: time,
       'lock-closed-outline': lockClosedOutline,
       'mail-outline': mailOutline,
+      'document-text-outline': documentTextOutline,
+      'create-outline': createOutline,
     });
   }
 
@@ -244,6 +253,10 @@ export class InspeccionFormPage implements OnInit {
       await this.loadInspeccion(this.inspeccionId);
     }
     await this.aplicarReglasDeRol();
+
+    // Quien registra una inspección nueva es su responsable del registro.
+    const propio = this.authService.currentUserValue?.personal_id;
+    if (!this.isEditMode && propio) this.registro = { personal_id: propio };
   }
 
   // ==================== REGLAS POR ROL ====================
@@ -329,24 +342,16 @@ export class InspeccionFormPage implements OnInit {
   }
 
   // Devuelve un ISO string usando el offset UTC-5 por defecto
-  private getDefaultDateForUtcOffset(offsetHours: number = -5): string {
-    const now = new Date();
-    // UTC time in ms
-    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-    // desired time in ms
-    const desired = new Date(utc + offsetHours * 3600000);
-    return desired.toISOString();
-  }
 
   initForm() {
     // Inicializar con fecha actual en UTC-5 solo si NO estamos en modo edición
-    const now = this.isEditMode
-      ? undefined
-      : this.getDefaultDateForUtcOffset(-5);
+    // Hora de pared en la zona elegida en la cabecera (se guarda en UTC al grabar).
+    const now = this.isEditMode ? undefined : ahoraLocal();
 
     this.inspeccionForm = this.fb.group({
       empresa_id: ['', Validators.required],
       fundo_id: [''],
+      sede_otro: [''],
       tipo_inspeccion: ['Planeada', Validators.required],
       tipo_inspeccion_otro: [''],
       vigencia_desde: [now],
@@ -442,6 +447,9 @@ export class InspeccionFormPage implements OnInit {
         this.sedes = await this.databaseService.getFundos();
         this.personalList = await this.databaseService.personal.toArray();
       }
+      this.opcionesSedes = this.sedes
+        .filter((s: any) => s.activo !== false)
+        .map((s: any) => ({ valor: s.id, texto: s.nombre }));
       // Con una sola empresa registrada, se elige sola.
       if (!this.isEditMode && this.empresas.length === 1 && !this.inspeccionForm.get('empresa_id')?.value) {
         this.inspeccionForm.patchValue({ empresa_id: this.empresas[0].id });
@@ -471,6 +479,7 @@ export class InspeccionFormPage implements OnInit {
     } else {
       this.areasFiltradas = [];
     }
+    this.opcionesAreas = this.areasFiltradas.map((a) => ({ valor: a.id, texto: a.name }));
   }
 
   async loadInspeccion(id: string) {
@@ -545,40 +554,28 @@ export class InspeccionFormPage implements OnInit {
       }
 
       this.inspeccionOriginal = inspeccion;
+      const reg = inspeccion.responsable_registro;
+      this.registro = reg?.personal_id
+        ? { personal_id: reg.personal_id, fecha_firma: reg.fecha_firma, firma_digital: reg.firma_digital }
+        : null;
 
       // Filtrar áreas por empresa
       this.filterAreas(inspeccion.empresa_id);
 
-      // Normalizar fechas al formato ISO 8601 sin microsegundos
-      // ion-datetime solo acepta hasta 3 decimales (milisegundos)
-      const normalizarFecha = (
-        fecha: string | undefined,
-      ): string | undefined => {
-        if (!fecha) return undefined;
-        try {
-          // Eliminar microsegundos extras (más de 3 decimales) antes de parsear
-          // Ej: 2026-01-14T00:00:00.000000Z -> 2026-01-14T00:00:00.000Z
-          const fechaLimpia = fecha.replace(/(\.\d{3})\d*Z$/, '$1Z');
-          // Convertir a Date y luego a ISO string estándar
-          return new Date(fechaLimpia).toISOString();
-        } catch {
-          return undefined;
-        }
-      };
 
       // Llenar el formulario con un pequeño delay para que los ion-datetime se actualicen correctamente
       setTimeout(() => {
         this.inspeccionForm.patchValue({
           empresa_id: inspeccion.empresa_id,
-          fundo_id: inspeccion.fundo_id,
+          fundo_id: inspeccion.fundo_id ?? (inspeccion.sede_otro ? VALOR_OTRO : ''),
+          sede_otro: inspeccion.sede_otro ?? '',
           tipo_inspeccion: inspeccion.tipo_inspeccion,
           tipo_inspeccion_otro: inspeccion.tipo_inspeccion_otro,
-          vigencia_desde: normalizarFecha(inspeccion.vigencia_desde),
-          vigencia_hasta: normalizarFecha(inspeccion.vigencia_hasta),
+          vigencia_desde: aHoraLocal(inspeccion.vigencia_desde),
+          vigencia_hasta: aHoraLocal(inspeccion.vigencia_hasta),
           zona_inspeccionada: inspeccion.zona_inspeccionada,
-          fecha_hora_inspeccion: normalizarFecha(
-            inspeccion.fecha_hora_inspeccion,
-          ),
+          // Guardada en UTC: se muestra en la zona elegida en la cabecera.
+          fecha_hora_inspeccion: aHoraLocal(inspeccion.fecha_hora_inspeccion),
           comentario: inspeccion.comentario,
           objetivo: inspeccion.objetivo,
           descripcion_causa: inspeccion.descripcion_causa,
@@ -700,6 +697,12 @@ export class InspeccionFormPage implements OnInit {
       return false;
     }
 
+    const datosSede = this.inspeccionForm.getRawValue();
+    if (datosSede.fundo_id === VALOR_OTRO && !(datosSede.sede_otro || '').trim()) {
+      await this.showToast('Escribe el nombre de la sede', 'warning');
+      return false;
+    }
+
     const errorPlanificacion = this.errorDePlanificacion(this.inspeccionForm.getRawValue());
     if (errorPlanificacion) {
       await this.showToast(errorPlanificacion, 'warning');
@@ -730,19 +733,28 @@ export class InspeccionFormPage implements OnInit {
         area_id: this.areasDeLosHallazgos()[0]?.id ?? null, // compatibilidad: la primera área
         tipo_inspeccion: formData.tipo_inspeccion,
         tipo_inspeccion_otro: formData.tipo_inspeccion_otro,
-        vigencia_desde: formData.vigencia_desde,
-        vigencia_hasta: formData.vigencia_hasta,
+        // El ion-datetime da la hora de pared de la zona elegida: se guarda en UTC.
+        vigencia_desde: aUtcIso(formData.vigencia_desde),
+        vigencia_hasta: aUtcIso(formData.vigencia_hasta),
         // Snapshot de empresa
         razon_social: empresa?.razon_social,
         ruc: empresa?.ruc,
         domicilio: empresa?.domicilio,
         actividad_economica: empresa?.actividad_economica,
         // Datos de inspección
-        fundo_id: formData.fundo_id || null,
+        fundo_id: formData.fundo_id && formData.fundo_id !== VALOR_OTRO ? formData.fundo_id : null,
+        sede_otro: formData.fundo_id === VALOR_OTRO ? (formData.sede_otro || '').trim() || null : null,
         zona_inspeccionada: formData.zona_inspeccionada,
         // Ya no se pide: se conserva el de las inspecciones anteriores.
         numero_registro: this.inspeccionOriginal?.numero_registro,
-        fecha_hora_inspeccion: formData.fecha_hora_inspeccion,
+        fecha_hora_inspeccion: aUtcIso(formData.fecha_hora_inspeccion),
+        responsable_registro: this.registro
+          ? {
+              personal_id: this.registro.personal_id,
+              fecha_firma: this.registro.fecha_firma,
+              firma_digital: this.registro.firma_digital,
+            }
+          : null,
         comentario: formData.comentario,
         objetivo: formData.objetivo,
         descripcion_causa: formData.descripcion_causa,
@@ -1075,13 +1087,59 @@ export class InspeccionFormPage implements OnInit {
     }
     this.firmasInspectores[personalId].firma_digital = firma;
     if (firma) {
-      this.firmasInspectores[personalId].fecha_firma = new Date()
-        .toISOString()
-        .split('T')[0];
+      this.firmasInspectores[personalId].fecha_firma = hoyLima();
     } else {
       this.firmasInspectores[personalId].fecha_firma = undefined;
     }
     this.markUnsavedChanges();
+  }
+
+  /** Es la ficha de quien inició sesión (su firma guardada funciona también sin conexión). */
+  esMiFicha(personalId?: number | null): boolean {
+    return !!personalId && personalId === this.authService.currentUserValue?.personal_id;
+  }
+
+  /** Persona del responsable del registro (de la lista de personal). */
+  get personaRegistro(): Personal | undefined {
+    return this.registro ? this.personalList.find((p) => p.id === this.registro!.personal_id) : undefined;
+  }
+
+  async elegirResponsableRegistro() {
+    const actual = this.personaRegistro;
+    const modal = await this.modalController.create({
+      component: InspectorSelectionModalComponent,
+      componentProps: {
+        personalList: this.personalList,
+        inspectoresSeleccionados: actual ? [actual] : [],
+        filtrarSoloInspectores: false,
+        buscarEnDirectorio: true,
+        empresaId: this.inspeccionForm.get('empresa_id')?.value ?? null,
+        seleccionUnica: true,
+      },
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (!data?.inspectores) return;
+    const elegido: Personal | undefined = data.inspectores[0];
+    if (!elegido?.id) {
+      this.registro = null;
+    } else if (elegido.id !== this.registro?.personal_id) {
+      // Otra persona: la firma anterior no le corresponde.
+      if (!this.personalList.some((p) => p.id === elegido.id)) this.personalList = [...this.personalList, elegido];
+      this.registro = { personal_id: elegido.id };
+    }
+    this.markUnsavedChanges();
+  }
+
+  onFirmaRegistro(firma: string | undefined) {
+    if (!this.registro) return;
+    this.registro = { ...this.registro, firma_digital: firma, fecha_firma: firma ? hoyLima() : undefined };
+    this.markUnsavedChanges();
+  }
+
+  /** dd/MM/aaaa de una fecha de firma (AAAA-MM-DD o ISO). */
+  fechaFirma(valor?: string): string {
+    return /^\d{4}-\d{2}-\d{2}$/.test(valor ?? '') ? formatoDia(valor) : formatoFecha(valor, '');
   }
 
   // ========== GESTIÓN DE RESULTADOS/HALLAZGOS ==========

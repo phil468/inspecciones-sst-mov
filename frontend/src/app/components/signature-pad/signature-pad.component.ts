@@ -1,14 +1,4 @@
-import {
-  Component,
-  ViewChild,
-  ElementRef,
-  AfterViewInit,
-  Input,
-  Output,
-  EventEmitter,
-  OnDestroy,
-  CUSTOM_ELEMENTS_SCHEMA,
-} from '@angular/core';
+import { Component, ViewChild, ElementRef, AfterViewInit, Input, Output, EventEmitter, OnDestroy, CUSTOM_ELEMENTS_SCHEMA, OnChanges, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { IonButton, IonIcon } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
@@ -62,7 +52,7 @@ import SignaturePad from 'signature_pad';
     `,
   ],
 })
-export class SignaturePadComponent implements AfterViewInit, OnDestroy {
+export class SignaturePadComponent implements AfterViewInit, OnChanges, OnDestroy {
   @ViewChild('signatureCanvas') canvasRef!: ElementRef<HTMLCanvasElement>;
   @Input() initialData?: string;
   @Output() signatureChange = new EventEmitter<string | undefined>();
@@ -101,6 +91,18 @@ export class SignaturePadComponent implements AfterViewInit, OnDestroy {
         this.isEmpty = false;
       }
     }, 100);
+  }
+
+  /** Una firma nueva recibida por initialData (p. ej. «Usar mi firma guardada») reemplaza la dibujada. */
+  ngOnChanges(changes: SimpleChanges) {
+    const cambio = changes['initialData'];
+    if (!cambio || cambio.firstChange || !this.signaturePad) return;
+    const nueva = cambio.currentValue as string | undefined;
+    if (!nueva) return;
+    if (nueva === this.signaturePad.toDataURL('image/png')) return;
+    this.signaturePad.clear();
+    this.signaturePad.fromDataURL(nueva);
+    this.isEmpty = false;
   }
 
   ngOnDestroy() {

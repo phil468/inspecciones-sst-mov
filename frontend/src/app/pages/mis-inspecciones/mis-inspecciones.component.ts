@@ -15,6 +15,7 @@ import {
   cloudDoneOutline,
   cloudOfflineOutline,
 } from 'ionicons/icons';
+import { formatoFechaHora } from '../../models/zona-horaria';
 import {
   IonHeader,
   IonToolbar,
@@ -203,18 +204,8 @@ export class MisInspeccionesComponent implements OnInit {
     this.router.navigate(['/home']);
   }
   
+  /** Fecha y hora (guardada en UTC) en la zona horaria elegida en la cabecera. */
   formatDateTime(datetime?: string): string {
-    if (!datetime) return 'Sin fecha';
-    // Eliminar sufijo 'Z' para evitar conversión UTC → local.
-    // El valor almacenado ya contiene la hora Lima codificada como ISO.
-    const d = new Date(datetime.replace(/Z$/i, ''));
-    if (isNaN(d.getTime())) return 'Sin fecha';
-    return d.toLocaleString('es-PE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatoFechaHora(datetime);
   }
 }

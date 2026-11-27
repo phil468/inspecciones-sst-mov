@@ -197,7 +197,7 @@ public sealed class DirectorioPersonal(IFuenteDirectorio fuente, IOptions<Opcion
 /// </summary>
 public sealed class SincronizacionCesados(
     IServiceScopeFactory scopes, DirectorioPersonal directorio, IOptions<OpcionesDirectorio> opciones,
-    ILogger<SincronizacionCesados> log) : BackgroundService
+    ILogger<SincronizacionCesados> log, Salud.RegistroTareas? registro = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -210,6 +210,7 @@ public sealed class SincronizacionCesados(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogWarning(ex, "No se pudieron marcar los cesados del directorio");
+                registro?.Registrar(Salud.RegistroTareas.Cesados, false, ex.Message);
             }
             await Task.Delay(TimeSpan.FromMinutes(minutos), ct);
         }
@@ -219,7 +220,11 @@ public sealed class SincronizacionCesados(
     public async Task<int> AplicarAsync(CancellationToken ct)
     {
         var datos = await directorio.ObtenerAsync(ct);
-        if (datos.Cesados.Count == 0) return 0;
+        if (datos.Cesados.Count == 0)
+        {
+            registro?.Registrar(Salud.RegistroTareas.Cesados, true, $"{datos.Vigentes.Count} personas vigentes leídas; ningún cesado reciente.");
+            return 0;
+        }
         var cesados = datos.Cesados.ToDictionary(f => TextoBusqueda.ClaveDocumento(f.Documento));
 
         using var scope = scopes.CreateScope();
@@ -238,6 +243,8 @@ public sealed class SincronizacionCesados(
             await db.SaveChangesAsync(ct);
             log.LogInformation("Directorio: {Cantidad} persona(s) marcada(s) como cesada(s)", marcados);
         }
+        registro?.Registrar(Salud.RegistroTareas.Cesados, true,
+            $"{datos.Vigentes.Count} personas vigentes leídas; {marcados} marcada(s) como cesada(s) en la app.");
         return marcados;
     }
 }

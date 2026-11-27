@@ -62,6 +62,9 @@ builder.Services.Configure<Insst.Api.Services.Salud.OpcionesSalud>(
 builder.Services.AddScoped<Insst.Api.Services.Salud.RevisionSalud>();
 builder.Services.AddSingleton<Insst.Api.Services.Salud.MonitorSalud>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Salud.MonitorSalud>());
+builder.Services.AddSingleton<Insst.Api.Services.Salud.RegistroTareas>();
+builder.Services.AddSingleton<Insst.Api.Services.Salud.ReporteDiario>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Salud.ReporteDiario>());
 builder.Services.AddScoped<IEnvioPush, PushSinConfigurar>();
 builder.Services.AddScoped<Insst.Api.Services.INotificador, Insst.Api.Services.Notificador>();
 // Directorio de personal (base general del .31): ver Services/Directorio y deploy/directorio-personal-31.sql.
@@ -227,6 +230,20 @@ var archivosApp = new StaticFileOptions
 };
 app.UseDefaultFiles();
 app.UseStaticFiles(archivosApp);
+
+// APK de Android: carpeta «descargas» junto a la API (el despliegue no la toca). Sin caché, para
+// que al publicar una versión nueva se descargue la nueva.
+var carpetaDescargas = Insst.Api.Controllers.AppMovilController.RutaCarpeta(app.Environment);
+Directory.CreateDirectory(carpetaDescargas);
+var tiposDescarga = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+tiposDescarga.Mappings[".apk"] = "application/vnd.android.package-archive";
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(carpetaDescargas),
+    RequestPath = "/" + Insst.Api.Controllers.AppMovilController.Carpeta,
+    ContentTypeProvider = tiposDescarga,
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 app.UseCors();
 app.UseAuthentication();

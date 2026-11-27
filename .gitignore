@@ -21,3 +21,12 @@ yarn-error.log
 # Ejemplos reales del formato de inspección (tienen nombres, fotos y firmas): no se suben.
 /backend-net/src/Insst.Api/Recursos/Inpecciones Internas-Julio*.xlsx
 /public/Inpecciones Internas-Julio*.xlsx
+
+# APK publicado (se sube aparte con build-android.ps1 -Publicar)
+backend-net/src/Insst.Api/descargas/
+frontend/dist-apk/
+
+# Firma del APK de release: nunca al repositorio (guardar copia de respaldo aparte)
+frontend/android/keystore.properties
+*.keystore
+*.jks

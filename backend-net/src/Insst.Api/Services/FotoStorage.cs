@@ -103,7 +103,7 @@ public partial class FotoStorage(IConfiguration config, IWebHostEnvironment env,
     }
 
     /// <summary>Tipo real por la firma del archivo (magic bytes) y una cabecera mínima válida.</summary>
-    private static string? DetectarTipo(byte[] b)
+    public static string? DetectarTipo(byte[] b)
     {
         // JPEG: empieza por FF D8 FF.
         if (b.Length > 4 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return "jpg";

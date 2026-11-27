@@ -51,7 +51,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         var i = await db.Inspecciones.AsNoTracking().Where(x => x.Id == inspeccionId)
             .Select(x => new
             {
-                x.Id, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica, x.FundoId,
+                x.Id, x.RazonSocial, x.Ruc, x.Domicilio, x.ActividadEconomica, x.FundoId, x.SedeOtro,
                 x.FechaHoraInspeccion, x.TipoInspeccion, x.TipoInspeccionOtro, x.Objetivo, x.DescripcionCausa,
                 x.ConclusionesRecomendaciones,
                 Empresa = x.Empresa == null ? null : new { x.Empresa.RazonSocial, x.Empresa.Ruc, x.Empresa.Domicilio, x.Empresa.ActividadEconomica },
@@ -125,7 +125,8 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
             imagenes.Add(new Imagen($"F{desde}:I{hasta}", x.FirmaDigital));
         }
 
-        Texto(hoja, "J8", sede?.Nombre);
+        var nombreSede = sede?.Nombre ?? i.SedeOtro;
+        Texto(hoja, "J8", nombreSede);
         switch (i.TipoInspeccion)
         {
             case "Planeada": Texto(hoja, "O9", "x"); break;
@@ -167,7 +168,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
                 : string.IsNullOrWhiteSpace(r.PuestoResponsable) ? r.Responsable.Completo()
                 : $"{r.Responsable.Completo()} - {r.PuestoResponsable.Trim()}");
             Texto(hoja, $"N{fila}", r.FechaLimite?.ToString("dd/MM/yyyy", Cultura));
-            Texto(hoja, $"T{fila}", EstadosHallazgo.Mostrar(r.Estado, r.FechaLimite, hoy).ToUpperInvariant());
+            EstadoDelHallazgo(hoja.Cell($"T{fila}"), EstadosHallazgo.Mostrar(r.Estado, r.FechaLimite, hoy));
             Texto(hoja, $"U{fila}", r.Comentarios);
             imagenes.Add(new Imagen($"F{fila}:H{fila}", r.RegistroFotograficoInicial));
             imagenes.Add(new Imagen($"P{fila}:S{fila}", r.RegistroFotograficoFinal));
@@ -197,7 +198,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
 
         using var salida = new MemoryStream();
         libro.SaveAs(salida);
-        return (salida.ToArray(), NombreArchivo(fechaLima, sede?.Nombre, i.Id));
+        return (salida.ToArray(), NombreArchivo(fechaLima, nombreSede, i.Id));
     }
 
     /// <summary>inspeccion_2026-11-27_09-30_Chilca.xlsx (fecha y hora de Lima). Sin fecha: inspeccion_{id}.</summary>
@@ -231,6 +232,21 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         if (fondo is null) return;
         celda.Style.Fill.BackgroundColor = fondo;
         celda.Style.Font.FontColor = letra;
+    }
+
+    /// <summary>CERRADO verde, ABIERTO amarillo y VENCIDO rojo con letra blanca, como fondo de la celda.</summary>
+    private static void EstadoDelHallazgo(IXLCell celda, string estado)
+    {
+        celda.SetValue(estado.ToUpperInvariant());
+        var (fondo, letra) = estado switch
+        {
+            EstadosHallazgo.Vencido => (XLColor.FromHtml("#FF0000"), XLColor.White),
+            Models.Valores.Cerrado => (XLColor.FromHtml("#92D050"), XLColor.Black),
+            _ => (XLColor.FromHtml("#FFFF00"), XLColor.Black),
+        };
+        celda.Style.Fill.BackgroundColor = fondo;
+        celda.Style.Font.FontColor = letra;
+        celda.Style.Font.Bold = true;
     }
 
     /// <summary>Filas para el tercer responsable en adelante, debajo de la 12, alargando las celdas de la derecha.</summary>

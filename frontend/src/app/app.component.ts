@@ -7,6 +7,7 @@ import { AuthService } from './services/auth.service';
 import { PushNotificationService } from './services/push-notification.service';
 import { DatabaseService } from './services/database.service';
 import { AvisosEnVivoService } from './services/avisos-en-vivo.service';
+import { ActualizacionAppService } from './services/actualizacion-app.service';
 
 @Component({
   selector: 'app-root',
@@ -23,6 +24,7 @@ export class AppComponent implements OnInit {
     private alertController: AlertController,
     private databaseService: DatabaseService,
     private avisosEnVivo: AvisosEnVivoService,
+    private actualizacion: ActualizacionAppService,
   ) {}
 
   async ngOnInit() {
@@ -52,6 +54,9 @@ export class AppComponent implements OnInit {
 
     // Avisos en tiempo real: inspecciones nuevas o cambiadas y sesiones cerradas.
     this.avisosEnVivo.iniciar();
+
+    // En el APK: avisa si hay una versión más nueva publicada en el servidor.
+    void this.actualizacion.revisar();
   }
 
   private async initializeAutoSync() {

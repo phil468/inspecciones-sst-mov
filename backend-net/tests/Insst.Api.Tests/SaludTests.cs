@@ -182,6 +182,10 @@ public class SaludTests : IClassFixture<ApiConGraphFactory>
     public async Task El_monitor_avisa_por_correo_una_sola_vez_por_problema()
     {
         _factory.Microsoft.ErrorToken = null;
+        // Sin responsables del sistema activos se usa Salud:Destinatarios (la migración siembra uno).
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<Insst.Api.Data.AppDbContext>().DestinatariosSistema
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.Activo, false));
         var monitor = _factory.Services.GetRequiredService<MonitorSalud>();
         var antes = _factory.Microsoft.Recibidas.Count(r => r.Url.Contains("/sendMail"));
 

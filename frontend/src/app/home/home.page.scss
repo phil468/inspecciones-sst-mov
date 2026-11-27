@@ -118,3 +118,12 @@
     }
   }
 }
+
+.tarjeta-apk .apk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  ion-icon { font-size: 36px; flex-shrink: 0; }
+  div { flex: 1; }
+  p { margin: 2px 0 0; font-size: 13px; }
+}

@@ -5,6 +5,7 @@
     </ion-buttons>
     <ion-title>Inspecciones</ion-title>
     <ion-buttons slot="end">
+      <app-selector-zona></app-selector-zona>
       <ion-button (click)="sincronizar()" [disabled]="!isOnline" class="sync-button">
         <ion-icon slot="icon-only" name="sync-outline"></ion-icon>
         <ion-badge color="danger" *ngIf="syncStatus.pendientes > 0" class="badge-overlay">{{ syncStatus.pendientes }}</ion-badge>
@@ -25,18 +26,15 @@
   </ion-toolbar>
   <ion-toolbar color="primary" class="filters-toolbar">
     <div class="filters-row">
-      <ion-select
-        [(ngModel)]="sedeFilter"
-        (ionChange)="filterInspecciones()"
-        interface="popover"
+      <app-campo-buscable
+        [compacto]="true"
+        label="Filtrar por sede"
         placeholder="Sede"
-        aria-label="Filtrar por sede"
-        >
-        <ion-select-option value="all">Todas las sedes</ion-select-option>
-        <ion-select-option *ngFor="let sede of sedes" [value]="sede.id">
-          {{ sede.nombre }}
-        </ion-select-option>
-      </ion-select>
+        opcionTodas="Todas las sedes"
+        [(ngModel)]="sedeFilter"
+        [opciones]="opcionesSedes"
+        (cambio)="filterInspecciones()"
+      ></app-campo-buscable>
 
       <ion-select
         [(ngModel)]="estadoFilter"
@@ -106,7 +104,7 @@
       <!-- <ion-icon name="business-outline" size="small" slot="start" color="primary"></ion-icon> -->
       
       <ion-label>
-        <h2>{{ inspeccion.fundo?.nombre || 'Sin sede' }}</h2>
+        <h2>{{ inspeccion.fundo?.nombre || inspeccion.sede_otro || 'Sin sede' }}</h2>
         <p>{{ inspeccion.empresa?.name || 'Sin empresa' }}</p>
         <p *ngIf="inspeccion.numero_registro">Registro: {{ inspeccion.numero_registro }}</p>
         <p>{{ inspeccion.area?.name || 'Sin área' }}</p>
@@ -114,7 +112,10 @@
           <ion-icon name="calendar-outline"></ion-icon>
           {{ formatDateTime(inspeccion.fecha_hora_inspeccion) }}
         </p>
-        <p class="tipo-text">{{ inspeccion.tipo_inspeccion }} · {{ getEstadoInspeccion(inspeccion) }}</p>
+        <p class="tipo-text">
+          {{ inspeccion.tipo_inspeccion }}
+          <span class="pill-estado" [ngClass]="'pill-' + getEstadoInspeccion(inspeccion).toLowerCase()">{{ getEstadoInspeccion(inspeccion) }}</span>
+        </p>
         <p class="sync-item-error" *ngIf="inspeccion.sync_error">
           <ion-icon name="alert-circle-outline"></ion-icon>
           No sincronizada: {{ inspeccion.sync_error }}
@@ -134,6 +135,10 @@
         <!-- </ion-badge> -->
         <ion-button fill="clear" size="default" *ngIf="!inspeccion.deleted"(click)="enviarNotificaciones(inspeccion); $event.stopPropagation()">
           <ion-icon slot="icon-only" name="notifications-outline" color="primary"></ion-icon>
+        </ion-button>
+        <ion-button fill="clear" size="default" *ngIf="esAdmin && inspeccion.server_id && !inspeccion.deleted"
+          (click)="verHistorial(inspeccion); $event.stopPropagation()" title="Historial de cambios" aria-label="Historial de cambios">
+          <ion-icon slot="icon-only" name="time-outline" color="medium"></ion-icon>
         </ion-button>
         <ion-button fill="clear" size="default" *ngIf="!inspeccion.deleted"(click)="descargarPlantilla(inspeccion); $event.stopPropagation()">
           <ion-icon slot="icon-only" name="document-text-outline" color="medium"></ion-icon>

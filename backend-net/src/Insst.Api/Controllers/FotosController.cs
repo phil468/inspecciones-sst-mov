@@ -81,6 +81,8 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
         resultado.FotoFinalComentario = null;
         resultado.FotoFinalAprobadorId = null;
         resultado.FotoFinalAprobadaAt = null;
+        await Auditoria.AgregarAsync(db, HttpContext, resultado.InspeccionId, Auditoria.Acciones.FotoFinalSubida,
+            [$"Hallazgo: {Auditoria.Valor(resultado.Descripcion)}"], ct);
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
         await avisos.InspeccionesCambiaronAsync();
@@ -162,6 +164,11 @@ public class FotosController(AppDbContext db, FotoStorage fotos, INotificador no
             resultado.Estado = Valores.Cerrado;
             resultado.FechaCierre = EstadosHallazgo.HoyLima();
         }
+        var detalle = new List<string> { $"Hallazgo: {Auditoria.Valor(resultado.Descripcion)}" };
+        if (aprobar) detalle.Add("Estado: Abierto → Cerrado");
+        if (!string.IsNullOrWhiteSpace(body.Comentario)) detalle.Add($"Comentario: {Auditoria.Valor(body.Comentario)}");
+        await Auditoria.AgregarAsync(db, HttpContext, resultado.InspeccionId,
+            aprobar ? Auditoria.Acciones.FotoFinalAprobada : Auditoria.Acciones.FotoFinalRechazada, detalle, ct);
         await db.SaveChangesAsync(ct);
         await Inspecciones.MarcarCambioAsync(db, resultado.InspeccionId, ct);
         await avisos.InspeccionesCambiaronAsync();

@@ -136,6 +136,21 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'mi-firma',
+        loadComponent: () =>
+          import('./pages/mi-firma/mi-firma.page').then((m) => m.MiFirmaPage),
+      },
+      {
+        path: 'responsables-sistema',
+        loadComponent: () =>
+          import('./pages/responsables-sistema/responsables-sistema.page').then((m) => m.ResponsablesSistemaPage),
+      },
+      {
+        path: 'auditoria',
+        loadComponent: () =>
+          import('./pages/auditoria/auditoria.page').then((m) => m.AuditoriaPage),
+      },
+      {
         path: 'inspecciones',
         loadComponent: () =>
           import(

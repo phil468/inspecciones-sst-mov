@@ -7,6 +7,7 @@
   height: 100%;
   background: rgba(0, 0, 0, 0.5);
   z-index: 9998;
+  will-change: opacity;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.3s ease, visibility 0.3s ease;
@@ -17,21 +18,28 @@
   }
 }
 
+// Se desliza con transform (capa propia de composición): animar «left» dentro de la página de
+// Ionic (que usa contain) a veces no se repintaba en Chrome hasta cambiar el tamaño de la ventana.
 .side-menu {
   position: fixed;
   top: 0;
-  left: -280px;
+  left: 0;
   width: 280px;
   height: 100%;
   background: var(--ion-background-color, #fff);
   z-index: 9999;
   display: flex;
   flex-direction: column;
-  transition: left 0.3s ease;
+  transform: translate3d(-100%, 0, 0);
+  visibility: hidden;
+  will-change: transform;
+  transition: transform 0.3s ease, visibility 0s linear 0.3s;
   box-shadow: 2px 0 10px rgba(0, 0, 0, 0.2);
-  
+
   &.open {
-    left: 0;
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    transition: transform 0.3s ease, visibility 0s;
   }
 }
 
@@ -184,4 +192,11 @@ ion-tab-button {
 .menu-brand {
   padding: 20px 16px;
   img { display: block; width: 100%; max-width: 247px; height: auto; }
+}
+
+// Selector de zona horaria en la cabecera del menú, junto al nombre.
+.zona-menu {
+  margin-left: auto;
+  --color: var(--app-on-brand);
+  color: var(--app-on-brand);
 }

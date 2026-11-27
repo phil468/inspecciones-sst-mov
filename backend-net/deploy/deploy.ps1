@@ -256,7 +256,7 @@ if ($esServicio) {
     }
     try {
         # /MIR deja el servidor igual que el paquete, salvo la configuración del servidor y los logs.
-        robocopy $paquete $Destino /MIR /XF $configServidor /XD logs /R:5 /W:3 /NFL /NDL /NP /NJH
+        robocopy $paquete $Destino /MIR /XF $configServidor /XD logs descargas /R:5 /W:3 /NFL /NDL /NP /NJH
         if ($LASTEXITCODE -ge 8) { throw "robocopy falló (código $LASTEXITCODE)." }
         Ok 'archivos copiados'
     } finally {
@@ -274,7 +274,7 @@ if ($esServicio) {
 '@ | Set-Content -Encoding UTF8 $offline
     Start-Sleep -Seconds 3   # da tiempo a IIS para detener la app y soltar los archivos
     try {
-        robocopy $paquete $Destino /MIR /XF $configServidor app_offline.htm /XD logs /R:5 /W:3 /NFL /NDL /NP /NJH
+        robocopy $paquete $Destino /MIR /XF $configServidor app_offline.htm /XD logs descargas /R:5 /W:3 /NFL /NDL /NP /NJH
         if ($LASTEXITCODE -ge 8) { throw "robocopy falló (código $LASTEXITCODE)." }
         Ok 'archivos copiados'
     } finally {

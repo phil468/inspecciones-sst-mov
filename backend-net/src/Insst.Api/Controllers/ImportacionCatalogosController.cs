@@ -36,7 +36,7 @@ public class ImportacionCatalogosController(DirectorioPersonal directorio, Impor
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { success = false, message = "El directorio de personal no está configurado." });
         try
         {
-            var r = await importacion.ImportarAsync(empresaId, sedes, areas, ct);
+            var r = await importacion.ImportarAsync(empresaId, sedes, areas, ct, manual: true);
             log.LogInformation("Usuario {UserId} importó del directorio {Sedes} sede(s) y {Areas} área(s)",
                 User.UserId(), r.SedesCreadas.Count, r.AreasCreadas.Count);
             var partes = new List<string>();

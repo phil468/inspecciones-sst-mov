@@ -5,6 +5,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { AlertController } from '@ionic/angular/standalone';
 import { AuthService } from '../../services/auth.service';
+import { SelectorZonaComponent } from '../../components/selector-zona/selector-zona.component';
 import { addIcons } from 'ionicons';
 import {
   homeOutline,
@@ -25,6 +26,9 @@ import {
   logOutOutline,
   personCircleOutline,
   closeOutline,
+  createOutline,
+  timeOutline,
+  mailOutline,
 } from 'ionicons/icons';
 import {
   IonIcon,
@@ -39,7 +43,7 @@ import {
   styleUrls: ['tabs.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [CommonModule, IonIcon, IonTabBar, IonTabButton, IonTabs],
+  imports: [CommonModule, IonIcon, IonTabBar, IonTabButton, IonTabs, SelectorZonaComponent],
 })
 export class TabsPage {
   isMenuOpen = false;
@@ -70,6 +74,9 @@ export class TabsPage {
       logOutOutline,
       personCircleOutline,
       closeOutline,
+      createOutline,
+      timeOutline,
+      mailOutline,
     });
     this.loadUserInfo();
 
@@ -99,6 +106,10 @@ export class TabsPage {
 
   hasPermission(permission: string): boolean {
     return this.authService.hasPermission(permission);
+  }
+
+  get esAdmin(): boolean {
+    return this.authService.isAdmin();
   }
 
   hasAnyPermission(permissions: string[]): boolean {

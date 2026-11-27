@@ -8,6 +8,7 @@
       <ion-icon name="person-circle-outline" class="user-avatar"></ion-icon>
       <span class="user-name">{{ userName }}</span>
     </div>
+    <app-selector-zona class="zona-menu"></app-selector-zona>
     <ion-button fill="clear" class="menu-close" aria-label="Cerrar menú" (click)="closeMenu()">
       <ion-icon name="close-outline"></ion-icon>
     </ion-button>
@@ -37,7 +38,12 @@
       <span>Mis Inspecciones</span>
     </div>
 
-    <div class="menu-section" *ngIf="hasAnyPermission(['campanias.view', 'fundos.view', 'empresas.view', 'areas.view', 'personal.view'])">Mantenimiento</div>
+    <div [class.active]="isActive('/mi-firma')" class="menu-item" (click)="navigateTo('/mi-firma')">
+      <ion-icon name="create-outline"></ion-icon>
+      <span>Mi firma</span>
+    </div>
+
+    <div class="menu-section" *ngIf="esAdmin || hasAnyPermission(['campanias.view', 'fundos.view', 'empresas.view', 'areas.view', 'personal.view'])">Mantenimiento</div>
     <div [class.active]="isActive('/campanias')" class="menu-item sub" *ngIf="hasPermission('campanias.view')" (click)="navigateTo('/campanias')">
       <ion-icon name="flask-outline"></ion-icon>
       <span>Campañas</span>
@@ -58,8 +64,16 @@
       <ion-icon name="people-outline"></ion-icon>
       <span>Personal</span>
     </div>
+    <div [class.active]="isActive('/responsables-sistema')" class="menu-item sub" *ngIf="esAdmin" (click)="navigateTo('/responsables-sistema')">
+      <ion-icon name="mail-outline"></ion-icon>
+      <span>Responsables del sistema</span>
+    </div>
 
-    <div class="menu-section" *ngIf="hasAnyPermission(['users.view', 'roles.view'])">Administración</div>
+    <div class="menu-section" *ngIf="esAdmin || hasAnyPermission(['users.view', 'roles.view'])">Administración</div>
+    <div [class.active]="isActive('/auditoria')" class="menu-item sub" *ngIf="esAdmin" (click)="navigateTo('/auditoria')">
+      <ion-icon name="time-outline"></ion-icon>
+      <span>Auditoría</span>
+    </div>
     <div [class.active]="isActive('/usuarios')" class="menu-item sub" *ngIf="hasPermission('users.view')" (click)="navigateTo('/usuarios')">
       <ion-icon name="people-outline"></ion-icon>
       <span>Usuarios</span>

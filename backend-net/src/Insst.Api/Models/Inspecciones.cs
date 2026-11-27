@@ -32,6 +32,8 @@ public class Inspeccion : EntidadOffline
     public long? AreaId { get; set; }
     public Area? Area { get; set; }
     public long? FundoId { get; set; }
+    /// <summary>Sede escrita a mano cuando no está en el catálogo (opción «Otro»); entonces FundoId es null.</summary>
+    [MaxLength(250)] public string? SedeOtro { get; set; }
     [MaxLength(20)] public string TipoInspeccion { get; set; } = "Planeada";
     [MaxLength(250)] public string? TipoInspeccionOtro { get; set; }
     public DateTime? VigenciaDesde { get; set; }
@@ -100,7 +102,8 @@ public class ResponsableRegistro : EntidadOffline
     public long PersonalId { get; set; }
     public Personal? Personal { get; set; }
     public DateOnly? FechaFirma { get; set; }
-    [MaxLength(255)] public string? FirmaDigital { get; set; }
+    /// <summary>Imagen de la firma en base64 (data URL), como la de los inspectores.</summary>
+    public string? FirmaDigital { get; set; }
 }
 
 /// <summary>Hallazgo, acto o condición encontrado en una inspección.</summary>

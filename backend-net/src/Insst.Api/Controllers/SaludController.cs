@@ -21,12 +21,32 @@ namespace Insst.Api.Controllers;
 public class SaludController(RevisionSalud revision, AppDbContext db, ILogger<SaludController> log) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken ct)
+    public async Task<IActionResult> Get([FromServices] ReporteDiario reporte, CancellationToken ct)
     {
         var chequeos = await revision.RevisarAsync(ct);
-        var estado = chequeos.Any(c => c.estado == "error") ? "error"
-            : chequeos.Any(c => c.estado == "advertencia") ? "advertencia" : "ok";
-        return Ok(new { success = true, data = new { estado, revisado_en = DateTime.UtcNow, chequeos } });
+        var sincronizaciones = reporte.Sincronizaciones(DateTime.UtcNow)
+            .Select(s => new { tarea = s.Tarea, estado = s.Estado, detalle = s.Detalle }).ToList();
+        var estados = chequeos.Select(c => c.estado).Concat(sincronizaciones.Select(s => s.estado)).ToList();
+        var estado = estados.Contains("error") ? "error" : estados.Contains("advertencia") ? "advertencia" : "ok";
+        return Ok(new { success = true, data = new { estado, revisado_en = DateTime.UtcNow, chequeos, sincronizaciones } });
+    }
+
+    /// <summary>Envía ahora el reporte diario (el mismo que llega cada mañana) a los destinatarios.</summary>
+    [HttpPost("reporte-diario")]
+    public async Task<IActionResult> EnviarReporte([FromServices] ReporteDiario reporte, CancellationToken ct)
+    {
+        try
+        {
+            var para = await reporte.EnviarAsync(ct);
+            return para.Count == 0
+                ? BadRequest(new { success = false, message = "No se pudo enviar: revisa la configuración del correo y que haya administradores con correo." })
+                : Ok(new { success = true, message = $"Reporte enviado a {string.Join(", ", para)}." });
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning(e, "Falló el envío manual del reporte diario");
+            return StatusCode(StatusCodes.Status502BadGateway, new { success = false, message = $"No se pudo enviar: {e.Message}" });
+        }
     }
 
     /// <summary>Envía un correo de prueba a quien lo pide, para comprobar la configuración del envío.</summary>

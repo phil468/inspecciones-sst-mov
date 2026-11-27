@@ -5,6 +5,7 @@ import { User, AuthResponse } from '../models';
 import { ApiService } from './api.service';
 import { FotoService } from './foto.service';
 import { DirectorioService } from './directorio.service';
+import { FirmaGuardadaService } from './firma-guardada.service';
 
 @Injectable({
   providedIn: 'root',
@@ -25,6 +26,7 @@ export class AuthService {
     private router: Router,
     private fotoService: FotoService,
     private directorioService: DirectorioService,
+    private firmaGuardada: FirmaGuardadaService,
   ) {
     const storedUser = localStorage.getItem(this.userKey);
     const user = storedUser ? JSON.parse(storedUser) : null;
@@ -164,6 +166,8 @@ export class AuthService {
     this.fotoService.limpiar();
     // La copia del directorio de personal (DNI, correos) no debe quedar en el dispositivo.
     void this.directorioService.limpiar();
+    // Tampoco la copia cifrada de la firma guardada.
+    void this.firmaGuardada.limpiar();
     this.currentUserSubject.next(null);
     this.authStateSubject.next(false);
   }

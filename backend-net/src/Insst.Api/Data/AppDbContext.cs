@@ -37,6 +37,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InspeccionInspector> InspeccionInspectores => Set<InspeccionInspector>();
     public DbSet<InspeccionResponsableArea> InspeccionResponsablesArea => Set<InspeccionResponsableArea>();
     public DbSet<ResponsableRegistro> ResponsablesRegistro => Set<ResponsableRegistro>();
+    public DbSet<FirmaGuardada> FirmasGuardadas => Set<FirmaGuardada>();
+    public DbSet<AuditoriaInspeccion> AuditoriaInspecciones => Set<AuditoriaInspeccion>();
+    public DbSet<DestinatarioSistema> DestinatariosSistema => Set<DestinatarioSistema>();
     public DbSet<ResultadoInspeccion> ResultadosInspeccion => Set<ResultadoInspeccion>();
     public DbSet<ResultadoResponsable> ResultadoResponsables => Set<ResultadoResponsable>();
     public DbSet<ResultadoResponsableLevantamiento> ResultadoResponsablesLevantamiento => Set<ResultadoResponsableLevantamiento>();
@@ -116,6 +119,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<NotificationLog>().HasIndex(x => new { x.Canal, x.Estado, x.ProximoIntentoAt });
         b.Entity<Registro>().HasIndex(x => new { x.UserId, x.FechaRegistro });
         b.Entity<Registro>().HasIndex(x => x.Synced);
+        // Una firma guardada por persona. La auditoría no tiene clave foránea: el historial queda
+        // aunque la inspección se borre de la base.
+        b.Entity<FirmaGuardada>().HasIndex(x => x.PersonalId).IsUnique();
+        b.Entity<AuditoriaInspeccion>().HasIndex(x => new { x.InspeccionId, x.CreatedAt });
+        b.Entity<AuditoriaInspeccion>().HasIndex(x => x.CreatedAt);
+        b.Entity<DestinatarioSistema>().HasIndex(x => x.Email).IsUnique();
 
         // ---- Columnas que en MariaDB eran ENUM: se validan con CHECK
         b.Entity<Inspeccion>().ToTable(t => t.HasCheckConstraint(

@@ -107,6 +107,15 @@ public sealed class Entrada(JsonElement objeto, string ruta, Dictionary<string, 
 
     public bool EsUuid(string? valor) => Guid.TryParse(valor, out _);
 
+    /// <summary>Objeto anidado; null si no viene o es null.</summary>
+    public Entrada? SubObjeto(string campo)
+    {
+        var v = Valor(campo);
+        if (v is null) return null;
+        if (v.Value.ValueKind != JsonValueKind.Object) { Invalido(campo, "debe ser un objeto"); return null; }
+        return new Entrada(v.Value, $"{Ruta}.{campo}", errores);
+    }
+
     public List<Entrada>? Lista(string campo)
     {
         var v = Valor(campo);

@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// Firma de release: android/keystore.properties (no va al repositorio) con storeFile, storePassword,
+// keyAlias y keyPassword. Sin ese archivo, el APK de release sale sin firmar.
+def keystoreProps = new Properties()
+def keystoreArchivo = rootProject.file('keystore.properties')
+if (keystoreArchivo.exists()) keystoreArchivo.withInputStream { keystoreProps.load(it) }
+
 android {
     namespace "pe.movitecnica.inspeccionessst"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +13,10 @@ android {
         applicationId "pe.movitecnica.inspeccionessst"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // build-android.ps1 los calcula (versionCode sube con cada commit) para que la app avise de
+        // las versiones nuevas publicadas en el servidor.
+        versionCode((project.findProperty('insstVersionCode') ?: '1').toString().toInteger())
+        versionName((project.findProperty('insstVersionName') ?: '1.0').toString())
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +24,19 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (keystoreArchivo.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystoreArchivo.exists()) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

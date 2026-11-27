@@ -60,7 +60,7 @@ public class MonitorSalud(IServiceScopeFactory scopes, IOptions<OpcionesSalud> o
         var destinatarios = await DestinatariosAsync(scope.ServiceProvider, ct);
         if (destinatarios.Count == 0)
         {
-            log.LogWarning("Salud: no hay a quién avisar (Salud:Destinatarios vacío y ningún administrador activo con correo)");
+            log.LogWarning("Salud: no hay a quién avisar (sin responsables del sistema, Salud:Destinatarios vacío y ningún administrador con correo)");
             return [];
         }
 
@@ -80,14 +80,8 @@ public class MonitorSalud(IServiceScopeFactory scopes, IOptions<OpcionesSalud> o
         }
     }
 
-    private async Task<List<string>> DestinatariosAsync(IServiceProvider servicios, CancellationToken ct)
-    {
-        var configurados = opciones.Value.Destinatarios.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
-        if (configurados.Count > 0) return configurados;
-        var db = servicios.GetRequiredService<AppDbContext>();
-        return await db.Users.Where(u => u.Activo && u.UserRoles.Any(r => r.Role!.Name == Privilegios.RolAdministrador))
-            .Select(u => u.Email).Where(e => e != "").Distinct().ToListAsync(ct);
-    }
+    private Task<List<string>> DestinatariosAsync(IServiceProvider servicios, CancellationToken ct) =>
+        Destinatarios.ObtenerAsync(servicios.GetRequiredService<AppDbContext>(), opciones.Value, ct);
 
     private static MimeMessage Mensaje(List<ChequeoSalud> nuevos, IReadOnlyList<ChequeoSalud> todos, List<string> para, OpcionesCorreo correo)
     {

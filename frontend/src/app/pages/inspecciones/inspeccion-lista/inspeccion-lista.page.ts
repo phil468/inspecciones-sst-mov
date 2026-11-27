@@ -1,5 +1,8 @@
 import { Capacitor } from '@capacitor/core';
 import { estadoVisible } from '../../../models/estados-hallazgo';
+import { formatoFecha, formatoFechaHora } from '../../../models/zona-horaria';
+import { CampoBuscableComponent, OpcionBuscable } from '../../../components/campo-buscable/campo-buscable.component';
+import { SelectorZonaComponent } from '../../../components/selector-zona/selector-zona.component';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
@@ -65,6 +68,7 @@ import {
   cloudUpload,
   arrowUndoOutline,
   alertCircleOutline,
+  timeOutline,
 } from 'ionicons/icons';
 
 @Component({
@@ -74,6 +78,8 @@ import {
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [
+    SelectorZonaComponent,
+    CampoBuscableComponent,
     CommonModule,
     FormsModule,
     IonHeader,
@@ -102,6 +108,8 @@ export class InspeccionListaPage implements OnInit {
   inspeccionesFiltradas: Inspeccion[] = [];
   inspeccionesVisibles: Inspeccion[] = [];
   sedes: any[] = [];
+  /** Sedes para el filtro con buscador (ordenadas por el componente). */
+  opcionesSedes: OpcionBuscable[] = [];
   searchTerm = '';
   sedeFilter: number | 'all' = 'all';
   estadoFilter: 'all' | 'Abierto' | 'Vencido' | 'Cerrado' = 'all';
@@ -134,6 +142,7 @@ export class InspeccionListaPage implements OnInit {
     private authService: AuthService,
   ) {
     addIcons({
+      'time-outline': timeOutline,
       'add-outline': addOutline,
       'sync-outline': syncOutline,
       'search-outline': searchOutline,
@@ -291,6 +300,14 @@ export class InspeccionListaPage implements OnInit {
     return this.authService.hasPermission(permission);
   }
 
+  get esAdmin(): boolean {
+    return this.authService.isAdmin();
+  }
+
+  verHistorial(inspeccion: Inspeccion) {
+    this.router.navigate(['/auditoria'], { queryParams: { inspeccion: inspeccion.server_id } });
+  }
+
   async resolverConflicto(inspeccion: any, event: Event) {
     event.stopPropagation();
 
@@ -340,6 +357,7 @@ export class InspeccionListaPage implements OnInit {
       const empresas = await this.databaseService.getEmpresas();
       const areas = await this.databaseService.getAreas();
       this.sedes = await this.databaseService.getFundos();
+      this.opcionesSedes = this.sedes.map((f: any) => ({ valor: f.id, texto: f.nombre ?? '' }));
 
       this.inspecciones = await Promise.all(this.inspecciones.map(async (inspeccion) => {
         const empresa = empresas.find(
@@ -576,31 +594,12 @@ export class InspeccionListaPage implements OnInit {
   }
 
   formatDate(date?: string): string {
-    if (!date) return 'Sin fecha';
-    // Eliminar sufijo 'Z' para evitar conversión UTC → local.
-    // El valor almacenado ya contiene la hora Lima codificada como ISO.
-    const d = new Date(date.replace(/Z$/i, ''));
-    if (isNaN(d.getTime())) return 'Sin fecha';
-    return d.toLocaleDateString('es-PE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
+    return formatoFecha(date);
   }
 
+  /** Fecha y hora (guardada en UTC) en la zona horaria elegida en la cabecera. */
   formatDateTime(datetime?: string): string {
-    if (!datetime) return 'Sin fecha';
-    // Eliminar sufijo 'Z' para evitar conversión UTC → local.
-    // El valor almacenado ya contiene la hora Lima codificada como ISO.
-    const d = new Date(datetime.replace(/Z$/i, ''));
-    if (isNaN(d.getTime())) return 'Sin fecha';
-    return d.toLocaleString('es-PE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatoFechaHora(datetime);
   }
 
   async enviarNotificaciones(inspeccion: Inspeccion) {

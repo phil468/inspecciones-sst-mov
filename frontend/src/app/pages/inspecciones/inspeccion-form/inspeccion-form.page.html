@@ -33,18 +33,23 @@
         </ion-select>
       </ion-item>
 
-      <ion-item>
-        <ion-select
-          label="Sede"
+      <app-campo-buscable
+        label="Sede"
+        placeholder="Seleccione una sede"
+        formControlName="fundo_id"
+        [opciones]="opcionesSedes"
+        opcionOtro="Otra sede (escribir)"
+        textoSinOpcion="Sede desactivada"
+      ></app-campo-buscable>
+      <ion-item *ngIf="inspeccionForm.get('fundo_id')?.value === valorOtro">
+        <ion-input
+          label="Nombre de la sede *"
           labelPlacement="stacked"
-          formControlName="fundo_id"
-          placeholder="Seleccione una sede"
-          interface="action-sheet"
-        >
-          <ion-select-option *ngFor="let sede of sedes" [value]="sede.id">
-            {{ sede.nombre }}
-          </ion-select-option>
-        </ion-select>
+          formControlName="sede_otro"
+          placeholder="Escribe la sede"
+          [maxlength]="250"
+          [clearInput]="true"
+        ></ion-input>
       </ion-item>
 
       <ion-list-header>
@@ -264,14 +269,52 @@
               [initialData]="firmasInspectores[inspector.id!]?.firma_digital"
               (signatureChange)="onFirmaChange(inspector.id!, $event)"
             ></app-signature-pad>
+            <app-firma-guardada
+              [personalId]="inspector.id"
+              [firma]="firmasInspectores[inspector.id!]?.firma_digital"
+              [nombre]="getNombreCompleto(inspector)"
+              [propia]="esMiFicha(inspector.id)"
+              (usar)="onFirmaChange(inspector.id!, $event)"
+            ></app-firma-guardada>
             <p *ngIf="firmasInspectores[inspector.id!]?.fecha_firma" class="fecha-firma">
               <ion-text color="medium">
-                <small>Firmado: {{ firmasInspectores[inspector.id!]?.fecha_firma }}</small>
+                <small>Firmado: {{ fechaFirma(firmasInspectores[inspector.id!]?.fecha_firma) }}</small>
               </ion-text>
             </p>
           </ion-card-content>
         </ion-card>
       </div>
+
+      <!-- ========== SECCIÓN: RESPONSABLE DEL REGISTRO ========== -->
+      <ion-list-header>
+        <ion-label>Responsable del registro</ion-label>
+      </ion-list-header>
+      <ion-item button (click)="elegirResponsableRegistro()" [disabled]="inspeccionCerrada && !!registro?.firma_digital">
+        <ion-icon slot="start" name="document-text-outline" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h2>{{ personaRegistro ? getNombreCompleto(personaRegistro) : (registro ? 'Persona #' + registro.personal_id : 'Seleccionar responsable del registro') }}</h2>
+          <p *ngIf="!registro"><ion-text color="medium"><small>Quien registra la inspección: firma al final del formato.</small></ion-text></p>
+        </ion-label>
+        <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
+      </ion-item>
+      <ion-card *ngIf="registro" class="firma-card">
+        <ion-card-content>
+          <app-signature-pad
+            [initialData]="registro.firma_digital"
+            (signatureChange)="onFirmaRegistro($event)"
+          ></app-signature-pad>
+          <app-firma-guardada
+            [personalId]="registro.personal_id"
+            [firma]="registro.firma_digital"
+            [nombre]="personaRegistro ? getNombreCompleto(personaRegistro) : ''"
+            [propia]="esMiFicha(registro.personal_id)"
+            (usar)="onFirmaRegistro($event)"
+          ></app-firma-guardada>
+          <p *ngIf="registro.fecha_firma" class="fecha-firma">
+            <ion-text color="medium"><small>Firmado: {{ fechaFirma(registro.fecha_firma) }}</small></ion-text>
+          </p>
+        </ion-card-content>
+      </ion-card>
 
       <!-- ========== SECCIÓN: RESULTADOS/HALLAZGOS ========== -->
       <ion-list-header>
@@ -311,24 +354,39 @@
               </ion-text>
             </ion-label>
           </ion-item>
-          <ion-item [disabled]="hallazgoBloqueado(resultado) || !inspeccionForm.get('empresa_id')?.value">
-            <ion-select
-              label="Área inspeccionada"
-              labelPlacement="stacked"
-              [(ngModel)]="resultado.area_id"
-              [ngModelOptions]="{standalone: true}"
-              interface="action-sheet"
-              placeholder="Se toma del responsable"
-              (ionChange)="markUnsavedChanges()"
-            >
-              <ion-select-option *ngFor="let area of areasFiltradas" [value]="area.id">
-                {{ area.name }}
-              </ion-select-option>
-              <ion-select-option *ngIf="resultado.area_id && !areaEnLista(resultado.area_id)" [value]="resultado.area_id">
-                {{ nombreArea(resultado.area_id) }}
-              </ion-select-option>
-            </ion-select>
+          <!-- Responsable del Resultado -->
+          <ion-item button (click)="seleccionarResponsable(i)" [disabled]="hallazgoBloqueado(resultado)">
+            <ion-icon name="person-outline" slot="start" [color]="resultado.responsable ? 'success' : 'medium'"></ion-icon>
+            <ion-label>
+              <h3>Responsable</h3>
+              <p *ngIf="resultado.responsable">
+                <ion-text color="success">{{ getNombrePersonal(resultado.responsable) }}</ion-text>
+              </p>
+              <p *ngIf="resultado.responsable" class="ion-text-wrap">
+                <ion-text color="medium"><small>{{ resultado.responsable.correo_empresa || 'Sin correo: no recibirá avisos' }}</small></ion-text>
+              </p>
+              <p *ngIf="!resultado.responsable">
+                <ion-text color="medium">Seleccionar responsable</ion-text>
+              </p>
+            </ion-label>
+            <button *ngIf="resultado.responsable" slot="end" type="button" class="boton-correo"
+              (click)="editarCorreoResponsable(resultado, $event)" aria-label="Actualizar correo del responsable">
+              <ion-icon name="mail-outline" aria-hidden="true"></ion-icon>
+              <span>Actualizar correo</span>
+            </button>
+            <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
           </ion-item>
+
+          <app-campo-buscable
+            label="Área inspeccionada"
+            placeholder="Se toma del responsable"
+            [(ngModel)]="resultado.area_id"
+            [ngModelOptions]="{standalone: true}"
+            [opciones]="opcionesAreas"
+            [textoSinOpcion]="nombreArea(resultado.area_id)"
+            [disabled]="hallazgoBloqueado(resultado) || !inspeccionForm.get('empresa_id')?.value"
+            (cambio)="markUnsavedChanges()"
+          ></app-campo-buscable>
 
           <ion-item [disabled]="hallazgoBloqueado(resultado)">
             <ion-textarea
@@ -356,31 +414,9 @@
             </ion-select>
             <ion-chip [color]="getRiesgoColor(resultado.nivel_riesgo)" slot="end">
               {{ resultado.nivel_riesgo }}
-              <ion-label class="plazo-label">Plazo sugerido: {{ getPlazoTexto(resultado.nivel_riesgo) }}</ion-label>
             </ion-chip>
           </ion-item>
 
-          <!-- Responsable del Resultado -->
-          <ion-item button (click)="seleccionarResponsable(i)" [disabled]="hallazgoBloqueado(resultado)">
-            <ion-icon name="person-outline" slot="start" [color]="resultado.responsable ? 'success' : 'medium'"></ion-icon>
-            <ion-label>
-              <h3>Responsable</h3>
-              <p *ngIf="resultado.responsable">
-                <ion-text color="success">{{ getNombrePersonal(resultado.responsable) }}</ion-text>
-              </p>
-              <p *ngIf="resultado.responsable" class="ion-text-wrap">
-                <ion-text color="medium"><small>{{ resultado.responsable.correo_empresa || 'Sin correo: no recibirá avisos' }}</small></ion-text>
-              </p>
-              <p *ngIf="!resultado.responsable">
-                <ion-text color="medium">Seleccionar responsable</ion-text>
-              </p>
-            </ion-label>
-            <ion-button *ngIf="resultado.responsable" slot="end" fill="clear" size="small"
-              (click)="editarCorreoResponsable(resultado, $event)" aria-label="Cambiar correo del responsable">
-              <ion-icon slot="icon-only" name="mail-outline"></ion-icon>
-            </ion-button>
-            <ion-icon slot="end" name="chevron-forward-outline" color="medium"></ion-icon>
-          </ion-item>
 
           <ion-item>
             <ion-label>Foto Inicial</ion-label>
@@ -476,7 +512,7 @@
           </ion-item>
 
           <!-- Cerrado en el momento: el inspector toma la foto final -->
-          <ion-item *ngIf="puedeSubirFotoFinal(resultado)">
+          <ion-item *ngIf="puedeSubirFotoFinal(resultado)" [lines]="resultado.registro_fotografico_final ? 'none' : undefined">
             <ion-label class="ion-text-wrap">
               Foto final (levantamiento) *
               <p><small>Al cerrar en el momento, tómala tú.</small></p>
@@ -487,25 +523,12 @@
             </ion-button>
           </ion-item>
 
-          <ion-item [disabled]="hallazgoBloqueado(resultado)">
-            <ion-textarea
-              label="Comentarios"
-              labelPlacement="stacked"
-              [(ngModel)]="resultado.comentarios"
-              [ngModelOptions]="{standalone: true}"
-              (ionInput)="markUnsavedChanges()"
-              placeholder="Observaciones del hallazgo (opcional)"
-              rows="2"
-              [maxlength]="2000"
-            ></ion-textarea>
-          </ion-item>
-
-          <ion-item *ngIf="resultado.registro_fotografico_final">
+          <ion-item *ngIf="resultado.registro_fotografico_final" class="foto-final-miniatura">
             <ion-thumbnail slot="start">
               <img [src]="(resultado.registro_fotografico_final | fotoPrivada | async) ?? ''" alt="Foto final" (click)="verFoto(resultado.registro_fotografico_final)" style="cursor: pointer;" />
             </ion-thumbnail>
             <ion-label>
-              <h3>Foto de levantamiento</h3>
+              <h3>{{ puedeSubirFotoFinal(resultado) ? 'Foto capturada' : 'Foto final (levantamiento)' }}</h3>
               <p *ngIf="!resultado.foto_final_estado && resultado.estado === 'Cerrado'">
                 <ion-text color="medium"><small>Se aprueba al guardar</small></ion-text>
               </p>
@@ -544,6 +567,20 @@
           </ion-item>
           
           <!-- Mensaje cuando está en revisión -->
+          <ion-item [disabled]="hallazgoBloqueado(resultado)">
+            <ion-textarea
+              label="Comentarios"
+              labelPlacement="stacked"
+              [(ngModel)]="resultado.comentarios"
+              [ngModelOptions]="{standalone: true}"
+              (ionInput)="markUnsavedChanges()"
+              placeholder="Observaciones del hallazgo (opcional)"
+              rows="2"
+              [maxlength]="2000"
+            ></ion-textarea>
+          </ion-item>
+
+
           <ion-item *ngIf="resultado.registro_fotografico_final && resultado.foto_final_estado === 'pendiente' && !esInspector" lines="none">
             <ion-icon name="time" slot="start" color="warning"></ion-icon>
             <ion-label class="ion-text-wrap">

@@ -1,5 +1,6 @@
 using Insst.Api.Data;
 using Insst.Api.Models;
+using Insst.Api.Services.Salud;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +19,7 @@ public record ResultadoImportacion(
 /// </summary>
 public sealed class ImportacionCatalogos(
     IServiceScopeFactory scopes, DirectorioPersonal directorio, IOptions<OpcionesDirectorio> opciones,
-    ILogger<ImportacionCatalogos> log) : BackgroundService
+    ILogger<ImportacionCatalogos> log, RegistroTareas? registro = null) : BackgroundService
 {
     private readonly SemaphoreSlim _candado = new(1, 1);
 
@@ -40,11 +41,38 @@ public sealed class ImportacionCatalogos(
             {
                 log.LogWarning(ex, "No se pudieron importar las sedes y áreas del directorio");
             }
+            // ImportarAsync deja la corrida (o el error) en el registro para el reporte diario.
             await Task.Delay(TimeSpan.FromHours(horas), ct);
         }
     }
 
-    public async Task<ResultadoImportacion> ImportarAsync(long? empresaId, bool sedes, bool areas, CancellationToken ct)
+    public async Task<ResultadoImportacion> ImportarAsync(long? empresaId, bool sedes, bool areas, CancellationToken ct,
+        bool manual = false)
+    {
+        try
+        {
+            var r = await ImportarSinRegistroAsync(empresaId, sedes, areas, ct);
+            registro?.Registrar(RegistroTareas.SedesYAreas, true, Resumen(r, sedes, areas), manual);
+            return r;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            registro?.Registrar(RegistroTareas.SedesYAreas, false, ex.Message, manual);
+            throw;
+        }
+    }
+
+    private static string Resumen(ResultadoImportacion r, bool sedes, bool areas)
+    {
+        static string Nombres(List<string> l) => l.Count == 0 ? "" : ": " + string.Join(", ", l.Take(10)) + (l.Count > 10 ? "…" : "");
+        var partes = new List<string>();
+        if (sedes) partes.Add($"{r.SedesEnDirectorio} sedes en el directorio, {r.SedesCreadas.Count} nuevas{Nombres(r.SedesCreadas)}");
+        if (areas) partes.Add($"{r.AreasEnDirectorio} áreas en el directorio, {r.AreasCreadas.Count} nuevas{Nombres(r.AreasCreadas)}");
+        if (r.Aviso is not null) partes.Add(r.Aviso);
+        return string.Join(". ", partes) + ".";
+    }
+
+    private async Task<ResultadoImportacion> ImportarSinRegistroAsync(long? empresaId, bool sedes, bool areas, CancellationToken ct)
     {
         var datos = await directorio.ObtenerAsync(ct);
         static List<string> Distintos(IEnumerable<string?> valores) => valores

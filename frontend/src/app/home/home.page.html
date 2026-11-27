@@ -3,6 +3,9 @@
     <ion-title>
       Inspecciones
     </ion-title>
+    <ion-buttons slot="end">
+      <app-selector-zona></app-selector-zona>
+    </ion-buttons>
     <!-- <ion-buttons slot="end">
       <ion-button (click)="logout()">
         <ion-icon slot="icon-only" name="log-out-outline"></ion-icon>
@@ -17,6 +20,20 @@
       <ion-title size="large">Inspecciones</ion-title>
     </ion-toolbar>
   </ion-header>
+
+  <!-- Descarga de la app Android (solo en la web, si hay un APK publicado) -->
+  <ion-card *ngIf="apk" class="tarjeta-apk">
+    <ion-card-content>
+      <div class="apk">
+        <ion-icon name="logo-android" color="success"></ion-icon>
+        <div>
+          <strong>App para Android</strong>
+          <p>Versión {{ apk.version || apk.codigo }}<span *ngIf="apk.tamano_mb"> · {{ apk.tamano_mb }} MB</span>. Funciona sin conexión.</p>
+        </div>
+        <ion-button [href]="urlApk" download size="small">Descargar</ion-button>
+      </div>
+    </ion-card-content>
+  </ion-card>
 
   <!-- Salud del sistema (solo administradores) -->
   <app-salud-sistema></app-salud-sistema>

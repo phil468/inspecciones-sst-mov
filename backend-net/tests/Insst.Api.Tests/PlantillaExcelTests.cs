@@ -149,6 +149,8 @@ public class PlantillaExcelTests(ApiSinLimiteFactory factory) : IClassFixture<Ap
         Assert.Equal("BAJO", hoja.Cell("I18").GetString());
         Assert.Equal("09/11/2026", hoja.Cell("N17").GetString());
         Assert.Equal("VENCIDO", hoja.Cell("T17").GetString()); // abierto con fecha límite pasada
+        // Estado pintado de fondo: vencido rojo (abierto amarillo, cerrado verde).
+        Assert.Equal(XLColor.FromHtml("#FF0000"), hoja.Cell("T17").Style.Fill.BackgroundColor);
         Assert.Equal("Revisar el lunes", hoja.Cell("U17").GetString());
 
         // Lo de abajo baja una fila (2 hallazgos; la plantilla trae 1).

@@ -58,7 +58,11 @@ public record InspeccionDto(
     DateTime? UpdatedAt, DateTime? DeletedAt, long Version,
     UserMini? User, EmpresaMini? Empresa, AreaMini? Area, List<AreaDeInspeccion> Areas, FundoMini? Fundo,
     List<InspectorDeInspeccion> Inspectores, List<ResultadoDto> Resultados,
-    ResponsableRegistroDto? ResponsableRegistro);
+    ResponsableRegistroDto? ResponsableRegistro)
+{
+    /// <summary>Sede escrita a mano (opción «Otro»).</summary>
+    public string? SedeOtro { get; init; }
+}
 
 public record Tombstone(string LocalId, DateTime? DeletedAt);
 

@@ -6,6 +6,9 @@ import { Subscription } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { SyncService } from '../services/sync.service';
 import { SaludSistemaComponent } from '../components/salud-sistema/salud-sistema.component';
+import { SelectorZonaComponent } from '../components/selector-zona/selector-zona.component';
+import { Capacitor } from '@capacitor/core';
+import { ActualizacionAppService, VersionAndroid } from '../services/actualizacion-app.service';
 import { addIcons } from 'ionicons';
 import {
   logOutOutline,
@@ -16,6 +19,7 @@ import {
   settingsOutline,
   clipboardOutline,
   documentsOutline,
+  logoAndroid,
 } from 'ionicons/icons';
 
 @Component({
@@ -24,7 +28,7 @@ import {
   styleUrls: ['home.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, SaludSistemaComponent],
+  imports: [IonicModule, CommonModule, SaludSistemaComponent, SelectorZonaComponent],
 })
 export class HomePage {
   user: any = null;
@@ -34,11 +38,15 @@ export class HomePage {
     pendientes: 0,
   };
   private syncSubscription?: Subscription;
+  /** APK publicado, para el enlace de descarga (solo en la web). */
+  apk: VersionAndroid | null = null;
+  urlApk = '';
 
   constructor(
     private router: Router,
     private authService: AuthService,
-    private syncService: SyncService
+    private syncService: SyncService,
+    private actualizacion: ActualizacionAppService,
   ) {
     addIcons({
       logOutOutline,
@@ -49,11 +57,18 @@ export class HomePage {
       settingsOutline,
       clipboardOutline,
       documentsOutline,
+      logoAndroid,
     });
   }
 
   ionViewWillEnter() {
     this.loadUserData();
+    if (!Capacitor.isNativePlatform() && !this.apk) {
+      void this.actualizacion.publicada().then((v) => {
+        this.apk = v;
+        this.urlApk = v ? this.actualizacion.urlCompleta(v) : '';
+      });
+    }
 
     // Emite el estado actual al suscribirse y de nuevo al terminar cada
     // sincronización, también las automáticas al recuperar la conexión.

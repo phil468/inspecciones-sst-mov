@@ -55,7 +55,10 @@ public record InspeccionDetalleDto(
     DateTime? UpdatedAt, DateTime? DeletedAt, long Version,
     UserMini? User, EmpresaMini? Empresa, FundoMini? Fundo, AreaMini? Area, List<AreaDeInspeccion> Areas,
     List<InspectorDetalle> Inspectores, List<ResponsableAreaDto> ResponsablesArea,
-    List<ResultadoDetalleDto> Resultados, ResponsableRegistroDetalleDto? ResponsableRegistro);
+    List<ResultadoDetalleDto> Resultados, ResponsableRegistroDetalleDto? ResponsableRegistro)
+{
+    public string? SedeOtro { get; init; }
+}
 
 /// <summary>Hallazgo devuelto tras aprobar o rechazar una foto. El aprobador va sin datos personales.</summary>
 public record ResultadoAprobacionDto(

@@ -304,7 +304,8 @@ public class SyncController(AppDbContext db, IOptions<Microsoft.AspNetCore.Mvc.J
             i.ResponsableRegistro.CreatedAt, i.ResponsableRegistro.UpdatedAt, i.ResponsableRegistro.DeletedAt,
             i.ResponsableRegistro.Personal == null ? null
                 : new PersonaMini(i.ResponsableRegistro.Personal.Id, i.ResponsableRegistro.Personal.Nombres,
-                    i.ResponsableRegistro.Personal.ApellidoPaterno, i.ResponsableRegistro.Personal.ApellidoMaterno)));
+                    i.ResponsableRegistro.Personal.ApellidoPaterno, i.ResponsableRegistro.Personal.ApellidoMaterno)))
+        { SedeOtro = i.SedeOtro };
 
     /// <summary>Formato de now()->toIso8601String() de Laravel: "2026-11-07T11:31:28+00:00".</summary>
     private static string Iso8601(DateTime utc) =>

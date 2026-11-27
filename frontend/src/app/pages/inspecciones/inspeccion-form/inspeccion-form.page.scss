@@ -115,10 +115,21 @@ ion-textarea {
 }
 
 // Plazo en chip de nivel de riesgo
-.plazo-label {
-  font-size: 10px;
-  margin-left: 4px;
-  opacity: 0.9;
+// Botón del correo del responsable: ícono con el texto debajo.
+.boton-correo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ion-color-primary);
+  cursor: pointer;
+  ion-icon { font-size: 18px; }
+  span { font-size: 10px; line-height: 1.1; white-space: nowrap; }
+  &:hover { background: rgba(var(--ion-color-primary-rgb), 0.08); }
 }
 
 // Nota de fecha automática

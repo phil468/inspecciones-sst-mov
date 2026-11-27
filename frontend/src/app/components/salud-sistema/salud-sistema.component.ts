@@ -15,7 +15,7 @@ import {
   ToastController,
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { alertCircle, warning, checkmarkCircle, mailOutline, refreshOutline } from 'ionicons/icons';
+import { alertCircle, warning, checkmarkCircle, mailOutline, refreshOutline, documentTextOutline } from 'ionicons/icons';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../services/auth.service';
 import { NetworkService } from '../../services/network.service';
@@ -68,11 +68,14 @@ const PERMISOS_SALUD = ['roles.update', 'users.update'];
           <ion-button fill="clear" size="small" (click)="cargar()">
             <ion-icon slot="start" name="refresh-outline"></ion-icon> Revisar
           </ion-button>
-          <ion-button fill="clear" size="small" (click)="probarCorreo()" [disabled]="enviando">
+          <ion-button fill="clear" size="small" (click)="enviar('probar-correo')" [disabled]="enviando">
             <ion-icon slot="start" name="mail-outline"></ion-icon> {{ enviando ? 'Enviando…' : 'Correo de prueba' }}
           </ion-button>
+          <ion-button fill="clear" size="small" (click)="enviar('reporte-diario')" [disabled]="enviando">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon> Enviar reporte diario
+          </ion-button>
         </div>
-        <ion-note *ngIf="!cargando && problemas.length > 0">También se avisa por correo a los administradores, una vez al día.</ion-note>
+        <ion-note *ngIf="!cargando">Cada mañana llega a los responsables del sistema (Mantenimiento) un reporte con las sincronizaciones (sedes, áreas y cesados del .31) y estas revisiones.</ion-note>
       </ion-card-content>
     </ion-card>
   `,
@@ -101,7 +104,7 @@ export class SaludSistemaComponent implements OnInit {
     private network: NetworkService,
     private toast: ToastController,
   ) {
-    addIcons({ alertCircle, warning, checkmarkCircle, mailOutline, refreshOutline });
+    addIcons({ alertCircle, warning, checkmarkCircle, mailOutline, refreshOutline, documentTextOutline });
   }
 
   get problemas(): Chequeo[] {
@@ -128,10 +131,14 @@ export class SaludSistemaComponent implements OnInit {
     try {
       const r = await firstValueFrom(
         this.http
-          .get<{ data: { estado: Chequeo['estado']; chequeos: Chequeo[] } }>(`${environment.apiUrl}/salud`, { headers: this.cabeceras() })
+          .get<{ data: { estado: Chequeo['estado']; chequeos: Chequeo[]; sincronizaciones?: { tarea: string; estado: Chequeo['estado']; detalle: string }[] } }>(
+            `${environment.apiUrl}/salud`, { headers: this.cabeceras() })
           .pipe(timeout(30000)),
       );
-      this.chequeos = r.data.chequeos;
+      const sincronizaciones: Chequeo[] = (r.data.sincronizaciones ?? []).map((s, i) => ({
+        clave: `sincronizacion-${i}`, nombre: s.tarea, estado: s.estado, detalle: s.detalle,
+      }));
+      this.chequeos = [...sincronizaciones, ...r.data.chequeos];
       this.estadoGeneral = r.data.estado;
     } catch {
       this.error = 'No se pudo revisar la salud del sistema.';
@@ -140,20 +147,21 @@ export class SaludSistemaComponent implements OnInit {
     }
   }
 
-  async probarCorreo(): Promise<void> {
+  /** Correo de prueba (a quien lo pide) o el reporte diario (a los destinatarios). */
+  async enviar(que: 'probar-correo' | 'reporte-diario'): Promise<void> {
     this.enviando = true;
     let mensaje = '';
     let ok = false;
     try {
       const r = await firstValueFrom(
         this.http
-          .post<{ message: string }>(`${environment.apiUrl}/salud/probar-correo`, {}, { headers: this.cabeceras() })
+          .post<{ message: string }>(`${environment.apiUrl}/salud/${que}`, {}, { headers: this.cabeceras() })
           .pipe(timeout(60000)),
       );
       mensaje = r.message;
       ok = true;
     } catch (e: any) {
-      mensaje = e?.error?.message ?? 'No se pudo enviar el correo de prueba.';
+      mensaje = e?.error?.message ?? 'No se pudo enviar el correo.';
     } finally {
       this.enviando = false;
     }

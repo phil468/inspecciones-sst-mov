@@ -23,6 +23,9 @@ public class OpcionesSalud
 
     /// <summary>Horas mínimas entre dos avisos iguales (mismo problema, mismo estado).</summary>
     public int HorasEntreAvisosIguales { get; set; } = 24;
+
+    /// <summary>Hora de Lima (0-23) del reporte diario de sincronizaciones y salud. -1 lo apaga.</summary>
+    public int HoraReporteDiario { get; set; } = 7;
 }
 
 /// <summary>Estado: ok | advertencia | error | sin_configurar.</summary>

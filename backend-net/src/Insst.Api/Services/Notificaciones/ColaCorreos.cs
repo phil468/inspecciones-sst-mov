@@ -114,7 +114,7 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
 
             var inspeccion = await db.Inspecciones.AsNoTracking().Where(i => i.Id == registro.InspeccionId)
                 .Select(i => new InspeccionCorreo(i.Id, i.Empresa == null ? null : i.Empresa.Name,
-                    db.Fundos.Where(f => f.Id == i.FundoId).Select(f => f.Nombre).FirstOrDefault(),
+                    db.Fundos.Where(f => f.Id == i.FundoId).Select(f => f.Nombre).FirstOrDefault() ?? i.SedeOtro,
                     i.Area == null ? null : i.Area.Name, i.FechaHoraInspeccion, i.TipoInspeccion))
                 .FirstOrDefaultAsync(ct)
                 ?? throw new FalloDefinitivo("La inspección ya no existe o fue eliminada", "omitted");

@@ -122,6 +122,56 @@ namespace Insst.Api.Data.Migrations
                     b.ToTable("areas");
                 });
 
+            modelBuilder.Entity("Insst.Api.Models.AuditoriaInspeccion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Accion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("accion");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Detalle")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("detalle");
+
+                    b.Property<long>("InspeccionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("inspeccion_id");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("ip");
+
+                    b.Property<long?>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Usuario")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("usuario");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("InspeccionId", "CreatedAt");
+
+                    b.ToTable("auditoria_inspecciones");
+                });
+
             modelBuilder.Entity("Insst.Api.Models.Campania", b =>
                 {
                     b.Property<long>("Id")
@@ -230,6 +280,46 @@ namespace Insst.Api.Data.Migrations
                     b.ToTable("cargos");
                 });
 
+            modelBuilder.Entity("Insst.Api.Models.DestinatarioSistema", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit")
+                        .HasColumnName("activo");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("Nombre")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("nombre");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.ToTable("destinatarios_sistema");
+                });
+
             modelBuilder.Entity("Insst.Api.Models.Empresa", b =>
                 {
                     b.Property<long>("Id")
@@ -293,6 +383,59 @@ namespace Insst.Api.Data.Migrations
                     b.HasIndex("Ruc");
 
                     b.ToTable("empresas");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.FirmaGuardada", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("ConsentimientoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("consentimiento_at");
+
+                    b.Property<string>("ConsentimientoIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("consentimiento_ip");
+
+                    b.Property<string>("ConsentimientoVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("consentimiento_version");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Firma")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("firma");
+
+                    b.Property<long>("PersonalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("personal_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonalId")
+                        .IsUnique();
+
+                    b.ToTable("firmas_guardadas");
                 });
 
             modelBuilder.Entity("Insst.Api.Models.Fundo", b =>
@@ -421,6 +564,11 @@ namespace Insst.Api.Data.Migrations
                         .HasMaxLength(11)
                         .HasColumnType("nvarchar(11)")
                         .HasColumnName("ruc");
+
+                    b.Property<string>("SedeOtro")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("sede_otro");
 
                     b.Property<DateTime?>("ServerUpdatedAt")
                         .HasColumnType("datetime2")
@@ -1224,8 +1372,7 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnName("fecha_firma");
 
                     b.Property<string>("FirmaDigital")
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)")
+                        .HasColumnType("nvarchar(max)")
                         .HasColumnName("firma_digital");
 
                     b.Property<long>("InspeccionId")
@@ -1876,6 +2023,17 @@ namespace Insst.Api.Data.Migrations
                     b.Navigation("CargoSuperior");
 
                     b.Navigation("Empresa");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.FirmaGuardada", b =>
+                {
+                    b.HasOne("Insst.Api.Models.Personal", "Personal")
+                        .WithMany()
+                        .HasForeignKey("PersonalId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Personal");
                 });
 
             modelBuilder.Entity("Insst.Api.Models.Inspeccion", b =>

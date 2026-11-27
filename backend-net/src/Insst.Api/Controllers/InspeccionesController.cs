@@ -99,7 +99,8 @@ public class InspeccionesController(AppDbContext db) : ControllerBase
                     i.ResponsableRegistro.Personal == null ? null : new PersonaConCargo(
                         i.ResponsableRegistro.Personal.Id, i.ResponsableRegistro.Personal.Nombres,
                         i.ResponsableRegistro.Personal.ApellidoPaterno, i.ResponsableRegistro.Personal.ApellidoMaterno,
-                        i.ResponsableRegistro.Personal.CargoId))))
+                        i.ResponsableRegistro.Personal.CargoId)))
+                { SedeOtro = i.SedeOtro })
             .AsSplitQuery()
             .FirstAsync(ct);
 
