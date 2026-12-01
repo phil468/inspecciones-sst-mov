@@ -81,6 +81,10 @@
     </div>
 
     <div class="footer">
+      <a *ngIf="urlApk" class="descarga-apk" [href]="urlApk" download>
+        <ion-icon name="logo-android"></ion-icon>
+        Descargar app para Android
+      </a>
       <p>Movitécnica © {{ currentYear }} </p>
     </div>
   </div>

@@ -6,6 +6,8 @@ import { IonicModule } from '@ionic/angular';
 import { LoadingController, ToastController } from '@ionic/angular/standalone';
 import { AuthService } from '../../services/auth.service';
 import { SyncService } from '../../services/sync.service';
+import { ActualizacionAppService } from '../../services/actualizacion-app.service';
+import { Capacitor } from '@capacitor/core';
 import { addIcons } from 'ionicons';
 import {
   leafOutline,
@@ -16,6 +18,7 @@ import {
   lockClosedOutline,
   eyeOutline,
   eyeOffOutline,
+  logoAndroid,
 } from 'ionicons/icons';
 
 @Component({
@@ -35,6 +38,8 @@ export class LoginPage implements OnInit {
   password = '';
 
   currentYear = new Date().getFullYear();
+  /** Enlace a la app Android publicada (solo en la web y si hay un APK en el servidor). */
+  urlApk = '';
 
   constructor(
     private authService: AuthService,
@@ -43,6 +48,7 @@ export class LoginPage implements OnInit {
     private route: ActivatedRoute,
     private loadingController: LoadingController,
     private toastController: ToastController,
+    private actualizacion: ActualizacionAppService,
   ) {
     addIcons({
       leafOutline,
@@ -53,6 +59,7 @@ export class LoginPage implements OnInit {
       lockClosedOutline,
       eyeOutline,
       eyeOffOutline,
+      logoAndroid,
     });
   }
 
@@ -63,6 +70,11 @@ export class LoginPage implements OnInit {
       const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/home';
       this.router.navigateByUrl(returnUrl, { replaceUrl: true });
       return;
+    }
+
+    // En la web se ofrece la app Android para que alguien nuevo la descargue sin iniciar sesión.
+    if (!Capacitor.isNativePlatform()) {
+      void this.actualizacion.publicada().then((v) => (this.urlApk = v ? this.actualizacion.urlCompleta(v) : ''));
     }
 
     // Errores con los que vuelve el inicio de sesión con Microsoft.
