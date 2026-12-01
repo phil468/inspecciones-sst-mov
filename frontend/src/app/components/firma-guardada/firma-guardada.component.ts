@@ -4,7 +4,6 @@ import { AlertController, IonButton, IonIcon, IonText, ToastController } from '@
 import { addIcons } from 'ionicons';
 import { checkmarkCircleOutline, createOutline, saveOutline } from 'ionicons/icons';
 import { FirmaGuardadaService } from '../../services/firma-guardada.service';
-import { NetworkService } from '../../services/network.service';
 
 /**
  * Acciones bajo un recuadro de firma del formulario de inspección:
@@ -57,15 +56,15 @@ export class FirmaGuardadaComponent implements OnChanges {
 
   constructor(
     private servicio: FirmaGuardadaService,
-    private network: NetworkService,
     private alert: AlertController,
     private toast: ToastController,
   ) {
     addIcons({ createOutline, saveOutline, checkmarkCircleOutline });
   }
 
+  /** También sin conexión: el consentimiento queda en el teléfono y se sube al volver la señal. */
   get puedeGuardar(): boolean {
-    return this.network.isOnline && (this.propia || !this.deLaPersona);
+    return this.propia || !this.deLaPersona;
   }
 
   ngOnChanges(cambios: SimpleChanges): void {
@@ -114,10 +113,13 @@ export class FirmaGuardadaComponent implements OnChanges {
 
     this.guardando = true;
     try {
-      if (this.propia) await this.servicio.guardar(firma, consentimiento.version);
-      else await this.servicio.guardarDePersona(id, firma, consentimiento.version);
+      const r = this.propia
+        ? await this.servicio.guardar(firma, consentimiento.version)
+        : await this.servicio.guardarDePersona(id, firma, consentimiento.version);
       this.guardada = firma;
-      await this.avisar('Firma guardada: la próxima vez podrás usarla con un toque.', 'success');
+      await this.avisar(r === 'pendiente'
+        ? 'Firma guardada en el teléfono: se registrará al volver la conexión.'
+        : 'Firma guardada: la próxima vez podrás usarla con un toque.', 'success');
     } catch (e: any) {
       await this.avisar(e?.error?.message ?? 'No se pudo guardar la firma.', 'danger');
     } finally {

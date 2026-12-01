@@ -189,8 +189,22 @@ public class NotificacionesTests : IClassFixture<ApiNotificacionesFactory>
 
         Assert.True(await ProcesarColaAsync() >= 2);
 
+        // Historial de la campanita: a quién, a qué correo, su rol, cuándo y quién lo envió.
+        using (var req = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/inspecciones/{localId}/notificaciones"))
+        {
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", rosa);
+            var historial = (await (await _client.SendAsync(req)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            var dePedro = Assert.Single(historial.EnumerateArray(), h => h.GetProperty("correo").GetString() == EmailPedro);
+            Assert.Equal("sent", dePedro.GetProperty("estado").GetString());
+            Assert.Equal("responsable", dePedro.GetProperty("rol").GetString());
+            Assert.Equal(JsonValueKind.String, dePedro.GetProperty("enviado_at").ValueKind);
+            Assert.False(string.IsNullOrEmpty(dePedro.GetProperty("enviado_por").GetString()));
+        }
+
         bool DeEsta(MimeMessage m) => m.HtmlBody!.Contains($"/mis-inspecciones/{id}\"");
-        var correo = Assert.Single(_factory.Correo.Para(CorreoPedro), DeEsta);
+        // Pedro tiene usuario: el aviso va al correo de su usuario, no al de su ficha.
+        Assert.DoesNotContain(_factory.Correo.Para(CorreoPedro), DeEsta);
+        var correo = Assert.Single(_factory.Correo.Para(EmailPedro), DeEsta);
         Assert.Equal("⚠ Hallazgos Pendientes - Empresa de prueba · 07/11/2026", correo.Subject);
         var html = correo.HtmlBody!;
         Assert.Contains("Hola <strong>Pedro Ríos</strong>", html);

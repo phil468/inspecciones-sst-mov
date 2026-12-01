@@ -193,6 +193,15 @@ public class NotificationLog : IAuditable
     /// </summary>
     public int Intentos { get; set; }
     public DateTime? ProximoIntentoAt { get; set; }
+    // Datos del destinatario al momento de avisar (se conservan aunque luego cambien).
+    [MaxLength(255)] public string? Destinatario { get; set; }
+    [MaxLength(255)] public string? Correo { get; set; }
+    [MaxLength(255)] public string? Cargo { get; set; }
+    /// <summary>Su rol en la inspección (responsable, inspector...).</summary>
+    [MaxLength(100)] public string? Rol { get; set; }
+    public long? EnviadoPorUserId { get; set; }
+    [MaxLength(255)] public string? EnviadoPor { get; set; }
+    public DateTime? EnviadoAt { get; set; }
 
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

@@ -203,13 +203,13 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
         Assert.True(json.GetProperty("errors").TryGetProperty("correo_empresa", out _));
 
         (status, json) = await Enviar(HttpMethod.Post, "personal", marta,
-            new { dni = "70000003", nombres = "Iván", apellido_paterno = "Soto", inspector = true, correo_empresa = "ivan.soto@prueba.test" });
+            new { dni = "70000003", nombres = "Iván", apellido_paterno = "Soto", inspector = true, correo_empresa = "ivan.soto@movitecnica.com.pe" });
         Assert.Equal(HttpStatusCode.Created, status);
         Assert.Equal("usuario_creado", json.GetProperty("usuario_accion").GetString());
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var cuenta = await db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role).SingleAsync(u => u.Email == "ivan.soto@prueba.test");
+        var cuenta = await db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role).SingleAsync(u => u.Email == "ivan.soto@movitecnica.com.pe");
         Assert.Equal("Operador", Assert.Single(cuenta.UserRoles).Role!.Name);
         Assert.Equal(json.GetProperty("data").GetProperty("id").GetInt64(), cuenta.PersonalId);
     }
@@ -262,7 +262,7 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
         var marta = await Login(EmailMarta);
         var (_, sinCorreo) = await Enviar(HttpMethod.Post, "personal", marta, new { dni = "70000004", nombres = "Nora", apellido_paterno = "Vidal" });
         var (_, conCorreo) = await Enviar(HttpMethod.Post, "personal", marta,
-            new { dni = "70000005", nombres = "Óscar", apellido_paterno = "Luna", correo_empresa = "oscar@prueba.test" });
+            new { dni = "70000005", nombres = "Óscar", apellido_paterno = "Luna", correo_empresa = "oscar@movitecnica.com.pe" });
         var nora = sinCorreo.GetProperty("data").GetProperty("id").GetInt64();
         var oscar = conCorreo.GetProperty("data").GetProperty("id").GetInt64();
 
@@ -296,8 +296,12 @@ public class CatalogosTests : IClassFixture<ApiSinLimiteFactory>
             Assert.Null(await db.Personal.Where(p => p.Id == nora).Select(p => p.CorreoEmpresa).SingleAsync());
             Assert.Equal("nora@prueba.test", await db.Personal.Where(p => p.Id == oscar).Select(p => p.CorreoEmpresa).SingleAsync());
             Assert.Equal(oscar, await db.Users.Where(u => u.Email == "nora@prueba.test").Select(u => u.PersonalId).SingleAsync());
-            // La cuenta anterior de Óscar queda inactiva.
-            Assert.False(await db.Users.Where(u => u.Email == "buzon.oscar@prueba.test").Select(u => u.Activo).SingleAsync());
+            // La cuenta de Óscar cambió de correo; la de Nora queda inactiva con su historial y su correo anterior.
+            Assert.False(await db.Users.AnyAsync(u => u.Email == "buzon.oscar@prueba.test"));
+            var deNora = await db.Users.SingleAsync(u => u.PersonalId == nora);
+            Assert.False(deNora.Activo);
+            Assert.Equal("nora@prueba.test", deNora.EmailAnterior);
+            Assert.NotEqual("nora@prueba.test", deNora.Email);
         }
 
         // El usuario de acceso de una cuenta con rol de trabajo no se toca.

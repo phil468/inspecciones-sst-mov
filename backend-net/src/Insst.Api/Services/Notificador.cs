@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Insst.Api.Auth;
 using Insst.Api.Data;
 using Insst.Api.Models;
 using Insst.Api.Services.Notificaciones;
@@ -34,7 +35,7 @@ public interface INotificador
 /// unos segundos por destinatario. El push se intenta en el momento.
 /// </summary>
 public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNotificaciones> opciones,
-    ILogger<Notificador> log) : INotificador
+    ILogger<Notificador> log, IHttpContextAccessor? http = null) : INotificador
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
@@ -43,6 +44,9 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
 
     public Task<ResumenNotificacion> NotificarPersonasAsync(long inspeccionId, IReadOnlyCollection<long> personalIds, CancellationToken ct) =>
         NotificarAsync(inspeccionId, personalIds, ct);
+
+    private static string? Corto(string? texto, int max = 255) =>
+        string.IsNullOrWhiteSpace(texto) ? null : texto.Length > max ? texto[..max] : texto;
 
     private sealed record Hallazgo(long Id, string Estado, string? FotoFinalEstado);
 
@@ -86,11 +90,30 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
         }
 
         var ids = grupos.Keys.Where(id => soloPersonas is null || soloPersonas.Contains(id)).ToList();
-        var correos = await db.Personal.AsNoTracking().Where(p => ids.Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, p => p.CorreoEmpresa, ct);
-        var usuarios = await db.Users.AsNoTracking().Where(u => u.PersonalId != null && ids.Contains(u.PersonalId.Value) && u.Activo)
-            .GroupBy(u => u.PersonalId!.Value).Select(g => new { PersonalId = g.Key, UserId = g.Min(u => u.Id) })
-            .ToDictionaryAsync(x => x.PersonalId, x => x.UserId, ct);
+        // El aviso va al correo de su usuario (con su nombre); sin usuario activo, al correo de la ficha.
+        var fichas = await db.Personal.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.Name, p.CorreoEmpresa, Cargo = p.Cargo == null ? null : p.Cargo.Name })
+            .ToDictionaryAsync(p => p.Id, ct);
+        var cuentas = (await db.Users.AsNoTracking().Where(u => u.PersonalId != null && ids.Contains(u.PersonalId.Value) && u.Activo)
+                .Select(u => new { u.Id, PersonalId = u.PersonalId!.Value, u.Email, u.Name }).ToListAsync(ct))
+            .GroupBy(u => u.PersonalId).ToDictionary(g => g.Key, g => g.OrderBy(u => u.Id).First());
+        var usuarios = cuentas.ToDictionary(c => c.Key, c => c.Value.Id);
+
+        var actor = http?.HttpContext?.User;
+        long? actorId = actor?.Identity?.IsAuthenticated == true ? actor.UserId() : null;
+        var actorNombre = actorId is { } aid ? await db.Users.Where(u => u.Id == aid).Select(u => u.Name).FirstOrDefaultAsync(ct) : null;
+        NotificationLog ConDestino(NotificationLog l, long personalId, string? correoDestino)
+        {
+            var ficha = fichas.GetValueOrDefault(personalId);
+            var cuenta = cuentas.GetValueOrDefault(personalId);
+            l.Destinatario = Corto(cuenta?.Name ?? ficha?.Name);
+            l.Correo = Corto(correoDestino);
+            l.Cargo = Corto(ficha?.Cargo);
+            l.Rol = Corto(string.Join(", ", grupos[personalId].Roles), 100);
+            l.EnviadoPorUserId = actorId;
+            l.EnviadoPor = Corto(actorNombre);
+            return l;
+        }
 
         var op = opciones.Value;
         var ahora = DateTime.UtcNow;
@@ -98,8 +121,18 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
 
         foreach (var personalId in ids)
         {
-            if (!correos.TryGetValue(personalId, out var correo) || string.IsNullOrWhiteSpace(correo)) continue;
             var grupo = grupos[personalId];
+            var correo = cuentas.TryGetValue(personalId, out var c) ? c.Email : fichas.GetValueOrDefault(personalId)?.CorreoEmpresa;
+            if (string.IsNullOrWhiteSpace(correo))
+            {
+                // Queda en el historial: así se ve quién no recibió el aviso y por qué.
+                db.NotificationLogs.Add(ConDestino(new NotificationLog
+                {
+                    InspeccionId = inspeccionId, PersonalId = personalId, Canal = "email", Estado = "omitted",
+                    Motivo = "Sin usuario ni correo: no recibe avisos", ResultadosCount = grupo.Resultados.Count,
+                }, personalId, null));
+                continue;
+            }
             var tipo = grupo.Resultados.All(r => EstadosHallazgo.EsCerrado(r.Estado))
                 ? PlantillaCorreo.Felicitaciones : PlantillaCorreo.Pendientes;
 
@@ -110,28 +143,28 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
                     : string.IsNullOrEmpty(r.FotoFinalEstado) || string.Equals(r.FotoFinalEstado, "pendiente", StringComparison.OrdinalIgnoreCase));
                 if (pendiente)
                 {
-                    db.NotificationLogs.Add(new NotificationLog
+                    db.NotificationLogs.Add(ConDestino(new NotificationLog
                     {
                         InspeccionId = inspeccionId, PersonalId = personalId, Canal = "email", Estado = "omitted",
-                        Motivo = "Existen resultados con foto_final_estado pendiente",
+                        Motivo = "Tiene una foto final pendiente de revisar",
                         Detalles = JsonSerializer.Serialize(new
                         {
                             resultados = grupo.Resultados.Select(r => new { id = r.Id, foto_final_estado = r.FotoFinalEstado }),
                         }),
                         ResultadosCount = grupo.Resultados.Count,
-                    });
+                    }, personalId, correo));
                     continue;
                 }
 
                 var demora = indice++ * Math.Max(0, op.SeparacionSegundos);
-                db.NotificationLogs.Add(new NotificationLog
+                db.NotificationLogs.Add(ConDestino(new NotificationLog
                 {
                     InspeccionId = inspeccionId, PersonalId = personalId, Canal = "email", Estado = "queued",
                     Detalles = JsonSerializer.Serialize(new DatosCorreo(tipo, demora, Fechas.IsoOffset(ahora),
                         grupo.Resultados.Select(r => r.Id).ToList(), grupo.Roles), Json),
                     ResultadosCount = grupo.Resultados.Count,
                     ProximoIntentoAt = ahora.AddSeconds(demora),
-                });
+                }, personalId, correo));
                 resumen.Detalles.Add(new DetalleNotificacion(personalId, tipo, grupo.Resultados.Count, "queued", demora));
 
                 if (usuarios.TryGetValue(personalId, out var userId))
@@ -159,11 +192,11 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 log.LogError(e, "Error al preparar la notificación del personal {PersonalId}", personalId);
-                db.NotificationLogs.Add(new NotificationLog
+                db.NotificationLogs.Add(ConDestino(new NotificationLog
                 {
                     InspeccionId = inspeccionId, PersonalId = personalId, Canal = "email", Estado = "error",
                     Motivo = e.Message, ResultadosCount = grupo.Resultados.Count,
-                });
+                }, personalId, correo));
             }
         }
 

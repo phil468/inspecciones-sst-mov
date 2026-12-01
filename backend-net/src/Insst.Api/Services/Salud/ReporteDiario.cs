@@ -53,9 +53,13 @@ public class ReporteDiario(
         var filas = new List<Fila>();
         foreach (var tarea in RegistroTareas.Diarias)
         {
-            var activa = directorio.Configurado && (tarea == RegistroTareas.SedesYAreas
-                ? opcionesDirectorio.Value.HorasEntreImportaciones > 0
-                : opcionesDirectorio.Value.MinutosEntreCesados > 0);
+            var od = opcionesDirectorio.Value;
+            var activa = directorio.Configurado && tarea switch
+            {
+                RegistroTareas.SedesYAreas => od.HorasEntreImportaciones > 0,
+                RegistroTareas.InspectoresPorArea => od.HorasEntreImportaciones > 0 && od.AreasInspectoras.Length > 0,
+                _ => od.MinutosEntreCesados > 0,
+            };
             if (!activa)
             {
                 filas.Add(new(tarea, "sin_configurar", directorio.Configurado ? "Tarea apagada en la configuración." : "Directorio sin configurar."));

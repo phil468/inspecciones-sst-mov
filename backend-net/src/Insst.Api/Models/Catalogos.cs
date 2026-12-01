@@ -138,6 +138,10 @@ public class Personal : EntidadBase
     public byte Estado { get; set; } = 1;
     /// <summary>Indica si el personal puede ser inspector.</summary>
     public bool Inspector { get; set; }
+    /// <summary>Quién decidió la marca de inspector: "auto" (por área del directorio), "excluido" (un administrador la quitó) o null (a mano).</summary>
+    [MaxLength(20)] public string? InspectorOrigen { get; set; }
+    /// <summary>Último área de la persona en el directorio (.31): sirve para saber si salió de un área inspectora.</summary>
+    [MaxLength(250)] public string? AreaDirectorio { get; set; }
     /// <summary>Indica si fue seleccionado para la campaña actual.</summary>
     public byte Seleccionado { get; set; }
     public byte Cesado { get; set; }

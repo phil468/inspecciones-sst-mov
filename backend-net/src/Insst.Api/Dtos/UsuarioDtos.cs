@@ -40,6 +40,9 @@ public record UsuarioDto(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PersonalDto? Personal { get; init; }
 
+    /// <summary>Entró con una contraseña temporal: la app lo lleva a cambiarla.</summary>
+    public bool DebeCambiarClave { get; init; }
+
     /// <summary>Requiere el usuario cargado con UserRoles.Role.RolePermissions.Permission (y Personal si se pide).</summary>
     public static UsuarioDto Desde(User u, bool incluirPersonal) => new(
         u.Id, u.PersonalId, u.Name, u.Email, u.MicrosoftId, u.Avatar, u.Activo, u.EmailVerifiedAt,
@@ -56,8 +59,10 @@ public record UsuarioDto(
             .ToList())
     {
         Personal = incluirPersonal && u.Personal is not null ? PersonalDto.Desde(u.Personal) : null,
+        DebeCambiarClave = u.DebeCambiarClave,
     };
 }
 
 public record LoginRequest(string? Email, string? Password);
+public record CambiarClaveRequest(string? Actual, string? Nueva);
 public record CheckPermissionRequest(string? Permission);

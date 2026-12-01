@@ -12,9 +12,10 @@ public sealed class RegistroTareas
 {
     public const string SedesYAreas = "Sedes y áreas del directorio (.31)";
     public const string Cesados = "Personal cesado del directorio (.31)";
+    public const string InspectoresPorArea = "Inspectores por área (SSOMAC) del directorio (.31)";
 
     /// <summary>Tareas que deben correr al menos una vez al día (si están activas).</summary>
-    public static readonly string[] Diarias = [SedesYAreas, Cesados];
+    public static readonly string[] Diarias = [SedesYAreas, Cesados, InspectoresPorArea];
 
     private readonly List<EjecucionTarea> _ejecuciones = [];
     private readonly Lock _candado = new();

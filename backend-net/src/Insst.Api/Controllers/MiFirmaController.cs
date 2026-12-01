@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Insst.Api.Controllers;
 
-public record GuardarFirmaRequest(string? Firma, bool? Consentimiento, string? Version);
+/// <param name="ConsentimientoAt">Cuándo aceptó, si fue sin conexión (se guarda al sincronizar).</param>
+public record GuardarFirmaRequest(string? Firma, bool? Consentimiento, string? Version, DateTimeOffset? ConsentimientoAt = null);
 
 /// <summary>
 /// Firma guardada de la persona que inició sesión, para reutilizarla al firmar inspecciones.
@@ -41,12 +42,15 @@ public class MiFirmaController(AppDbContext db, ILogger<MiFirmaController> log) 
             ? await db.FirmasGuardadas.AsNoTracking().FirstOrDefaultAsync(f => f.PersonalId == pid, ct)
             : null;
         var vigente = firma is not null && firma.ConsentimientoVersion == VersionConsentimiento;
+        // Solo al personal inspector se le pide registrar su firma; el resto firma en la inspección.
+        var esInspector = personalId is { } idFicha && await db.Personal.AnyAsync(p => p.Id == idFicha && p.Inspector, ct);
         return Ok(new
         {
             success = true,
             data = new
             {
                 vinculado = personalId is not null,
+                es_inspector = esInspector,
                 tiene = vigente,
                 firma = vigente ? firma!.Firma : null,
                 consentimiento_at = vigente ? Fechas.IsoUtc(firma!.ConsentimientoAt) : null,
@@ -77,7 +81,7 @@ public class MiFirmaController(AppDbContext db, ILogger<MiFirmaController> log) 
         }
         firma.UserId = User.UserId();
         firma.Firma = body.Firma;
-        firma.ConsentimientoAt = DateTime.UtcNow;
+        firma.ConsentimientoAt = MomentoConsentimiento(body.ConsentimientoAt);
         firma.ConsentimientoVersion = VersionConsentimiento;
         firma.ConsentimientoIp = HttpContext.Connection.RemoteIpAddress?.ToString();
         await db.SaveChangesAsync(ct);
@@ -95,6 +99,15 @@ public class MiFirmaController(AppDbContext db, ILogger<MiFirmaController> log) 
             : 0;
         if (borradas > 0) log.LogInformation("Firma guardada borrada por el usuario {UserId}", User.UserId());
         return Ok(new { success = true, message = borradas > 0 ? "Firma borrada" : "No tenías una firma guardada" });
+    }
+
+    /// <summary>La hora del dispositivo si aceptó sin conexión (en los últimos 30 días); si no, la del servidor.</summary>
+    public static DateTime MomentoConsentimiento(DateTimeOffset? enDispositivo)
+    {
+        var ahora = DateTime.UtcNow;
+        if (enDispositivo is not { } d) return ahora;
+        var utc = d.UtcDateTime;
+        return utc <= ahora.AddMinutes(5) && utc >= ahora.AddDays(-30) ? utc : ahora;
     }
 
     /// <summary>Data URL o base64 de una imagen PNG, JPEG o WebP de hasta 1 MB.</summary>

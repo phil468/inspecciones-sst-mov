@@ -8,6 +8,8 @@ import { PushNotificationService } from './services/push-notification.service';
 import { DatabaseService } from './services/database.service';
 import { AvisosEnVivoService } from './services/avisos-en-vivo.service';
 import { ActualizacionAppService } from './services/actualizacion-app.service';
+import { FirmaGuardadaService } from './services/firma-guardada.service';
+import { NetworkService } from './services/network.service';
 
 @Component({
   selector: 'app-root',
@@ -25,6 +27,8 @@ export class AppComponent implements OnInit {
     private databaseService: DatabaseService,
     private avisosEnVivo: AvisosEnVivoService,
     private actualizacion: ActualizacionAppService,
+    private firmaGuardada: FirmaGuardadaService,
+    private network: NetworkService,
   ) {}
 
   async ngOnInit() {
@@ -57,6 +61,11 @@ export class AppComponent implements OnInit {
 
     // En el APK: avisa si hay una versión más nueva publicada en el servidor.
     void this.actualizacion.revisar();
+
+    // Firmas aceptadas sin conexión: se suben al volver la señal.
+    this.network.isOnline$.subscribe((enLinea) => {
+      if (enLinea && this.authService.isAuthenticated) void this.firmaGuardada.subirPendientes();
+    });
   }
 
   private async initializeAutoSync() {

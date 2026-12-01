@@ -14,9 +14,34 @@
     <ion-searchbar
       [(ngModel)]="searchTerm"
       (ionInput)="filterUsuarios()"
-      placeholder="Buscar usuario..."
+      placeholder="Buscar por nombre, correo o DNI"
       debounce="300"
     ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar>
+    <ion-item lines="none">
+      <ion-select
+        [(ngModel)]="estadoFilter"
+        (ionChange)="filterUsuarios()"
+        placeholder="Estado"
+        interface="popover"
+      >
+        <ion-select-option value="activo">Activos</ion-select-option>
+        <ion-select-option value="inactivo">Inactivos</ion-select-option>
+        <ion-select-option value="todos">Todos</ion-select-option>
+      </ion-select>
+      <ion-select
+        [(ngModel)]="correoFilter"
+        (ionChange)="filterUsuarios()"
+        placeholder="Correo"
+        interface="popover"
+      >
+        <ion-select-option value="todos">Todo correo</ion-select-option>
+        <ion-select-option value="corporativo">&#64;movitecnica.com.pe</ion-select-option>
+        <ion-select-option value="otro">Otro dominio</ion-select-option>
+              </ion-select>
+      <ion-note slot="end">{{ usuariosFiltrados.length }} de {{ usuarios.length }}</ion-note>
+    </ion-item>
   </ion-toolbar>
 </ion-header>
 
@@ -29,7 +54,17 @@
     <ion-item *ngFor="let usuario of usuariosFiltrados" lines="full">
       <ion-label>
         <h2>{{ usuario.name }}</h2>
-        <p>{{ usuario.email }}</p>
+        <p>
+          {{ usuario.email }}
+          <ion-badge [color]="esCorporativo(usuario.email) ? 'primary' : 'medium'" class="rol-badge">
+            {{ esCorporativo(usuario.email) ? 'Movitécnica' : 'Otro dominio' }}
+          </ion-badge>
+        </p>
+        <p *ngIf="$any(usuario).personal as ficha">
+          Personal: {{ ficha.name }}<span *ngIf="ficha.dni"> · DNI {{ ficha.dni }}</span>
+          <ion-badge *ngIf="ficha.cesado" color="warning">Cesado</ion-badge>
+        </p>
+        <p *ngIf="!$any(usuario).personal_id"><ion-text color="medium">Sin personal vinculado</ion-text></p>
         <p class="ion-text-wrap" *ngIf="usuario.roles && usuario.roles.length > 0">
           <ion-badge color="primary" *ngFor="let rol of usuario.roles" class="rol-badge">
             {{ rol.name }}
@@ -54,8 +89,8 @@
   <div *ngIf="!isLoading && usuariosFiltrados.length === 0" class="empty-state">
     <ion-icon name="people-outline" class="empty-icon"></ion-icon>
     <h2>No hay usuarios</h2>
-    <p>{{ searchTerm ? 'No se encontraron resultados' : 'Agrega el primer usuario' }}</p>
-    <ion-button *ngIf="!searchTerm && hasPermission('users.create')" (click)="nuevo()">
+    <p>{{ usuarios.length ? 'No se encontraron resultados' : 'Agrega el primer usuario' }}</p>
+    <ion-button *ngIf="!usuarios.length && hasPermission('users.create')" (click)="nuevo()">
       <ion-icon slot="start" name="add"></ion-icon>
       Nuevo Usuario
     </ion-button>

@@ -21,7 +21,7 @@ namespace Insst.Api.Controllers;
 [Route("api/v1/directorio")]
 [RequierePermiso("personal.view", "personal.create", "personal.update", "inspecciones.create", "inspecciones.update")]
 public class DirectorioController(DirectorioPersonal directorio, AppDbContext db, CatalogosDelDirectorio catalogos,
-    ILogger<DirectorioController> log) : ControllerBase
+    Microsoft.Extensions.Options.IOptions<OpcionesDirectorio> opciones, ILogger<DirectorioController> log) : ControllerBase
 {
     /// <summary>Persona en las respuestas (snake_case, como el resto de la API).</summary>
     public record PersonaDirectorio(
@@ -140,20 +140,7 @@ public class DirectorioController(DirectorioPersonal directorio, AppDbContext db
         var r = await catalogos.ResolverAsync(empresaId, fila.Sede, fila.Puesto, fila.Area, crear: true, _ => true, ct);
 
         var personal = existente ?? new Personal();
-        personal.DeletedAt = null;
-        personal.Dni = fila.Documento;
-        personal.Nombres = fila.Nombres;
-        personal.ApellidoPaterno = fila.ApellidoPaterno;
-        personal.ApellidoMaterno = fila.ApellidoMaterno;
-        personal.Name = string.Join(' ', new[] { fila.Nombres, fila.ApellidoPaterno, fila.ApellidoMaterno }
-            .Where(x => !string.IsNullOrWhiteSpace(x)));
-        personal.EmpresaId = empresaId;
-        personal.CargoId = r.cargo?.id ?? personal.CargoId;
-        personal.AreaId = r.area?.id ?? personal.AreaId;
-        personal.CorreoEmpresa ??= fila.Correo;
-        personal.Estado = 1;
-        personal.Cesado = 0;
-        personal.FechaCese = null;
+        var marcarInspector = FichaDelDirectorio.Llenar(personal, fila, empresaId, r, opciones.Value);
         if (existente is null) db.Personal.Add(personal);
         try
         {
@@ -170,6 +157,11 @@ public class DirectorioController(DirectorioPersonal directorio, AppDbContext db
 
         log.LogInformation("Personal {PersonalId} (documento {Documento}) registrado desde el directorio por el usuario {Usuario}",
             personal.Id, personal.Dni, User.Identity?.Name);
+        if (marcarInspector && opciones.Value.EsCorreoCorporativo(personal.CorreoEmpresa))
+        {
+            try { await CuentasInspector.AsegurarAsync(db, personal, soloCuentaLibre: true, ct); }
+            catch (DbUpdateException ex) { log.LogWarning(ex, "No se pudo crear la cuenta del inspector {PersonalId}", personal.Id); }
+        }
         return StatusCode(StatusCodes.Status201Created, new
         {
             success = true,

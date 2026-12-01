@@ -1,8 +1,8 @@
 <!-- Backdrop del menú -->
-<div class="menu-backdrop" [class.active]="isMenuOpen" (click)="closeMenu()"></div>
+<div #backdrop class="menu-backdrop" [class.active]="isMenuOpen" (click)="closeMenu()"></div>
 
 <!-- Panel del menú lateral -->
-<div class="side-menu" [class.open]="isMenuOpen">
+<div #panel class="side-menu" [class.open]="isMenuOpen">
   <div class="menu-header">
     <div class="user-info">
       <ion-icon name="person-circle-outline" class="user-avatar"></ion-icon>

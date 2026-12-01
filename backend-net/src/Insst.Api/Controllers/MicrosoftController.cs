@@ -141,19 +141,35 @@ public class MicrosoftController(
             }
         }
 
+        Personal? ficha = null;
         if (user is null)
         {
+            // Solo entra quien ya está en el personal con ese correo: se le crea su usuario y se vincula.
             if (!_o.CrearUsuarios || id.Email is null || !DominioPermitido(id.Email)) return (null, "cuenta_no_autorizada");
+            var correo = id.Email.Trim().ToLowerInvariant();
+            ficha = await db.Personal.Where(p => p.CorreoEmpresa == correo && p.Cesado == 0).OrderBy(p => p.Id).FirstOrDefaultAsync(ct);
+            if (ficha is null)
+            {
+                log.LogInformation("Ingreso con Microsoft rechazado: {Email} no está en el personal.", correo);
+                return (null, "sin_personal");
+            }
+            var rolInicial = await db.Roles.FirstOrDefaultAsync(r => r.Name == (ficha.Inspector ? "Operador" : RolPorDefecto), ct);
             user = new User
             {
-                Email = id.Email, Name = id.Nombre ?? id.Email, Activo = true,
+                Email = correo, Name = ficha.Name ?? id.Nombre ?? correo, Activo = true, PersonalId = ficha.Id,
                 Password = Privilegios.HashClave(Base64Url.Aleatorio(30)),
             };
+            if (rolInicial is not null) user.UserRoles.Add(new UserRole { RoleId = rolInicial.Id });
             db.Users.Add(user);
         }
 
         user.MicrosoftId = id.Oid;
-        if (!string.IsNullOrWhiteSpace(id.Nombre)) user.Name = id.Nombre.Length > 255 ? id.Nombre[..255] : id.Nombre;
+        // El nombre es el de su ficha de personal; sin ficha, el de Microsoft.
+        var nombreFicha = user.PersonalId is { } pid
+            ? await db.Personal.IgnoreQueryFilters().Where(p => p.Id == pid).Select(p => p.Name).FirstOrDefaultAsync(ct)
+            : null;
+        var nombre = !string.IsNullOrWhiteSpace(nombreFicha) ? nombreFicha : id.Nombre;
+        if (!string.IsNullOrWhiteSpace(nombre)) user.Name = nombre.Length > 255 ? nombre[..255] : nombre;
         if (user.UserRoles.Count == 0 && await db.Roles.FirstOrDefaultAsync(r => r.Name == RolPorDefecto, ct) is { } rol)
             user.UserRoles.Add(new UserRole { RoleId = rol.Id });
 

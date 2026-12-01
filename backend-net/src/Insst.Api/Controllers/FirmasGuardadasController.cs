@@ -85,7 +85,7 @@ public class FirmasGuardadasController(AppDbContext db, ILogger<FirmasGuardadasC
         }
         firma.UserId = userId;
         firma.Firma = body.Firma;
-        firma.ConsentimientoAt = DateTime.UtcNow;
+        firma.ConsentimientoAt = MiFirmaController.MomentoConsentimiento(body.ConsentimientoAt);
         firma.ConsentimientoVersion = MiFirmaController.VersionConsentimiento;
         firma.ConsentimientoIp = HttpContext.Connection.RemoteIpAddress?.ToString();
         await db.SaveChangesAsync(ct);

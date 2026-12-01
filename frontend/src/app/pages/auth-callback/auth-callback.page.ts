@@ -28,6 +28,13 @@ export class AuthCallbackPage implements OnInit {
   ) {}
 
   async ngOnInit() {
+    // Al retroceder desde la app se vuelve a esta página con un código ya usado: si la sesión
+    // está abierta, se sigue a Inicio sin reemplazar la sesión.
+    if (this.authService.isAuthenticated) {
+      this.router.navigateByUrl('/home', { replaceUrl: true });
+      return;
+    }
+
     const loading = await this.loadingController.create({
       message: 'Completando autenticación...',
       spinner: 'crescent',
@@ -43,6 +50,7 @@ export class AuthCallbackPage implements OnInit {
         console.error('Error en callback:', error);
         await loading.dismiss();
         this.router.navigate(['/login'], {
+          replaceUrl: true,
           queryParams: { error: 'authentication_failed' },
         });
         return;
@@ -52,6 +60,7 @@ export class AuthCallbackPage implements OnInit {
         console.error('No se recibió session key en el callback');
         await loading.dismiss();
         this.router.navigate(['/login'], {
+          replaceUrl: true,
           queryParams: { error: 'no_session' },
         });
         return;
@@ -119,6 +128,7 @@ export class AuthCallbackPage implements OnInit {
         console.error('❌ Datos incompletos en la sesión:', sessionData);
         await loading.dismiss();
         this.router.navigate(['/login'], {
+          replaceUrl: true,
           queryParams: { error: 'invalid_session' },
         });
         return;
@@ -170,12 +180,14 @@ export class AuthCallbackPage implements OnInit {
       if (returnUrl) {
         this.router.navigateByUrl(returnUrl, { replaceUrl: true });
       } else {
-        this.router.navigate(['/home']);
+        // replaceUrl: retroceder desde Inicio no debe volver a esta página.
+        this.router.navigate(['/home'], { replaceUrl: true });
       }
     } catch (error) {
       console.error('Error procesando callback:', error);
       await loading.dismiss();
       this.router.navigate(['/login'], {
+        replaceUrl: true,
         queryParams: { error: 'processing_error' },
       });
     }

@@ -79,14 +79,14 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
     [RequierePermiso("users.view")]
     public async Task<IActionResult> Lista(CancellationToken ct)
     {
-        var q = Db.Users.AsNoTracking().Include(u => u.UserRoles).ThenInclude(ur => ur.Role).AsQueryable();
+        var q = Db.Users.AsNoTracking().Include(u => u.UserRoles).ThenInclude(ur => ur.Role).Include(u => u.Personal).AsQueryable();
         if (Request.Query.ContainsKey("activo"))
         {
             var activo = Consulta("activo", false);
             q = q.Where(u => u.Activo == activo);
         }
         var buscar = Request.Query["buscar"].ToString().Trim();
-        if (buscar.Length > 0) q = q.Where(u => u.Name.Contains(buscar) || u.Email.Contains(buscar));
+        if (buscar.Length > 0) q = q.Where(u => u.Name.Contains(buscar) || u.Email.Contains(buscar) || (u.Personal != null && u.Personal.Dni!.Contains(buscar)));
 
         var data = await q.OrderBy(u => u.Name).ThenBy(u => u.Id).AsSplitQuery().ToListAsync(ct);
         return Ok(new { success = true, data = data.Select(u => UsuarioCuenta.De(u, conRoles: true)) });
@@ -104,7 +104,19 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
                 r.UpdatedAt, r.DeletedAt))
             .ToListAsync(ct);
         var dto = UsuarioDto.Desde(usuario, incluirPersonal: false);
-        return Ok(new { success = true, data = new Dictionary<string, object?>(Campos(dto)) { ["registros"] = registros } });
+        var personal = usuario.PersonalId is { } pid
+            ? await Db.Personal.IgnoreQueryFilters().AsNoTracking().Where(p => p.Id == pid)
+                .Select(p => new { id = p.Id, name = p.Name, dni = p.Dni, correo_empresa = p.CorreoEmpresa, cesado = p.Cesado == 1 }).FirstOrDefaultAsync(ct)
+            : null;
+        return Ok(new
+        {
+            success = true,
+            data = new Dictionary<string, object?>(Campos(dto))
+            {
+                ["registros"] = registros, ["personal"] = personal, ["debe_cambiar_clave"] = usuario.DebeCambiarClave,
+                ["email_anterior"] = usuario.EmailAnterior,
+            },
+        });
     }
 
     [HttpPost("usuarios")]
@@ -117,6 +129,8 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
 
     private async Task<IActionResult> Guardar(long? id, JsonElement cuerpo, CancellationToken ct)
     {
+        var servicios = HttpContext.RequestServices;
+        var dominio = servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Directorio.OpcionesDirectorio>>().Value.DominioCorporativo;
         var nuevo = id is null;
         var usuario = nuevo ? new User { Activo = true } : await Db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.Id == id, ct);
         if (usuario is null) return NoEncontrado("Usuario no encontrado");
@@ -126,19 +140,42 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
 
         var (e, errores) = Leer(cuerpo);
         string? name = null, email = null, clave = null;
-        if (nuevo || e.Tiene("name")) name = e.Texto("name", requerido: true, max: 255)?.Trim();
+        if (nuevo || e.Tiene("name")) name = e.Texto("name", requerido: !e.Tiene("personal_id"), max: 255)?.Trim();
         if (nuevo || e.Tiene("email"))
         {
-            email = e.Texto("email", requerido: true, max: 255)?.Trim();
+            email = e.Texto("email", requerido: true, max: 255)?.Trim().ToLowerInvariant();
             if (email is not null && !new EmailAddressAttribute().IsValid(email)) e.Error("email", "El campo email debe ser un correo válido.");
             else if (email is not null && await Db.Users.AnyAsync(u => u.Email == email && u.Id != usuario.Id, ct))
                 e.Error("email", "El email ya está registrado.");
+            else if (email is not null && CuentasUsuario.ValidarDominio(email, User, dominio) is { } errorDominio)
+                e.Error("email", errorDominio);
+            // El correo es la identidad del usuario: solo un administrador lo cambia.
+            if (!nuevo && email is not null && !string.Equals(email, usuario.Email, StringComparison.OrdinalIgnoreCase)
+                && !Inspecciones.EsAdministrador(User))
+                e.Error("email", "Solo un administrador puede cambiar el correo de un usuario.");
         }
-        // Como Laravel, la contraseña no se recorta; vacía al editar significa "no cambiarla".
-        if (nuevo || e.Tiene("password"))
+
+        // personal_id: la ficha del trabajador. El nombre del usuario pasa a ser el de la ficha.
+        var cambiaPersonal = e.Tiene("personal_id");
+        var personalId = cambiaPersonal ? e.Entero("personal_id") : null;
+        Personal? fichaNueva = null;
+        if (personalId is { } fid)
         {
-            clave = e.Texto("password", requerido: nuevo);
-            if (clave is not null && clave.Trim().Length == 0 && !nuevo) clave = null;
+            fichaNueva = await Db.Personal.FirstOrDefaultAsync(p => p.Id == fid, ct);
+            if (fichaNueva is null) e.Error("personal_id", "El personal seleccionado no existe.");
+            else if (fichaNueva.Cesado == 1) e.Error("personal_id", "El personal seleccionado está cesado.");
+            else if (await Db.Users.AnyAsync(u => u.PersonalId == fid && u.Activo && u.Id != usuario.Id, ct))
+                e.Error("personal_id", "Ese personal ya tiene otro usuario activo. Desactívalo antes o elige otro personal.");
+        }
+
+        // Correos corporativos: entran con Microsoft (la contraseña no se usa). Otros dominios: contraseña
+        // temporal que deben cambiar al entrar (la escribe el administrador o la genera el sistema).
+        var esCorporativo = CuentasUsuario.EsCorporativo(email ?? usuario.Email, dominio);
+        // Como Laravel, la contraseña no se recorta; vacía significa "no cambiarla".
+        if (e.Tiene("password"))
+        {
+            clave = e.Texto("password");
+            if (clave is not null && clave.Trim().Length == 0) clave = null;
             if (clave is not null && clave.Length < 6) e.Error("password", "El campo password debe tener al menos 6 caracteres.");
             else if (clave is not null && Encoding.UTF8.GetByteCount(clave) > 72) e.Error("password", "El campo password no debe superar 72 bytes.");
         }
@@ -157,9 +194,42 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         if (roleId is { } rol && !await PuedeAsignarAsync([rol], ct)) return Prohibido("No puedes asignar un rol con permisos que tú no tienes");
 
         if (name is not null) usuario.Name = name;
-        if (email is not null) usuario.Email = email;
-        if (activo is { } a) usuario.Activo = a;
-        if (clave is not null) usuario.Password = Privilegios.HashClave(clave);
+        if (email is not null && !string.Equals(email, usuario.Email, StringComparison.Ordinal))
+        {
+            if (!nuevo) usuario.MicrosoftId = null; // otro correo: se vuelve a vincular al entrar con Microsoft
+            usuario.Email = email;
+        }
+        if (cambiaPersonal)
+        {
+            usuario.PersonalId = personalId;
+            if (fichaNueva?.Name is { Length: > 0 } nombreFicha) usuario.Name = nombreFicha.Length > 255 ? nombreFicha[..255] : nombreFicha;
+        }
+        if (activo is { } a && a != usuario.Activo)
+        {
+            usuario.Activo = a;
+            usuario.InactivadoAt = a ? null : DateTime.UtcNow;
+        }
+
+        string? claveGenerada = null;
+        if (clave is not null && !esCorporativo)
+        {
+            usuario.Password = Privilegios.HashClave(clave);
+            usuario.DebeCambiarClave = true;
+        }
+        else if (nuevo && !esCorporativo)
+        {
+            claveGenerada = CuentasUsuario.ClaveTemporal();
+            usuario.Password = Privilegios.HashClave(claveGenerada);
+            usuario.DebeCambiarClave = true;
+        }
+        else if (nuevo)
+        {
+            usuario.Password = CuentasInspector.ClaveAleatoria();
+        }
+        else if (clave is not null)
+        {
+            usuario.Password = Privilegios.HashClave(clave); // cuenta corporativa: solo sirve si es de emergencia
+        }
         if (cambiaRol)
         {
             usuario.UserRoles.RemoveAll(ur => ur.RoleId != roleId);
@@ -167,7 +237,9 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         }
 
         if (nuevo) Db.Users.Add(usuario);
-        var cerrar = !nuevo && (clave is not null || activo == false);
+        // Una clave nueva cierra sus sesiones. Desactivar no las borra: el usuario ya no puede usar la app,
+        // pero su teléfono aún puede subir lo que registró antes de la desactivación.
+        var cerrar = !nuevo && clave is not null;
         await EnTransaccionAsync(async () =>
         {
             await Db.SaveChangesAsync(ct);
@@ -176,10 +248,51 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         // Sus apps abiertas comprueban la sesión al instante (y recargan roles y permisos).
         if (!nuevo) await avisos.RevisarSesionAsync(usuario.Id);
 
+        var mensaje = nuevo ? "Usuario creado exitosamente" : "Usuario actualizado exitosamente";
+        if (claveGenerada is not null)
+        {
+            var enviada = await CuentasUsuario.EnviarClaveTemporalAsync(servicios.GetRequiredService<Services.Notificaciones.IEnvioCorreo>(),
+                servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesCorreo>>().Value, usuario, claveGenerada,
+                servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesNotificaciones>>().Value.FrontendUrl,
+                servicios.GetRequiredService<ILogger<UsuariosController>>(), ct);
+            mensaje += enviada ? ". Se envió una contraseña temporal a su correo." : ". No se pudo enviar la contraseña temporal: usa «Enviar contraseña temporal».";
+        }
+
         var data = UsuarioDto.Desde((await CargarAsync(usuario.Id, ct))!, incluirPersonal: false);
         return nuevo
-            ? StatusCode(StatusCodes.Status201Created, new { success = true, message = "Usuario creado exitosamente", data })
-            : Ok(new { success = true, message = "Usuario actualizado exitosamente", data });
+            ? StatusCode(StatusCodes.Status201Created, new { success = true, message = mensaje, data })
+            : Ok(new { success = true, message = mensaje, data });
+    }
+
+    /// <summary>Genera una contraseña temporal y la envía a su correo (correos de otros dominios o cuenta de emergencia).</summary>
+    [HttpPost("usuarios/{id:long}/clave-temporal")]
+    [RequierePermiso("users.update")]
+    public async Task<IActionResult> ClaveTemporal(long id, [FromServices] Services.Notificaciones.IEnvioCorreo envio,
+        [FromServices] Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesCorreo> opcionesCorreo,
+        [FromServices] Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesNotificaciones> opcionesAvisos,
+        [FromServices] Microsoft.Extensions.Options.IOptions<Services.Directorio.OpcionesDirectorio> opcionesDirectorio,
+        [FromServices] ILogger<UsuariosController> log, CancellationToken ct)
+    {
+        var usuario = await Db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (usuario is null) return NoEncontrado("Usuario no encontrado");
+        if (await SuperaAlActorAsync(usuario.Id, ct)) return Prohibido("No puedes modificar a un usuario con más permisos que los tuyos");
+        if (CuentasUsuario.EsCorporativo(usuario.Email, opcionesDirectorio.Value.DominioCorporativo) && !usuario.Emergencia)
+            return BadRequest(new { success = false, message = "Los correos corporativos entran con su cuenta de Microsoft: no usan contraseña." });
+
+        var clave = CuentasUsuario.ClaveTemporal();
+        usuario.Password = Privilegios.HashClave(clave);
+        usuario.DebeCambiarClave = true;
+        await EnTransaccionAsync(async () =>
+        {
+            await Db.SaveChangesAsync(ct);
+            await CerrarSesionesAsync(usuario.Id, conservarActual: false, ct);
+        }, ct);
+        await avisos.RevisarSesionAsync(usuario.Id);
+        var enviada = await CuentasUsuario.EnviarClaveTemporalAsync(envio, opcionesCorreo.Value, usuario, clave, opcionesAvisos.Value.FrontendUrl, log, ct,
+            reenvio: true);
+        return enviada
+            ? Ok(new { success = true, message = $"Se envió una contraseña temporal a {usuario.Email}." })
+            : StatusCode(StatusCodes.Status502BadGateway, new { success = false, message = "No se pudo enviar el correo. Revisa la configuración del correo en «Salud del sistema»." });
     }
 
     [HttpDelete("usuarios/{id:long}")]

@@ -68,8 +68,9 @@ export class LoginPage implements OnInit {
     // Errores con los que vuelve el inicio de sesión con Microsoft.
     const error = this.route.snapshot.queryParams['error'];
     const mensajes: Record<string, string> = {
-      usuario_inactivo: 'Tu usuario está inactivo. Contacta al administrador.',
+      usuario_inactivo: 'Tu usuario está desactivado. Contacta al administrador.',
       cuenta_no_autorizada: 'Tu cuenta de Microsoft no tiene acceso a esta aplicación. Contacta al administrador.',
+      sin_personal: 'Tu correo no está registrado en el personal de la aplicación. Pide a un administrador que te registre.',
       error_autenticacion: 'No se pudo iniciar sesión con Microsoft. Inténtalo de nuevo.',
       sesion_cerrada: 'Tu sesión se cerró: cambiaron tu contraseña o tu acceso. Vuelve a iniciar sesión.',
     };
@@ -91,8 +92,13 @@ export class LoginPage implements OnInit {
     await loading.present();
 
     try {
-      // Login con email/password
-      await this.authService.loginWithCredentials(this.email, this.password);
+      // Login con email/password (los correos corporativos entran con Microsoft)
+      const respuesta: any = await this.authService.loginWithCredentials(this.email.trim(), this.password);
+      if (respuesta?.data?.user?.debe_cambiar_clave) {
+        await loading.dismiss();
+        this.router.navigateByUrl('/cambiar-clave', { replaceUrl: true });
+        return;
+      }
 
       // Descargar datos iniciales
       loading.message = 'Descargando datos iniciales...';

@@ -14,6 +14,12 @@ export const routes: Routes = [
       import('./pages/login/login.page').then((m) => m.LoginPage),
   },
   {
+    path: 'cambiar-clave',
+    loadComponent: () =>
+      import('./pages/cambiar-clave/cambiar-clave.page').then((m) => m.CambiarClavePage),
+    canActivate: [AuthGuard],
+  },
+  {
     path: 'auth/callback',
     loadComponent: () =>
       import('./pages/auth-callback/auth-callback.page').then(

@@ -21,12 +21,14 @@ public class CierreHallazgosTests : IClassFixture<ApiSinLimiteFactory>
     private const string EmailInspector = "inspector-cierre@prueba.test";
 
     private readonly HttpClient _client;
+    private readonly ApiSinLimiteFactory _factory;
     private readonly long _empresaId;
     private readonly long _ficha;
 
     public CierreHallazgosTests(ApiSinLimiteFactory factory)
     {
         _client = factory.CreateClient();
+        _factory = factory;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         _empresaId = db.Empresas.Select(e => e.Id).First();
@@ -155,6 +157,57 @@ public class CierreHallazgosTests : IClassFixture<ApiSinLimiteFactory>
         Assert.Equal("Abierto", reabierto.GetProperty("estado").GetString());
         Assert.Equal(JsonValueKind.Null, reabierto.GetProperty("fecha_cierre").ValueKind);
         Assert.Equal("pendiente", reabierto.GetProperty("foto_final_estado").GetString());
+    }
+
+    [Fact]
+    public async Task En_una_inspeccion_cerrada_solo_se_agrega_la_firma_propia_que_falta()
+    {
+        long otra;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var ficha = db.Personal.FirstOrDefault(p => p.Dni == "CIERRE-02");
+            if (ficha is null)
+            {
+                ficha = new Personal { Dni = "CIERRE-02", Nombres = "Ada", ApellidoPaterno = "Ruiz", EmpresaId = _empresaId, Inspector = true };
+                db.Personal.Add(ficha);
+                db.SaveChanges();
+            }
+            otra = ficha.Id;
+        }
+
+        var token = await Login(EmailInspector);
+        var localId = Guid.NewGuid().ToString();
+        var hallazgo = Guid.NewGuid().ToString();
+        object ConFirmas(long? version, string? mia, string? deOtra) => new
+        {
+            local_id = localId, empresa_id = _empresaId, tipo_inspeccion = "No Planeada", version,
+            fecha_hora_inspeccion = "2026-11-20T15:30:00.000Z",
+            inspectores = new object[]
+            {
+                new { personal_id = _ficha, firma_digital = mia },
+                new { personal_id = otra, firma_digital = deOtra },
+            },
+            resultados = new[] { Hallazgo(hallazgo, "Extintor", "Cerrado", Png) },
+        };
+        string? Firma(JsonElement inspeccion, long personal) => inspeccion.GetProperty("inspectores").EnumerateArray()
+            .Single(i => i.GetProperty("id").GetInt64() == personal).GetProperty("pivot").GetProperty("firma_digital").GetString();
+
+        // El administrador la crea ya cerrada, con los dos inspectores y sin firmas.
+        var admin = await Login(BaseDePruebaFixture.EmailAdmin);
+        var version = Sincronizada(await Subir(admin, ConFirmas(null, null, null))).GetProperty("version").GetInt64();
+
+        // Firma la suya y también intenta la de otra persona: solo se guarda la propia.
+        var parcial = Sincronizada(await Subir(token, ConFirmas(version, Png, Png)));
+        Assert.True(parcial.GetProperty("parcial").GetBoolean());
+        var guardada = await Descargar(token, localId);
+        Assert.Equal(Png, Firma(guardada, _ficha));
+        Assert.Null(Firma(guardada, otra));
+
+        // Cambiar su firma ya puesta no se acepta.
+        const string Otra = "data:image/png;base64,AAAA";
+        Assert.Contains("está cerrada", Error(await Subir(token, ConFirmas(parcial.GetProperty("version").GetInt64(), Otra, null))));
+        Assert.Equal(Png, Firma(await Descargar(token, localId), _ficha));
     }
 
     [Fact]

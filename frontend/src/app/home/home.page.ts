@@ -9,6 +9,7 @@ import { SaludSistemaComponent } from '../components/salud-sistema/salud-sistema
 import { SelectorZonaComponent } from '../components/selector-zona/selector-zona.component';
 import { Capacitor } from '@capacitor/core';
 import { ActualizacionAppService, VersionAndroid } from '../services/actualizacion-app.service';
+import { FirmaGuardadaService } from '../services/firma-guardada.service';
 import { addIcons } from 'ionicons';
 import {
   logOutOutline,
@@ -40,13 +41,16 @@ export class HomePage {
   private syncSubscription?: Subscription;
   /** APK publicado, para el enlace de descarga (solo en la web). */
   apk: VersionAndroid | null = null;
+  /** Es inspector y aún no registró su firma. */
+  pedirFirma = false;
   urlApk = '';
 
   constructor(
-    private router: Router,
+    public router: Router,
     private authService: AuthService,
     private syncService: SyncService,
     private actualizacion: ActualizacionAppService,
+    private firmaGuardada: FirmaGuardadaService,
   ) {
     addIcons({
       logOutOutline,
@@ -63,6 +67,8 @@ export class HomePage {
 
   ionViewWillEnter() {
     this.loadUserData();
+    // Al personal inspector se le pide registrar su firma (el resto firma en la inspección).
+    void this.firmaGuardada.obtener().then((f) => (this.pedirFirma = !!f?.es_inspector && !f?.tiene));
     if (!Capacitor.isNativePlatform() && !this.apk) {
       void this.actualizacion.publicada().then((v) => {
         this.apk = v;

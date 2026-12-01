@@ -17,6 +17,8 @@ namespace Insst.Api.Tests;
 public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
 {
     private const string EmailGerardo = "gerardo@prueba.test";
+    /// <summary>Gestiona usuarios y es Supervisora: puede registrar correos de otros dominios.</summary>
+    private const string EmailSupervisora = "supervisora@prueba.test";
     private static readonly string[] PermisosGestor =
         ["users.view", "users.create", "users.update", "users.delete", "roles.view", "roles.create", "roles.update", "roles.delete"];
 
@@ -42,6 +44,17 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
             {
                 Name = "Gerardo", Email = EmailGerardo, Password = BaseDePruebaFixture.HashLaravel,
                 UserRoles = [new UserRole { Role = rol }],
+            });
+            db.SaveChanges();
+        }
+        if (!db.Users.Any(u => u.Email == EmailSupervisora))
+        {
+            var gestor = db.Roles.Single(r => r.Name == "Gestor de usuarios");
+            var supervisor = db.Roles.FirstOrDefault(r => r.Name == "Supervisor") ?? new Role { Name = "Supervisor" };
+            db.Users.Add(new User
+            {
+                Name = "Supervisora", Email = EmailSupervisora, Password = BaseDePruebaFixture.HashLaravel,
+                UserRoles = [new UserRole { Role = gestor }, new UserRole { Role = supervisor }],
             });
             db.SaveChanges();
         }
@@ -123,7 +136,15 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
     public async Task Crear_usuario_guarda_un_hash_compatible_con_Laravel_y_permite_entrar()
     {
         var gerardo = await Login(EmailGerardo);
-        var id = await CrearUsuario(gerardo, "nuevo@prueba.test");
+        // Gerardo no es administrador ni supervisor: solo registra correos corporativos.
+        var (statusDominio, jsonDominio) = await Enviar(HttpMethod.Post, "usuarios", gerardo,
+            new { name = "Externo", email = "externo@prueba.test", role_id = RolId("Personal") });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, statusDominio);
+        Assert.Contains("@movitecnica.com.pe", jsonDominio.GetProperty("errors").GetProperty("email")[0].GetString());
+
+        // Un administrador o supervisor sí registra otros dominios: entran con contraseña temporal que deben cambiar.
+        var supervisora = await Login(EmailSupervisora);
+        var id = await CrearUsuario(supervisora, "nuevo@prueba.test");
 
         using (var scope = _factory.Services.CreateScope())
         {
@@ -132,6 +153,7 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
             Assert.StartsWith("$2y$12$", u.Password);
             Assert.True(u.Activo);
             Assert.Equal(RolId("Personal"), Assert.Single(u.UserRoles).RoleId);
+            Assert.True(u.DebeCambiarClave);
         }
         await Login("nuevo@prueba.test", "clave-inicial");
 
@@ -153,9 +175,9 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
 
         // Asignar Administrador (con permisos de inspecciones que Gerardo no tiene).
         var (status, _) = await Enviar(HttpMethod.Post, "usuarios", gerardo,
-            new { name = "Escalada", email = "escalada@prueba.test", password = "123456", role_id = RolId("Administrador") });
+            new { name = "Escalada", email = "escalada@movitecnica.com.pe", password = "123456", role_id = RolId("Administrador") });
         Assert.Equal(HttpStatusCode.Forbidden, status);
-        var id = await CrearUsuario(gerardo, "victima@prueba.test");
+        var id = await CrearUsuario(gerardo, "victima@movitecnica.com.pe");
         Assert.Equal(HttpStatusCode.Forbidden,
             (await Enviar(HttpMethod.Post, $"usuarios/{id}/roles", gerardo, new { role_id = RolId("Administrador") })).Status);
 
@@ -197,7 +219,7 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
     public async Task Cambiar_la_contrasena_o_desactivar_cierra_las_sesiones_del_usuario()
     {
         var gerardo = await Login(EmailGerardo);
-        var id = await CrearUsuario(gerardo, "sesiones@prueba.test");
+        var id = await CrearUsuario(await Login(EmailSupervisora), "sesiones@prueba.test");
         var sesion = await Login("sesiones@prueba.test", "clave-inicial");
         Assert.Equal(HttpStatusCode.OK, (await Enviar(HttpMethod.Get, "auth/me", sesion)).Status);
 
@@ -209,11 +231,15 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, (await Enviar(HttpMethod.Get, "auth/me", sesion)).Status);
         sesion = await Login("sesiones@prueba.test", "clave-nueva");
 
+        // Desactivar no borra la sesión (su teléfono aún puede subir lo registrado antes), pero ya no sirve.
         Assert.Equal(HttpStatusCode.OK, (await Enviar(HttpMethod.Put, $"usuarios/{id}", gerardo, new { activo = false })).Status);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Enviar(HttpMethod.Get, "auth/me", sesion)).Status);
+        var (st, cuerpo) = await Enviar(HttpMethod.Get, "auth/me", sesion);
+        Assert.Equal(HttpStatusCode.Unauthorized, st);
+        Assert.Equal("usuario_inactivo", cuerpo.GetProperty("error_code").GetString());
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.False(await db.PersonalAccessTokens.AnyAsync(t => t.TokenableId == id));
+        Assert.True(await db.PersonalAccessTokens.AnyAsync(t => t.TokenableId == id));
+        Assert.NotNull((await db.Users.SingleAsync(u => u.Id == id)).InactivadoAt);
     }
 
     [Fact]
@@ -224,7 +250,7 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Contains("Desactívalo", json.GetProperty("message").GetString());
 
-        var id = await CrearUsuario(gerardo, "borrable@prueba.test");
+        var id = await CrearUsuario(await Login(EmailSupervisora), "borrable@prueba.test");
         await Login("borrable@prueba.test", "clave-inicial");
         Assert.Equal(HttpStatusCode.OK, (await Enviar(HttpMethod.Delete, $"usuarios/{id}", gerardo)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Enviar(HttpMethod.Get, $"usuarios/{id}", gerardo)).Status);
@@ -236,7 +262,7 @@ public class UsuariosRolesTests : IClassFixture<ApiSinLimiteFactory>
     public async Task Asignar_y_quitar_un_rol_por_su_ruta()
     {
         var gerardo = await Login(EmailGerardo);
-        var id = await CrearUsuario(gerardo, "roles-ruta@prueba.test");
+        var id = await CrearUsuario(gerardo, "roles-ruta@movitecnica.com.pe");
         var (_, rol) = await Enviar(HttpMethod.Post, "roles", gerardo,
             new { name = "Solo ver usuarios", permissions = new[] { PermisoId("users.view") } });
         var rolId = rol.GetProperty("data").GetProperty("id").GetInt64();

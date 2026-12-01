@@ -55,6 +55,9 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         var puedeCrear = User.TienePermiso("inspecciones.create");
         var puedeActualizar = User.TienePermiso("inspecciones.update");
         var perfil = PerfilDe(User);
+        // Usuario desactivado que sube lo pendiente de su teléfono: solo se acepta lo registrado antes.
+        DateTime? inactivoDesde = User.FindFirst(TokenAuthenticationHandler.ClaimInactivoDesde)?.Value is { } ticks
+            ? new DateTime(long.Parse(ticks), DateTimeKind.Utc) : null;
 
         var sincronizados = new List<object>();
         var conError = new List<object>();
@@ -70,6 +73,16 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             foreach (var recibida in datos)
             {
                 var d = recibida;
+                if (inactivoDesde is { } desde && Fechas.Utc(d.UpdatedAt ?? d.CreatedAt ?? DateTimeOffset.MaxValue) > desde.AddMinutes(5))
+                {
+                    conError.Add(new
+                    {
+                        local_id = d.LocalId,
+                        message = $"Tu usuario fue desactivado el {EstadosHallazgo.Lima(desde):dd/MM/yyyy HH:mm}: este cambio es posterior y no se guardó.",
+                        forbidden = true,
+                    });
+                    continue;
+                }
                 var existente = await db.Inspecciones.IgnoreQueryFilters()
                     .FirstOrDefaultAsync(i => i.LocalId == d.LocalId, ct);
 
@@ -121,16 +134,16 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                     }
 
                     // Con todos sus hallazgos cerrados, la inspección ya no se edita (salvo el administrador).
-                    // Solo se aceptan las firmas que faltaban.
+                    // Solo se acepta la firma que le faltaba a quien sincroniza.
                     if (perfil != Perfil.Administrador && await EstaCerradaAsync(existente.Id, ct))
                     {
-                        var firmas = await GuardarFirmasFaltantesAsync(existente, d, ct);
+                        var firmas = await GuardarFirmasFaltantesAsync(existente, d, personalId, ct);
                         if (firmas.Count > 0)
                         {
                             await Auditoria.AgregarAsync(db, HttpContext, existente.Id, Auditoria.Acciones.Firmas, firmas, ct);
                             MarcarCambio(existente);
                             await GuardarConFechaAsync(existente, DateTime.UtcNow, ct);
-                            sincronizados.Add(new { local_id = d.LocalId, server_id = existente.Id, version = existente.Version, message = "La inspección está cerrada: solo se guardaron las firmas" });
+                            sincronizados.Add(new { local_id = d.LocalId, server_id = existente.Id, version = existente.Version, message = "La inspección está cerrada: solo se guardó tu firma", parcial = true });
                         }
                         else
                         {
@@ -212,11 +225,13 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         });
         if (sincronizados.Count > 0) await avisos.InspeccionesCambiaronAsync();
 
+        var avisosCorreo = inactivoDesde is null ? await AplicarCorreosAsync(datos, ct) : [];
+
         return Ok(new
         {
             success = true,
             message = "Sincronización de inspecciones completada",
-            data = new { sincronizados, duplicados = Array.Empty<object>(), errores = conError },
+            data = new { sincronizados, duplicados = Array.Empty<object>(), errores = conError, avisos = avisosCorreo },
             summary = new
             {
                 total_recibidos = datos.Count,
@@ -225,6 +240,64 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 errores = conError.Count,
             },
         });
+    }
+
+    /// <summary>
+    /// Correos escritos sin conexión al elegir a una persona: se guardan en su ficha y se crea o vincula su
+    /// usuario, con las mismas reglas que en línea. Lo que no se puede aplicar vuelve como aviso.
+    /// </summary>
+    private async Task<List<object>> AplicarCorreosAsync(List<InspeccionRecibida> datos, CancellationToken ct)
+    {
+        var resultado = new List<object>();
+        var correos = datos.SelectMany(d => d.Correos).DistinctBy(c => c.PersonalId).ToList();
+        if (correos.Count == 0) return resultado;
+        if (!User.TienePermiso("inspecciones.create") && !User.TienePermiso("inspecciones.update") && !User.TienePermiso("personal.update"))
+            return resultado;
+
+        var servicios = HttpContext.RequestServices;
+        var dominio = servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Directorio.OpcionesDirectorio>>().Value.DominioCorporativo;
+        foreach (var c in correos)
+        {
+            db.ChangeTracker.Clear();
+            var personal = await db.Personal.FirstOrDefaultAsync(p => p.Id == c.PersonalId, ct);
+            if (personal is null) continue;
+            if (string.Equals(personal.CorreoEmpresa, c.Correo, StringComparison.OrdinalIgnoreCase)
+                && await db.Users.AnyAsync(u => u.PersonalId == personal.Id && u.Email == c.Correo, ct))
+                continue;
+
+            string? problema = !System.Net.Mail.MailAddress.TryCreate(c.Correo, out _) ? "no es un correo válido" : null;
+            if (problema is null)
+            {
+                try
+                {
+                    var r = await CuentasUsuario.VincularAsync(db, personal, c.Correo, forzar: false, dominio, ct);
+                    if (r.ClaveTemporal is { } clave)
+                        await CuentasUsuario.EnviarClaveTemporalAsync(
+                            servicios.GetRequiredService<Services.Notificaciones.IEnvioCorreo>(),
+                            servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesCorreo>>().Value,
+                            r.Usuario, clave,
+                            servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesNotificaciones>>().Value.FrontendUrl,
+                            log, ct);
+                    log.LogInformation("Correo del personal {PersonalId} aplicado al sincronizar ({Accion})", personal.Id, r.Accion);
+                    continue;
+                }
+                catch (ConflictoCorreo conflicto)
+                {
+                    problema = $"ya es el usuario de {conflicto.PersonaActual ?? "otra persona"}";
+                }
+                catch (DbUpdateException ex)
+                {
+                    log.LogWarning(ex, "No se pudo aplicar el correo del personal {PersonalId}", personal.Id);
+                    problema = "no se pudo guardar";
+                }
+            }
+            resultado.Add(new
+            {
+                personal_id = c.PersonalId, correo = c.Correo,
+                message = $"El correo {c.Correo} de {personal.Name} no se aplicó: {problema}.",
+            });
+        }
+        return resultado;
     }
 
     /// <summary>Borrado lógico de una inspección pedido por un dispositivo.</summary>
@@ -398,7 +471,21 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
 
     // ---------------------------------------------------------------- Lectura y validación
 
-    private sealed record InspectorRecibido(long PersonalId, bool TraeFecha, DateOnly? FechaFirma, bool TraeFirma, string? FirmaDigital);
+    private sealed record InspectorRecibido(long PersonalId, bool TraeFecha, DateOnly? FechaFirma, bool TraeFirma, string? FirmaDigital)
+    {
+        /// <summary>"dibujada" (en el momento) o "guardada" (firma guardada reutilizada); queda en la auditoría.</summary>
+        public string? FirmaOrigen { get; init; }
+    }
+
+    /// <summary>Correo que se escribió sin conexión para una persona: al sincronizar se le crea o vincula su usuario.</summary>
+    private sealed record CorreoRecibido(long PersonalId, string Correo);
+
+    private static string Origen(string? origen) => origen switch
+    {
+        "guardada" => " (firma guardada)",
+        "dibujada" => " (dibujada en el momento)",
+        _ => "",
+    };
 
     /// <summary>
     /// TraeFechaLimite: la app la envió (aunque sea vacía). La fecha de cierre no se recibe: la pone
@@ -410,7 +497,10 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         bool TraeArea, long? AreaId, bool TraeComentarios, string? Comentarios, Entrada Entrada);
 
     /// <summary>Responsable del registro: quien registra la inspección (persona, fecha y firma).</summary>
-    private sealed record RegistroRecibido(long PersonalId, DateOnly? FechaFirma, bool TraeFirma, string? FirmaDigital);
+    private sealed record RegistroRecibido(long PersonalId, DateOnly? FechaFirma, bool TraeFirma, string? FirmaDigital)
+    {
+        public string? FirmaOrigen { get; init; }
+    }
 
     private sealed record InspeccionRecibida(
         string LocalId, long? EmpresaId, long? AreaId, long? FundoId, string TipoInspeccion, string? TipoInspeccionOtro,
@@ -425,6 +515,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         /// <summary>La app envió responsable_registro (null = quitarlo).</summary>
         public bool TraeRegistro { get; init; }
         public RegistroRecibido? Registro { get; init; }
+        public List<CorreoRecibido> Correos { get; init; } = [];
     }
 
     private static InspeccionRecibida Leer(Entrada e)
@@ -446,7 +537,8 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 var personal = i.Entero("personal_id", requerido: true);
                 var fecha = i.Fecha("fecha_firma");
                 return new InspectorRecibido(personal ?? 0, i.Tiene("fecha_firma"), fecha is { } f ? Fechas.Dia(f) : null,
-                    i.Tiene("firma_digital"), i.Texto("firma_digital"));
+                    i.Tiene("firma_digital"), i.Texto("firma_digital"))
+                { FirmaOrigen = i.Texto("firma_origen", max: 20) };
             })
             .Where(i => i.PersonalId != 0)
             .DistinctBy(i => i.PersonalId)
@@ -484,7 +576,8 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             var fecha = reg.Fecha("fecha_firma");
             if (personal is { } pid)
                 registro = new RegistroRecibido(pid, fecha is { } f ? Fechas.Dia(f) : null,
-                    reg.Tiene("firma_digital"), reg.Texto("firma_digital"));
+                    reg.Tiene("firma_digital"), reg.Texto("firma_digital"))
+                { FirmaOrigen = reg.Texto("firma_origen", max: 20) };
         }
 
         return new InspeccionRecibida(
@@ -500,6 +593,11 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
             SedeOtro = e.Texto("sede_otro", max: 250)?.Trim(),
             TraeRegistro = traeRegistro,
             Registro = registro,
+            Correos = e.Lista("correos_personal")?
+                .Select(c => (Id: c.Entero("personal_id"), Correo: c.Texto("correo", max: 250)?.Trim().ToLowerInvariant()))
+                .Where(c => c.Id is > 0 && !string.IsNullOrEmpty(c.Correo))
+                .Select(c => new CorreoRecibido(c.Id!.Value, c.Correo!))
+                .DistinctBy(c => c.PersonalId).ToList() ?? [],
         };
     }
 
@@ -589,16 +687,23 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
         return null;
     }
 
-    /// <summary>En una inspección cerrada solo se guardan las firmas de inspectores que aún no firmaron.</summary>
+    /// <summary>
+    /// En una inspección cerrada solo se guarda la firma propia de quien sincroniza (su ficha de personal),
+    /// como inspector o responsable del registro, y solo si aún no había firmado. Las demás firmas no cambian.
+    /// </summary>
     /// <returns>Una línea por firma agregada (para la auditoría).</returns>
-    private async Task<List<string>> GuardarFirmasFaltantesAsync(Inspeccion inspeccion, InspeccionRecibida d, CancellationToken ct)
+    private async Task<List<string>> GuardarFirmasFaltantesAsync(Inspeccion inspeccion, InspeccionRecibida d, long? personalId,
+        CancellationToken ct)
     {
         var agregadas = new List<string>();
-        var recibidas = (d.Inspectores ?? []).Where(i => i.TraeFirma && !string.IsNullOrEmpty(i.FirmaDigital)).ToList();
+        if (personalId is null) return agregadas;
+        var recibidas = (d.Inspectores ?? [])
+            .Where(i => i.TraeFirma && !string.IsNullOrEmpty(i.FirmaDigital) && i.PersonalId == personalId).ToList();
         if (recibidas.Count > 0)
         {
             var sinFirma = await db.InspeccionInspectores
-                .Where(x => x.InspeccionId == inspeccion.Id && (x.FirmaDigital == null || x.FirmaDigital == ""))
+                .Where(x => x.InspeccionId == inspeccion.Id && x.PersonalId == personalId
+                    && (x.FirmaDigital == null || x.FirmaDigital == ""))
                 .ToListAsync(ct);
             var nombres = await NombresAsync(sinFirma.Select(x => x.PersonalId), ct);
             foreach (var inspector in sinFirma)
@@ -607,19 +712,19 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 if (firma is null) continue;
                 inspector.FirmaDigital = firma.FirmaDigital;
                 inspector.FechaFirma = firma.FechaFirma ?? EstadosHallazgo.HoyLima();
-                agregadas.Add($"Firma del inspector {nombres.GetValueOrDefault(inspector.PersonalId, "#" + inspector.PersonalId)}");
+                agregadas.Add($"Firma del inspector {nombres.GetValueOrDefault(inspector.PersonalId, "#" + inspector.PersonalId)}{Origen(firma.FirmaOrigen)}");
             }
         }
 
-        // También la del responsable del registro, si aún no firmó.
-        if (d.Registro is { TraeFirma: true, FirmaDigital: { Length: > 0 } firmaRegistro })
+        // También como responsable del registro, si es él y aún no firmó.
+        if (d.Registro is { TraeFirma: true, FirmaDigital: { Length: > 0 } firmaRegistro } && d.Registro.PersonalId == personalId)
         {
             var registro = await db.ResponsablesRegistro.FirstOrDefaultAsync(x => x.InspeccionId == inspeccion.Id, ct);
             if (registro is not null && string.IsNullOrEmpty(registro.FirmaDigital) && registro.PersonalId == d.Registro.PersonalId)
             {
                 registro.FirmaDigital = firmaRegistro;
                 registro.FechaFirma = d.Registro.FechaFirma ?? EstadosHallazgo.HoyLima();
-                agregadas.Add("Firma del responsable del registro");
+                agregadas.Add($"Firma del responsable del registro{Origen(d.Registro.FirmaOrigen)}");
             }
         }
         return agregadas;
@@ -820,7 +925,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 var previo = previos.FirstOrDefault(p => p.PersonalId == recibido.PersonalId);
                 if (previo is null) cambios.Add($"Inspector: {Nombre(recibido.PersonalId)}");
                 if (recibido.TraeFirma && !string.IsNullOrEmpty(recibido.FirmaDigital) && recibido.FirmaDigital != previo?.FirmaDigital)
-                    cambios.Add($"Firma del inspector {Nombre(recibido.PersonalId)}");
+                    cambios.Add($"Firma del inspector {Nombre(recibido.PersonalId)}{Origen(recibido.FirmaOrigen)}");
                 else if (recibido.TraeFirma && string.IsNullOrEmpty(recibido.FirmaDigital) && !string.IsNullOrEmpty(previo?.FirmaDigital))
                     cambios.Add($"Firma del inspector {Nombre(recibido.PersonalId)} borrada");
             }
@@ -874,7 +979,7 @@ public class SyncSubidaController(AppDbContext db, FotoStorage fotos, IAvisosEnV
                 {
                     var nueva = string.IsNullOrEmpty(d.Registro.FirmaDigital) ? null : d.Registro.FirmaDigital;
                     if (nueva != registro.FirmaDigital)
-                        cambios.Add(nueva is null ? "Firma del responsable del registro borrada" : "Firma del responsable del registro");
+                        cambios.Add(nueva is null ? "Firma del responsable del registro borrada" : $"Firma del responsable del registro{Origen(d.Registro.FirmaOrigen)}");
                     registro.FirmaDigital = nueva;
                     registro.FechaFirma = nueva is null ? null : d.Registro.FechaFirma ?? EstadosHallazgo.HoyLima();
                 }

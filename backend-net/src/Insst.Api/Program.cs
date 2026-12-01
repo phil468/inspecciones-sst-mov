@@ -43,6 +43,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddSingleton<LimiteLogin>();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<Insst.Api.Services.FotoStorage>();
 builder.Services.AddScoped<Insst.Api.Services.PlantillaExcel>();
 // Avisos: el notificador encola los correos en notification_logs y ColaCorreos los envía.
@@ -77,6 +78,8 @@ builder.Services.AddSingleton<Insst.Api.Services.Directorio.SincronizacionCesado
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.SincronizacionCesados>());
 builder.Services.AddSingleton<Insst.Api.Services.Directorio.ImportacionCatalogos>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.ImportacionCatalogos>());
+builder.Services.AddSingleton<Insst.Api.Services.Directorio.InspectoresPorArea>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.InspectoresPorArea>());
 builder.Services.AddSingleton<ColaCorreos>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ColaCorreos>());
 // Login con Microsoft: el state y la clave de sesión de un solo uso viven en la caché distribuida.

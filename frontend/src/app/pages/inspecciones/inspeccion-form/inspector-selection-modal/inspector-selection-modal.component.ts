@@ -38,6 +38,7 @@ import {
   PersonaDirectorio,
 } from '../../../../services/directorio.service';
 import { StorageService } from '../../../../services/storage.service';
+import { CorreoPersonaService } from '../../../../services/correo-persona.service';
 import { AuthService } from '../../../../services/auth.service';
 import { addIcons } from 'ionicons';
 import {
@@ -118,6 +119,7 @@ export class InspectorSelectionModalComponent implements OnInit {
     private directorioService: DirectorioService,
     private storageService: StorageService,
     private authService: AuthService,
+    private correoPersona: CorreoPersonaService,
   ) {
     // Registrar iconos usados en el template
     addIcons({
@@ -372,10 +374,16 @@ export class InspectorSelectionModalComponent implements OnInit {
 
   async confirmar() {
     // Si no hay validación activa o está offline, confirmar directamente
-    if (!this.validarCorreoUsuario || !this.isOnline) {
+    if (!this.validarCorreoUsuario) {
       this.modalController.dismiss({
         inspectores: this.inspectoresSeleccionados,
       });
+      return;
+    }
+    // Sin conexión no se puede saber si tiene usuario: se pide el correo a quien no lo tiene en el
+    // teléfono; viaja con la inspección y el servidor crea su usuario al sincronizar.
+    if (!this.isOnline) {
+      await this.solicitarCorreoParaPersonal(this.inspectoresSeleccionados.filter((p) => !p.correo_empresa));
       return;
     }
 
@@ -432,66 +440,15 @@ export class InspectorSelectionModalComponent implements OnInit {
 
   async solicitarCorreoParaPersonal(personalSinAcceso: Personal[]) {
     for (const personal of personalSinAcceso) {
-      const nombreCompleto = this.getNombreCompleto(personal);
-
-      // Determinar mensaje según si falta correo o usuario
-      let mensaje = `"${nombreCompleto}" necesita acceso al sistema para recibir notificaciones.`;
-      if (!personal.correo_empresa) {
-        mensaje += '\n\nPor favor, ingrese su correo empresarial:';
-      } else {
-        mensaje += `\n\nCorreo actual: ${personal.correo_empresa}\n\nSe creará un usuario con este correo.`;
-      }
-
-      const alert = await this.alertController.create({
-        header: 'Configurar Acceso',
-        subHeader: nombreCompleto,
-        message: mensaje,
-        inputs: [
-          {
-            name: 'correo',
-            type: 'email',
-            placeholder: 'correo@empresa.com',
-            value: personal.correo_empresa || '',
-          },
-        ],
-        buttons: [
-          {
-            text: 'Omitir',
-            role: 'cancel',
-            handler: () => {
-              // Quitar de la lista de seleccionados
-              const index = this.inspectoresSeleccionados.findIndex(
-                (p) => p.id === personal.id,
-              );
-              if (index > -1) {
-                this.inspectoresSeleccionados.splice(index, 1);
-              }
-            },
-          },
-          {
-            text: 'Confirmar',
-            handler: async (data) => {
-              if (!data.correo || !this.validarFormatoCorreo(data.correo)) {
-                await this.showToast('Ingrese un correo válido', 'warning');
-                return false; // No cerrar el alert
-              }
-
-              const resultado = await this.asegurarAccesoPersonal(
-                personal,
-                data.correo,
-              );
-              if (!resultado) {
-                return false; // No cerrar si hay error
-              }
-              return true;
-            },
-          },
-        ],
-        backdropDismiss: false,
+      const r = await this.correoPersona.solicitar(personal, {
+        titulo: 'Configurar acceso',
+        motivo: 'Necesita su correo para recibir los avisos y atender sus hallazgos.',
+        permitirOmitir: true,
       });
-
-      await alert.present();
-      await alert.onDidDismiss();
+      if (r === 'omitido') {
+        const index = this.inspectoresSeleccionados.findIndex((p) => p.id === personal.id);
+        if (index > -1) this.inspectoresSeleccionados.splice(index, 1);
+      }
     }
 
     // Después de procesar todos, confirmar con los que quedaron
@@ -502,153 +459,6 @@ export class InspectorSelectionModalComponent implements OnInit {
     } else {
       await this.showToast('No se seleccionó ningún personal', 'warning');
     }
-  }
-
-  async asegurarAccesoPersonal(
-    personal: Personal,
-    correo: string,
-  ): Promise<boolean> {
-    const loading = await this.loadingController.create({
-      message: 'Configurando acceso...',
-    });
-    await loading.present();
-
-    try {
-      const response = await this.personalService.asegurarAccesoSistema(
-        personal.id!,
-        correo,
-        false,
-      );
-
-      await loading.dismiss();
-
-      if (response.success) {
-        // Actualizar el correo en el objeto local
-        personal.correo_empresa = correo;
-        await this.showToast(response.message, 'success');
-        return true;
-      } else {
-        await this.showToast(
-          response.message || 'Error al configurar acceso',
-          'danger',
-        );
-        return false;
-      }
-    } catch (error: any) {
-      await loading.dismiss();
-
-      // Verificar si es un conflicto de correo
-      if (error.status === 409 || error.error?.error_code === 'CORREO_EN_USO') {
-        const conflicto = error.error?.data;
-        return await this.manejarConflictoCorreo(personal, correo, conflicto);
-      }
-
-      console.error('Error asegurando acceso:', error);
-      await this.showToast(
-        'Error al configurar acceso: ' + (error.message || 'Error desconocido'),
-        'danger',
-      );
-      return false;
-    }
-  }
-
-  async manejarConflictoCorreo(
-    personal: Personal,
-    correo: string,
-    conflicto: any,
-  ): Promise<boolean> {
-    const nombreNuevo = this.getNombreCompleto(personal);
-    const nombreActual =
-      conflicto?.usuario_existente?.personal_actual || 'otro personal';
-
-    const alert = await this.alertController.create({
-      header: 'Correo ya en uso',
-      message: `El correo "${correo}" ya está asignado a "${nombreActual}".\n\n¿Desea reasignar este usuario a "${nombreNuevo}"?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-          handler: () => false,
-        },
-        {
-          text: 'Usar otro correo',
-          handler: async () => {
-            // Mostrar nuevo alert para ingresar otro correo
-            const nuevoCorreoAlert = await this.alertController.create({
-              header: 'Ingresar otro correo',
-              inputs: [
-                {
-                  name: 'correo',
-                  type: 'email',
-                  placeholder: 'correo@empresa.com',
-                },
-              ],
-              buttons: [
-                { text: 'Cancelar', role: 'cancel' },
-                {
-                  text: 'Confirmar',
-                  handler: async (data) => {
-                    if (data.correo && this.validarFormatoCorreo(data.correo)) {
-                      return await this.asegurarAccesoPersonal(
-                        personal,
-                        data.correo,
-                      );
-                    }
-                    await this.showToast('Correo inválido', 'warning');
-                    return false;
-                  },
-                },
-              ],
-            });
-            await nuevoCorreoAlert.present();
-          },
-        },
-        {
-          text: 'Reasignar usuario',
-          handler: async () => {
-            // Forzar reasignación
-            const loading = await this.loadingController.create({
-              message: 'Reasignando usuario...',
-            });
-            await loading.present();
-
-            try {
-              const response = await this.personalService.asegurarAccesoSistema(
-                personal.id!,
-                correo,
-                true, // Forzar reasignación
-              );
-
-              await loading.dismiss();
-
-              if (response.success) {
-                personal.correo_empresa = correo;
-                await this.showToast(
-                  'Usuario reasignado exitosamente',
-                  'success',
-                );
-                return true;
-              } else {
-                await this.showToast(
-                  response.message || 'Error al reasignar',
-                  'danger',
-                );
-                return false;
-              }
-            } catch (err: any) {
-              await loading.dismiss();
-              await this.showToast('Error al reasignar usuario', 'danger');
-              return false;
-            }
-          },
-        },
-      ],
-      backdropDismiss: false,
-    });
-
-    await alert.present();
-    const result = await alert.onDidDismiss();
-    return result.role !== 'cancel';
   }
 
   validarFormatoCorreo(correo: string): boolean {

@@ -1,3 +1,5 @@
+import { ToastController } from '@ionic/angular/standalone';
+import { correosPendientesDe, quitarCorreosPendientes } from './correo-persona.service';
 import { Injectable } from '@angular/core';
 import {
   BehaviorSubject,
@@ -54,6 +56,7 @@ export class SyncService {
     private authService: AuthService,
     private imageService: ImageService,
     private directorioService: DirectorioService,
+    private toastController: ToastController,
   ) {
     // Inicializar estado de red
     this.networkStatusSubject = new BehaviorSubject<NetworkStatus>({
@@ -598,13 +601,20 @@ export class SyncService {
       ...inspeccionSinId,
       // Transformar áreas al formato esperado por el backend: { area_id }
       areas: areas.map((a) => ({ area_id: a.area_id })),
-      // Transformar inspectores al formato esperado: { personal_id, fecha_firma?, firma_digital? }
-      inspectores: inspectores.map((i) => ({
+      // Transformar inspectores al formato esperado: { personal_id, fecha_firma?, firma_digital?, firma_origen? }
+      inspectores: inspectores.map((i: any) => ({
         personal_id: i.personal_id,
         fecha_firma: i.fecha_firma,
         firma_digital: i.firma_digital,
+        firma_origen: i.firma_origen ?? undefined,
       })),
       resultados: resultadosTransformados,
+      // Correos escritos sin conexión: el servidor crea o vincula el usuario de cada persona.
+      correos_personal: correosPendientesDe([
+        ...inspectores.map((i) => i.personal_id),
+        ...resultados.map((r: any) => r.responsable_id),
+        inspeccion.responsable_registro?.personal_id,
+      ]),
     } as InspeccionSync;
   }
 
@@ -644,6 +654,19 @@ export class SyncService {
       throw new Error('No se recibió respuesta del servidor');
     }
 
+    // Correos enviados con la inspección: ya no están pendientes. Los que no se aplicaron vuelven como aviso.
+    if ((response.data?.sincronizados ?? []).length > 0) {
+      quitarCorreosPendientes(((payload as any).correos_personal ?? []).map((c: any) => c.personal_id));
+    }
+    const avisos: any[] = (response.data as any)?.avisos ?? [];
+    if (avisos.length > 0) {
+      const t = await this.toastController.create({
+        message: avisos.map((a) => a.message).join(' '), color: 'warning', duration: 8000, position: 'bottom',
+        buttons: [{ text: 'OK', role: 'cancel' }],
+      });
+      await t.present();
+    }
+
     // Marcar inspecciones exitosas como sincronizadas
     for (const exitoso of response.data?.sincronizados ?? []) {
       await this.storageService.markInspeccionAsSynced(
@@ -652,12 +675,22 @@ export class SyncService {
         (exitoso as any).version,
       );
       await this.limpiarErrorDeSync(exitoso.local_id);
+      // Inspección cerrada: solo se guardó la firma propia; lo demás vuelve a como está en el servidor.
+      if ((exitoso as any).parcial) {
+        await this.recuperarDelServidor(exitoso.local_id, exitoso.message ?? 'La inspección está cerrada: solo se guardó tu firma.');
+      }
     }
 
     const errores = response.data?.errores ?? [];
     const conflictos: SyncConflict[] = [];
 
     for (const error of errores as any[]) {
+      // Inspección cerrada: el servidor no acepta los cambios. Se descartan y se recupera su versión,
+      // para que no quede pendiente para siempre.
+      if (error.locked && (await this.recuperarDelServidor(error.local_id,
+        'La inspección está cerrada: se descartaron tus cambios. Solo un administrador puede modificarla.'))) {
+        continue;
+      }
       if (!error.conflict) {
         throw new Error(error.message || 'El servidor rechazó la inspección');
       }
@@ -691,6 +724,18 @@ export class SyncService {
     if (conflictos.length > 0) {
       this.conflictsSubject.next(conflictos);
     }
+  }
+
+  /** Reemplaza la copia local por la del servidor y avisa por qué. Devuelve false si no se pudo. */
+  private async recuperarDelServidor(localId: string, motivo: string): Promise<boolean> {
+    if (!(await this.refreshSingleInspeccion(localId))) return false;
+    await this.limpiarErrorDeSync(localId);
+    const t = await this.toastController.create({
+      message: motivo, color: 'warning', duration: 8000, position: 'bottom',
+      buttons: [{ text: 'OK', role: 'cancel' }],
+    });
+    await t.present();
+    return true;
   }
 
   private esErrorDeConexion(error: unknown): boolean {

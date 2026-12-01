@@ -854,13 +854,41 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("canal");
 
+                    b.Property<string>("Cargo")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("cargo");
+
+                    b.Property<string>("Correo")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("correo");
+
                     b.Property<DateTime?>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Destinatario")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("destinatario");
+
                     b.Property<string>("Detalles")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("detalles");
+
+                    b.Property<DateTime?>("EnviadoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("enviado_at");
+
+                    b.Property<string>("EnviadoPor")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("enviado_por");
+
+                    b.Property<long?>("EnviadoPorUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("enviado_por_user_id");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -893,6 +921,11 @@ namespace Insst.Api.Data.Migrations
                     b.Property<int?>("ResultadosCount")
                         .HasColumnType("int")
                         .HasColumnName("resultados_count");
+
+                    b.Property<string>("Rol")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("rol");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2")
@@ -979,6 +1012,11 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("nvarchar(250)")
                         .HasColumnName("apellido_paterno");
 
+                    b.Property<string>("AreaDirectorio")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("area_directorio");
+
                     b.Property<long?>("AreaId")
                         .HasColumnType("bigint")
                         .HasColumnName("area_id");
@@ -1042,6 +1080,11 @@ namespace Insst.Api.Data.Migrations
                     b.Property<bool>("Inspector")
                         .HasColumnType("bit")
                         .HasColumnName("inspector");
+
+                    b.Property<string>("InspectorOrigen")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("inspector_origen");
 
                     b.Property<string>("Name")
                         .HasMaxLength(250)
@@ -1918,15 +1961,32 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("DebeCambiarClave")
+                        .HasColumnType("bit")
+                        .HasColumnName("debe_cambiar_clave");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("email");
 
+                    b.Property<string>("EmailAnterior")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("email_anterior");
+
                     b.Property<DateTime?>("EmailVerifiedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("email_verified_at");
+
+                    b.Property<bool>("Emergencia")
+                        .HasColumnType("bit")
+                        .HasColumnName("emergencia");
+
+                    b.Property<DateTime?>("InactivadoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("inactivado_at");
 
                     b.Property<string>("MicrosoftId")
                         .HasMaxLength(255)

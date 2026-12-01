@@ -102,8 +102,12 @@ import { AreaSelectionModalComponent } from './area-selection-modal/area-selecti
 import { InspectorSelectionModalComponent } from './inspector-selection-modal/inspector-selection-modal.component';
 import { SignaturePadComponent } from '../../../components/signature-pad/signature-pad.component';
 import { CampoBuscableComponent, OpcionBuscable, VALOR_OTRO } from '../../../components/campo-buscable/campo-buscable.component';
+import { CorreoPersonaService } from '../../../services/correo-persona.service';
 import { FirmaGuardadaComponent } from '../../../components/firma-guardada/firma-guardada.component';
 import { aHoraLocal, ahoraLocal, aUtcIso, formatoFecha } from '../../../models/zona-horaria';
+
+/** Cómo se puso una firma: dibujada en el momento o firma guardada reutilizada. */
+type OrigenFirma = 'dibujada' | 'guardada';
 
 @Component({
   selector: 'app-inspeccion-form',
@@ -163,7 +167,7 @@ export class InspeccionFormPage implements OnInit {
   readonly valorOtro = VALOR_OTRO;
 
   /** Responsable del registro: quien registra la inspección (por defecto, el usuario). */
-  registro: { personal_id: number; fecha_firma?: string; firma_digital?: string } | null = null;
+  registro: { personal_id: number; fecha_firma?: string; firma_digital?: string; firma_origen?: OrigenFirma } | null = null;
   /** Firma guardada del usuario (con su consentimiento), para «Usar mi firma guardada». */
 
   isOnline = false;
@@ -179,6 +183,9 @@ export class InspeccionFormPage implements OnInit {
 
   /** Hallazgos que ya estaban cerrados en el servidor: solo el administrador los modifica. */
   private cerradosEnServidor = new Set<string>();
+  /** Inspectores que ya habían firmado al abrir la inspección (cerrada: esas firmas no cambian). */
+  private firmadosAlCargar = new Set<number>();
+  private registroFirmadoAlCargar = false;
 
   // Arrays para gestionar selecciones múltiples
   areasSeleccionadas: Area[] = [];
@@ -188,7 +195,7 @@ export class InspeccionFormPage implements OnInit {
   // Firmas de inspectores: { personal_id: { fecha_firma, firma_digital } }
   firmasInspectores: Record<
     number,
-    { fecha_firma?: string; firma_digital?: string }
+    { fecha_firma?: string; firma_digital?: string; firma_origen?: OrigenFirma }
   > = {};
   hasUnsavedChanges = false;
   private isSaving = false;
@@ -210,6 +217,7 @@ export class InspeccionFormPage implements OnInit {
     private actionSheetController: ActionSheetController,
     private modalController: ModalController,
     private personalService: PersonalService,
+    private correoPersona: CorreoPersonaService,
   ) {
     addIcons({
       'save-outline': saveOutline,
@@ -558,6 +566,7 @@ export class InspeccionFormPage implements OnInit {
       this.registro = reg?.personal_id
         ? { personal_id: reg.personal_id, fecha_firma: reg.fecha_firma, firma_digital: reg.firma_digital }
         : null;
+      this.registroFirmadoAlCargar = !!reg?.firma_digital;
 
       // Filtrar áreas por empresa
       this.filterAreas(inspeccion.empresa_id);
@@ -616,6 +625,7 @@ export class InspeccionFormPage implements OnInit {
           );
           if (personal) {
             this.inspectoresSeleccionados.push(personal);
+            if (ii.firma_digital) this.firmadosAlCargar.add(personal.id!);
             if (ii.fecha_firma || ii.firma_digital) {
               this.firmasInspectores[personal.id!] = {
                 fecha_firma: ii.fecha_firma,
@@ -753,7 +763,8 @@ export class InspeccionFormPage implements OnInit {
               personal_id: this.registro.personal_id,
               fecha_firma: this.registro.fecha_firma,
               firma_digital: this.registro.firma_digital,
-            }
+              firma_origen: this.registro.firma_origen,
+            } as any
           : null,
         comentario: formData.comentario,
         objetivo: formData.objetivo,
@@ -877,8 +888,10 @@ export class InspeccionFormPage implements OnInit {
         personal_id: personal.id!,
         fecha_firma: this.firmasInspectores[personal.id!]?.fecha_firma,
         firma_digital: this.firmasInspectores[personal.id!]?.firma_digital,
+        // Para la auditoría: dibujada en el momento o firma guardada reutilizada.
+        firma_origen: this.firmasInspectores[personal.id!]?.firma_origen,
         synced: false,
-      }));
+      }) as InspeccionInspector);
     if (inspectores.length > 0) {
       await this.databaseService.saveInspeccionInspectores(inspectores);
     }
@@ -1081,11 +1094,12 @@ export class InspeccionFormPage implements OnInit {
   }
 
   // ========== FIRMA DE INSPECTORES ==========
-  onFirmaChange(personalId: number, firma: string | undefined) {
+  onFirmaChange(personalId: number, firma: string | undefined, origen: OrigenFirma = 'dibujada') {
     if (!this.firmasInspectores[personalId]) {
       this.firmasInspectores[personalId] = {};
     }
     this.firmasInspectores[personalId].firma_digital = firma;
+    this.firmasInspectores[personalId].firma_origen = firma ? origen : undefined;
     if (firma) {
       this.firmasInspectores[personalId].fecha_firma = hoyLima();
     } else {
@@ -1131,9 +1145,12 @@ export class InspeccionFormPage implements OnInit {
     this.markUnsavedChanges();
   }
 
-  onFirmaRegistro(firma: string | undefined) {
+  onFirmaRegistro(firma: string | undefined, origen: OrigenFirma = 'dibujada') {
     if (!this.registro) return;
-    this.registro = { ...this.registro, firma_digital: firma, fecha_firma: firma ? hoyLima() : undefined };
+    this.registro = {
+      ...this.registro, firma_digital: firma, fecha_firma: firma ? hoyLima() : undefined,
+      firma_origen: firma ? origen : undefined,
+    };
     this.markUnsavedChanges();
   }
 
@@ -1290,6 +1307,18 @@ export class InspeccionFormPage implements OnInit {
     );
   }
 
+  /**
+   * En una inspección cerrada (salvo el administrador) solo se agrega la firma propia que falta:
+   * las firmas ya puestas y las de otras personas quedan de solo lectura (el servidor tampoco las acepta).
+   */
+  puedeFirmar(personalId?: number | null): boolean {
+    return !this.inspeccionCerrada || (this.esMiFicha(personalId) && !this.firmadosAlCargar.has(personalId!));
+  }
+
+  get puedeFirmarRegistro(): boolean {
+    return !this.inspeccionCerrada || (this.esMiFicha(this.registro?.personal_id) && !this.registroFirmadoAlCargar);
+  }
+
   private bloquearFormulario(): void {
     this.inspeccionForm.disable({ emitEvent: false });
   }
@@ -1315,68 +1344,15 @@ export class InspeccionFormPage implements OnInit {
   }
 
   /**
-   * Cambia el correo del responsable (necesita conexión). Si el correo lo usa otra persona (correo
-   * compartido), al confirmar pasa a esta y la otra deja de recibir avisos.
+   * «Actualizar correo» del responsable: queda en su ficha y en su usuario (sin conexión, al sincronizar).
+   * Acepta correos de cualquier dominio (escribir solo el usuario completa @movitecnica.com.pe).
    */
   async editarCorreoResponsable(resultado: ResultadoInspeccion, evento?: Event): Promise<void> {
     evento?.stopPropagation();
     const persona = resultado.responsable;
     if (!persona?.id) return;
-    if (!this.isOnline) {
-      await this.showToast('Necesitas conexión para cambiar el correo', 'warning');
-      return;
-    }
-    const alerta = await this.alertController.create({
-      header: 'Correo para avisos',
-      subHeader: this.getNombrePersonal(persona),
-      message: 'A este correo llegarán los avisos de sus hallazgos.',
-      inputs: [{ name: 'correo', type: 'email', placeholder: 'correo@empresa.com', value: persona.correo_empresa ?? '' }],
-      buttons: [
-        { text: 'Cancelar', role: 'cancel' },
-        { text: 'Guardar', role: 'confirm' },
-      ],
-    });
-    await alerta.present();
-    const { role, data } = await alerta.onDidDismiss();
-    const correo = (data?.values?.correo ?? '').trim();
-    if (role !== 'confirm' || !correo) return;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
-      await this.showToast('Ingresa un correo válido', 'warning');
-      return;
-    }
-    await this.guardarCorreo(persona, correo, false);
-  }
-
-  private async guardarCorreo(persona: Personal, correo: string, forzar: boolean): Promise<void> {
-    const loading = await this.loadingController.create({ message: 'Guardando correo...' });
-    await loading.present();
-    try {
-      const r: any = await this.personalService.asegurarAccesoSistema(persona.id!, correo, forzar);
-      persona.correo_empresa = correo;
-      await this.databaseService.personal.update(persona.id!, { correo_empresa: correo } as any);
-      for (const otro of r?.data?.correo_liberado_en ?? []) {
-        await this.databaseService.personal.update(otro, { correo_empresa: undefined } as any);
-      }
-      await loading.dismiss();
-      await this.showToast(r?.message || 'Correo actualizado', 'success');
-    } catch (error: any) {
-      await loading.dismiss();
-      if (error?.status === 409 && error?.error?.error_code === 'CORREO_EN_USO') {
-        const actual = error.error?.data?.usuario_existente?.personal_actual ?? 'otra persona';
-        const confirmar = await this.alertController.create({
-          header: 'Correo compartido',
-          message: `"${correo}" ya está asignado a ${actual}. Si continúas, el correo pasará a ${this.getNombrePersonal(persona)} y ${actual} dejará de recibir los avisos.`,
-          buttons: [
-            { text: 'Cancelar', role: 'cancel' },
-            { text: 'Reasignar', role: 'confirm' },
-          ],
-        });
-        await confirmar.present();
-        if ((await confirmar.onDidDismiss()).role === 'confirm') await this.guardarCorreo(persona, correo, true);
-        return;
-      }
-      await this.showToast(error?.message || 'No se pudo guardar el correo', 'danger');
-    }
+    const r = await this.correoPersona.solicitar(persona, { titulo: 'Actualizar correo' });
+    if (r === 'pendiente') this.markUnsavedChanges();
   }
 
   getEstadoColor(estado: EstadoResultado): string {

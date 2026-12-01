@@ -122,7 +122,10 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
             var persona = await db.Personal.AsNoTracking().Where(p => p.Id == registro.PersonalId)
                 .Select(p => new { p.CorreoEmpresa, Persona = new PersonaCorreo(p.Nombres, p.ApellidoPaterno) })
                 .FirstOrDefaultAsync(ct);
-            if (persona is null || string.IsNullOrWhiteSpace(persona.CorreoEmpresa))
+            // El destino se decidió al encolar (correo de su usuario o de su ficha); los registros
+            // anteriores a ese cambio usan el correo de la ficha.
+            var destino = !string.IsNullOrWhiteSpace(registro.Correo) ? registro.Correo : persona?.CorreoEmpresa;
+            if (persona is null || string.IsNullOrWhiteSpace(destino))
                 throw new FalloDefinitivo("Personal sin correo configurado");
 
             var resultados = await db.ResultadosInspeccion.AsNoTracking()
@@ -134,11 +137,12 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
             if (resultados.Count == 0)
                 throw new FalloDefinitivo("No se encontraron resultados para enviar en notificación", "omitted");
 
-            var mensaje = PlantillaCorreo.Crear(persona.CorreoEmpresa, datos.Tipo, persona.Persona, inspeccion,
+            var mensaje = PlantillaCorreo.Crear(destino, datos.Tipo, persona.Persona, inspeccion,
                 resultados, datos.Roles, op.FrontendUrl, opCorreo.RemitenteEfectivo, opCorreo.RemitenteNombre);
             await correo.EnviarAsync(mensaje, ct);
 
             registro.Estado = "sent";
+            registro.EnviadoAt = DateTime.UtcNow;
             registro.Motivo = null;
             registro.ProximoIntentoAt = null;
             detalles["sent_at"] = Fechas.IsoOffset(DateTime.UtcNow);

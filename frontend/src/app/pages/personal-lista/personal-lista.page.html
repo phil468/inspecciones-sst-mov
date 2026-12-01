@@ -16,31 +16,49 @@
     <ion-searchbar
       [(ngModel)]="searchTerm"
       (ionInput)="applyFilters()"
-      placeholder="Buscar por nombre, DNI o código"
+      placeholder="Buscar por nombre, DNI o correo"
       debounce="300"
     ></ion-searchbar>
   </ion-toolbar>
 
   <ion-toolbar>
-    <ion-item lines="none">
+    <div class="filtros">
       <ion-select
         [(ngModel)]="estadoFilter"
+        [class.activo]="estadoFilter !== 'activo'"
+        aria-label="Estado"
         (ionChange)="applyFilters()"
         placeholder="Estado"
         interface="popover"
       >
         <ion-select-option value="activo">Activos</ion-select-option>
         <ion-select-option value="cesado">Cesados</ion-select-option>
-        <ion-select-option value="todos">Todos</ion-select-option>
+        <ion-select-option value="todos">Activos y cesados</ion-select-option>
+      </ion-select>
+
+      <ion-select
+        [(ngModel)]="correoFilter"
+        [class.activo]="correoFilter !== 'todos'"
+        aria-label="Correo"
+        (ionChange)="applyFilters()"
+        placeholder="Correo"
+        interface="popover"
+      >
+        <ion-select-option value="todos">Todo correo</ion-select-option>
+        <ion-select-option value="corporativo">&#64;movitecnica.com.pe</ion-select-option>
+        <ion-select-option value="otro">Otro dominio</ion-select-option>
+        <ion-select-option value="sin">Sin correo</ion-select-option>
       </ion-select>
 
       <ion-select
         [(ngModel)]="empresaFilter"
+        [class.activo]="!!empresaFilter"
+        aria-label="Empresa"
         (ionChange)="applyFilters()"
         placeholder="Empresa"
         interface="popover"
       >
-        <ion-select-option [value]="null">Todas</ion-select-option>
+        <ion-select-option [value]="null">Toda empresa</ion-select-option>
         <ion-select-option *ngFor="let empresa of empresas" [value]="empresa.id">
           {{ empresa.name }}
         </ion-select-option>
@@ -48,21 +66,23 @@
 
       <ion-select
         [(ngModel)]="cargoFilter"
+        [class.activo]="!!cargoFilter"
+        aria-label="Cargo"
         (ionChange)="applyFilters()"
         placeholder="Cargo"
         interface="popover"
       >
-        <ion-select-option [value]="null">Todos</ion-select-option>
+        <ion-select-option [value]="null">Todo cargo</ion-select-option>
         <ion-select-option *ngFor="let cargo of cargos" [value]="cargo.id">
           {{ cargo.name }}
         </ion-select-option>
       </ion-select>
 
-      <ion-button fill="clear" (click)="clearFilters()" size="small">
-        <ion-icon name="close-circle" slot="start"></ion-icon>
-        Limpiar
+      <ion-button class="limpiar" fill="clear" size="small" aria-label="Limpiar filtros" title="Limpiar filtros"
+        (click)="clearFilters()">
+        <ion-icon name="close-circle" slot="icon-only"></ion-icon>
       </ion-button>
-    </ion-item>
+    </div>
   </ion-toolbar>
 </ion-header>
 
@@ -135,7 +155,7 @@
       ></ion-icon>
 
       <ion-label>
-        <h2>
+        <h2 class="ion-text-wrap">
           <strong>{{ p.name }}</strong>
           <ion-badge *ngIf="p.seleccionado" color="warning" class="ml-2">
             En Campaña
@@ -144,6 +164,13 @@
         <p>
           <ion-icon name="person-outline" size="small"></ion-icon>
           DNI: {{ p.dni || '-' }}
+        </p>
+        <p class="ion-text-wrap">
+          <ion-icon name="mail-outline" size="small"></ion-icon>
+          <span *ngIf="p.correo_empresa; else sinCorreo"
+            >{{ p.correo_empresa }} <span class="dominio" [class.dominio--corp]="esCorporativo(p.correo_empresa)"
+              >· {{ esCorporativo(p.correo_empresa) ? 'Movitécnica' : 'Otro dominio' }}</span></span>
+          <ng-template #sinCorreo><span class="sin-correo">Sin correo</span></ng-template>
         </p>
         <p>
           <ion-icon name="briefcase-outline" size="small"></ion-icon>

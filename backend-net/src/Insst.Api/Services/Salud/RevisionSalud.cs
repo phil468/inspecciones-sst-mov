@@ -50,8 +50,19 @@ public class RevisionSalud(
             await LoginMicrosoftAsync(ct),
             await DirectorioAsync(ct),
             await ColaCorreosAsync(ct),
+            await UsuariosDeCesadosAsync(ct),
         };
         return lista;
+    }
+
+    /// <summary>Un usuario activo cuyo personal está cesado no debería existir (la tarea de cesados lo inactiva).</summary>
+    private async Task<ChequeoSalud> UsuariosDeCesadosAsync(CancellationToken ct)
+    {
+        const string clave = "usuarios_cesados", nombre = "Usuarios de personal cesado";
+        var cantidad = await db.Users.CountAsync(u => u.Activo && u.Personal != null && u.Personal.Cesado == 1, ct);
+        return cantidad == 0
+            ? new(clave, nombre, "ok", "Ningún usuario activo tiene su personal cesado.")
+            : new(clave, nombre, "advertencia", $"{cantidad} usuario(s) activo(s) con su personal cesado: revisa Usuarios o espera la tarea de cesados.");
     }
 
     private async Task<ChequeoSalud> CorreoAsync(CancellationToken ct)

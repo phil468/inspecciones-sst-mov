@@ -7,6 +7,7 @@ import { Router } from '@angular/router';
 import { Usuario } from '../../models/usuario.model';
 import { UsuarioService } from '../../services/usuario.service';
 import { AuthService } from '../../services/auth.service';
+import { cumpleFiltroCorreo, esCorporativo, FiltroCorreo } from '../../services/correo-persona.service';
 
 import { addIcons } from 'ionicons';
 import {
@@ -16,6 +17,7 @@ import {
   arrowBackOutline,
   searchOutline,
 } from 'ionicons/icons';
+import { normalizarBusqueda } from '../../services/directorio.service';
 
 @Component({
   selector: 'app-usuarios-lista',
@@ -29,6 +31,9 @@ export class UsuariosListaPage implements OnInit {
   usuarios: Usuario[] = [];
   usuariosFiltrados: Usuario[] = [];
   searchTerm: string = '';
+  estadoFilter: 'activo' | 'inactivo' | 'todos' = 'todos';
+  correoFilter: FiltroCorreo = 'todos';
+  readonly esCorporativo = esCorporativo;
   isLoading: boolean = false;
 
   constructor(
@@ -58,9 +63,8 @@ export class UsuariosListaPage implements OnInit {
     this.isLoading = true;
     try {
       const response: any = await this.usuarioService.getUsuarios();
-      console.log('Response from API:', response);
       this.usuarios = response.data || response;
-      this.usuariosFiltrados = [...this.usuarios];
+      this.filterUsuarios();
       this.isLoading = false;
     } catch (error) {
       console.error('Error cargando usuarios:', error);
@@ -69,12 +73,15 @@ export class UsuariosListaPage implements OnInit {
   }
 
   filterUsuarios() {
-    const term = this.searchTerm.toLowerCase();
-    this.usuariosFiltrados = this.usuarios.filter(
-      (usuario) =>
-        usuario.name.toLowerCase().includes(term) ||
-        usuario.email.toLowerCase().includes(term),
-    );
+    const term = normalizarBusqueda(this.searchTerm);
+    this.usuariosFiltrados = this.usuarios.filter((usuario) => {
+      if (this.estadoFilter === 'activo' && !usuario.activo) return false;
+      if (this.estadoFilter === 'inactivo' && usuario.activo) return false;
+      if (!cumpleFiltroCorreo(usuario.email, this.correoFilter)) return false;
+      if (!term) return true;
+      const ficha: any = (usuario as any).personal;
+      return [usuario.name, usuario.email, ficha?.dni].some((c) => normalizarBusqueda(c).includes(term));
+    });
   }
 
   nuevo() {

@@ -44,12 +44,15 @@ import {
   warning,
   pencilOutline,
   eyeOutline,
+  mailOutline,
 } from 'ionicons/icons';
 import { Personal, Empresa, Area, Cargo } from '../../models/catalogo.model';
 import { ApiService } from '../../services/api.service';
 import { StorageService } from '../../services/storage.service';
 import { AuthService } from '../../services/auth.service';
 import { FilterPipe } from '../../pipes/filter.pipe';
+import { cumpleFiltroCorreo, esCorporativo, FiltroCorreo } from '../../services/correo-persona.service';
+import { normalizarBusqueda } from '../../services/directorio.service';
 
 @Component({
   selector: 'app-personal-lista',
@@ -105,6 +108,8 @@ export class PersonalListaPage implements OnInit {
   areaFilter: number | null = null;
   cargoFilter: number | null = null;
   estadoFilter: string = 'activo'; // activo, cesado, todos
+  correoFilter: FiltroCorreo = 'todos';
+  readonly esCorporativo = esCorporativo;
 
   loading: boolean = false;
   syncing: boolean = false;
@@ -140,6 +145,7 @@ export class PersonalListaPage implements OnInit {
       warning,
       pencilOutline,
       eyeOutline,
+      mailOutline,
     });
   }
 
@@ -246,6 +252,8 @@ export class PersonalListaPage implements OnInit {
       filtered = filtered.filter((p) => p.cesado);
     }
 
+    filtered = filtered.filter((p) => cumpleFiltroCorreo(p.correo_empresa, this.correoFilter));
+
     // Filtro por empresa
     if (this.empresaFilter) {
       filtered = filtered.filter((p) => p.empresa_id === this.empresaFilter);
@@ -263,11 +271,10 @@ export class PersonalListaPage implements OnInit {
 
     // Filtro por búsqueda
     if (this.searchTerm.trim()) {
-      const term = this.searchTerm.toLowerCase();
-      filtered = filtered.filter(
-        (p) =>
-          p.name.toLowerCase().includes(term) ||
-          p.dni?.toLowerCase().includes(term),
+      // Sin distinguir tildes ni mayúsculas: «lucia» encuentra «Lucía».
+      const term = normalizarBusqueda(this.searchTerm);
+      filtered = filtered.filter((p) =>
+        [p.name, p.dni, p.correo_empresa].some((c) => normalizarBusqueda(c).includes(term)),
       );
     }
 
@@ -324,6 +331,7 @@ export class PersonalListaPage implements OnInit {
     this.areaFilter = null;
     this.cargoFilter = null;
     this.estadoFilter = 'activo';
+    this.correoFilter = 'todos';
     this.applyFilters();
   }
 

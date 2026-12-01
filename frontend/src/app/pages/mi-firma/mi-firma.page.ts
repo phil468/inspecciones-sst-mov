@@ -22,7 +22,7 @@ import {
   ToastController,
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { saveOutline, trashOutline, shieldCheckmarkOutline } from 'ionicons/icons';
+import { saveOutline, trashOutline, shieldCheckmarkOutline, cloudUploadOutline } from 'ionicons/icons';
 import { SignaturePadComponent } from '../../components/signature-pad/signature-pad.component';
 import { FirmaGuardadaService, MiFirma } from '../../services/firma-guardada.service';
 import { formatoFechaHora } from '../../models/zona-horaria';
@@ -76,8 +76,13 @@ import { formatoFechaHora } from '../../models/zona-horaria';
             <ion-card-title>{{ datos.tiene ? 'Reemplazar mi firma' : 'Guardar mi firma' }}</ion-card-title>
           </ion-card-header>
           <ion-card-content>
-            <p>Dibuja tu firma:</p>
-            <app-signature-pad (signatureChange)="nueva = $event"></app-signature-pad>
+            <p>Dibuja tu firma o sube una imagen (PNG o JPG):</p>
+            <app-signature-pad [initialData]="subida" (signatureChange)="nueva = $event"></app-signature-pad>
+            <ion-button fill="outline" size="small" (click)="archivo.click()" [disabled]="trabajando">
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              Subir imagen de mi firma
+            </ion-button>
+            <input #archivo type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden (change)="subir($event)" />
 
             <div class="consentimiento">
               <ion-icon name="shield-checkmark-outline" color="primary"></ion-icon>
@@ -117,6 +122,8 @@ export class MiFirmaPage implements OnInit {
   cargando = true;
   trabajando = false;
   nueva?: string;
+  /** Imagen subida: se muestra en el recuadro y es la firma a guardar. */
+  subida?: string;
   acepto = false;
 
   constructor(
@@ -124,12 +131,52 @@ export class MiFirmaPage implements OnInit {
     private toast: ToastController,
     private alert: AlertController,
   ) {
-    addIcons({ saveOutline, trashOutline, shieldCheckmarkOutline });
+    addIcons({ saveOutline, trashOutline, shieldCheckmarkOutline, cloudUploadOutline });
   }
 
   async ngOnInit() {
     this.datos = await this.firmas.obtener();
     this.cargando = false;
+  }
+
+  /** PNG o JPG; si pesa más de 900 KB se reduce (el servidor acepta hasta 1 MB). */
+  async subir(evento: Event): Promise<void> {
+    const input = evento.target as HTMLInputElement;
+    const archivo = input.files?.[0];
+    input.value = '';
+    if (!archivo) return;
+    if (!['image/png', 'image/jpeg'].includes(archivo.type)) {
+      await this.mostrar('La firma debe ser una imagen PNG o JPG', 'warning');
+      return;
+    }
+    let dataUrl = await new Promise<string>((ok, mal) => {
+      const lector = new FileReader();
+      lector.onload = () => ok(String(lector.result));
+      lector.onerror = () => mal(lector.error);
+      lector.readAsDataURL(archivo);
+    });
+    if (archivo.size > 900 * 1024) dataUrl = await this.reducir(dataUrl);
+    this.subida = dataUrl;
+    this.nueva = dataUrl;
+  }
+
+  private reducir(dataUrl: string): Promise<string> {
+    return new Promise((ok, mal) => {
+      const img = new Image();
+      img.onload = () => {
+        const escala = Math.min(1, 900 / img.width, 450 / img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * escala);
+        canvas.height = Math.round(img.height * escala);
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ok(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => mal(new Error('Imagen no válida'));
+      img.src = dataUrl;
+    });
   }
 
   fecha(valor?: string | null) {
@@ -140,11 +187,12 @@ export class MiFirmaPage implements OnInit {
     if (!this.datos || !this.nueva || !this.acepto) return;
     this.trabajando = true;
     try {
-      await this.firmas.guardar(this.nueva, this.datos.version);
+      const r = await this.firmas.guardar(this.nueva, this.datos.version);
       this.datos = await this.firmas.obtener();
       this.nueva = undefined;
+      this.subida = undefined;
       this.acepto = false;
-      await this.mostrar('Firma guardada', 'success');
+      await this.mostrar(r === 'pendiente' ? 'Firma guardada en el teléfono: se registrará al volver la conexión.' : 'Firma guardada', 'success');
     } catch (e: any) {
       await this.mostrar(e?.error?.message || e?.message || 'No se pudo guardar la firma', 'danger');
     } finally {

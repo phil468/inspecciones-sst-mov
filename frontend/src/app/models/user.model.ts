@@ -1,5 +1,7 @@
 export interface User {
   id: number;
+  /** Entró con contraseña temporal: debe cambiarla antes de usar la app. */
+  debe_cambiar_clave?: boolean;
   name: string;
   email: string;
   microsoft_id: string;

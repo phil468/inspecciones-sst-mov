@@ -111,6 +111,35 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).SingleAsync(u => u.Email == email);
     }
 
+    /// <summary>Solo entra con Microsoft quien está en el personal con ese correo.</summary>
+    private async Task ConPersonal(string email, string nombre = "Ficha De Personal")
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (await db.Personal.AnyAsync(p => p.CorreoEmpresa == email)) return;
+        db.Personal.Add(new Personal
+        {
+            Dni = "MS" + Math.Abs(email.GetHashCode()).ToString()[..6], Nombres = nombre, Name = nombre, CorreoEmpresa = email,
+            EmpresaId = await db.Empresas.Select(e => e.Id).FirstAsync(),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Sin_ficha_de_personal_no_entra_y_con_ficha_toma_su_nombre()
+    {
+        var destino = await Volver(await Iniciar(), Codigo("oid-sin-ficha", "sin.ficha@empresa.test"));
+        Assert.Equal("/login", destino.AbsolutePath);
+        Assert.Equal("sin_personal", Parametro(destino, "error"));
+
+        await ConPersonal("con.ficha@empresa.test", "Nombre De La Ficha");
+        destino = await Volver(await Iniciar(), Codigo("oid-con-ficha", "con.ficha@empresa.test", "Nombre En Microsoft"));
+        Assert.Equal("/auth/callback", destino.AbsolutePath);
+        var u = await Usuario("con.ficha@empresa.test");
+        Assert.Equal("Nombre De La Ficha", u.Name);
+        Assert.NotNull(u.PersonalId);
+    }
+
     [Fact]
     public async Task Sin_configurar_responde_501()
     {
@@ -122,6 +151,7 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
     [Fact]
     public async Task Primera_vez_crea_la_cuenta_con_rol_Personal_y_la_sesion_se_canjea_una_sola_vez()
     {
+        await ConPersonal("nueva@empresa.test", "Nueva Persona");
         var state = await Iniciar("/mis-inspecciones/5");
         var destino = await Volver(state, Codigo("oid-nueva", "nueva@empresa.test", "Nueva Persona"));
 
@@ -150,6 +180,7 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
         Assert.Equal("/login", destino.AbsolutePath);
         Assert.Equal("error_autenticacion", Parametro(destino, "error"));
 
+        await ConPersonal("uso@empresa.test");
         var state = await Iniciar();
         Assert.Equal("/auth/callback", (await Volver(state, Codigo("oid-uso", "uso@empresa.test"))).AbsolutePath);
         Assert.Equal("error_autenticacion", Parametro(await Volver(state, Codigo("oid-uso", "uso@empresa.test")), "error"));
@@ -163,6 +194,7 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
     [Fact]
     public async Task ReturnUrl_solo_acepta_rutas_de_la_app()
     {
+        await ConPersonal("retorno@empresa.test");
         foreach (var (pedida, esperada) in new[]
         {
             ("//malicioso.test/x", null), ("/\\malicioso.test", null), ("https://malicioso.test/x", null),

@@ -10,6 +10,19 @@
 <ion-content>
   <form [formGroup]="usuarioForm" (ngSubmit)="guardar()">
     <ion-list>
+      <!-- Personal: la ficha del trabajador. El nombre del usuario se toma de ella. -->
+      <app-campo-buscable
+        label="Personal (trabajador)"
+        placeholder="Sin personal vinculado"
+        opcionTodas="Sin personal vinculado"
+        [valorTodas]="null"
+        formControlName="personal_id"
+        [opciones]="opcionesPersonal"
+        [textoSinOpcion]="textoPersonalActual"
+        (cambio)="alCambiarPersonal($event)"
+      ></app-campo-buscable>
+      <ion-note class="ayuda">Vincula el usuario con su ficha de personal: su nombre y su firma salen de ahí.</ion-note>
+
       <ion-item>
         <ion-input
           label="Nombre completo"
@@ -17,37 +30,57 @@
           formControlName="name"
           type="text"
           placeholder="Ingrese el nombre"
+          [readonly]="!!usuarioForm.get('personal_id')?.value"
         ></ion-input>
       </ion-item>
+      <ion-note class="ayuda" *ngIf="usuarioForm.get('personal_id')?.value">Se toma del personal vinculado.</ion-note>
       <ion-note color="danger" *ngIf="usuarioForm.get('name')?.invalid && usuarioForm.get('name')?.touched">
         El nombre es requerido (mínimo 3 caracteres)
       </ion-note>
 
       <ion-item>
         <ion-input
-          label="Email"
+          label="Correo"
           labelPlacement="floating"
           formControlName="email"
           type="email"
-          placeholder="usuario@ejemplo.com"
+          [placeholder]="'usuario@' + dominio"
+          (ionBlur)="completarEmail()"
         ></ion-input>
       </ion-item>
+      <ion-note class="ayuda" *ngIf="isEditMode && !esAdmin">Solo un administrador puede cambiar el correo.</ion-note>
+      <ion-note class="ayuda" *ngIf="emailAnterior">Correo anterior: {{ emailAnterior }} (pasó a otra persona).</ion-note>
       <ion-note color="danger" *ngIf="usuarioForm.get('email')?.invalid && usuarioForm.get('email')?.touched">
-        Email inválido
+        {{ errorEmail }}
       </ion-note>
 
-      <ion-item>
-        <ion-input
-          label="Contraseña"
-          labelPlacement="floating"
-          formControlName="password"
-          type="password"
-          [placeholder]="isEditMode ? 'Dejar en blanco para mantener actual' : 'Mínimo 6 caracteres'"
-        ></ion-input>
+      <!-- Corporativo: entra con Microsoft. Otro dominio: contraseña temporal que debe cambiar. -->
+      <ion-item *ngIf="esCorporativoActual" lines="none">
+        <ion-label class="ion-text-wrap">
+          <p>Con correo &#64;{{ dominio }} entra con su cuenta de Microsoft: no necesita contraseña.</p>
+        </ion-label>
       </ion-item>
-      <ion-note color="danger" *ngIf="usuarioForm.get('password')?.invalid && usuarioForm.get('password')?.touched">
-        {{ isEditMode ? 'Mínimo 6 caracteres' : 'La contraseña es requerida (mínimo 6 caracteres)' }}
-      </ion-note>
+      <ng-container *ngIf="!esCorporativoActual">
+        <ion-item>
+          <ion-input
+            label="Contraseña temporal"
+            labelPlacement="floating"
+            formControlName="password"
+            type="password"
+            [placeholder]="isEditMode ? 'Vacía: no se cambia' : 'Vacía: se genera y se envía por correo'"
+          ></ion-input>
+        </ion-item>
+        <ion-note class="ayuda">Al entrar le pedirá cambiarla.</ion-note>
+        <ion-note color="danger" *ngIf="usuarioForm.get('password')?.invalid && usuarioForm.get('password')?.touched">
+          Mínimo 6 caracteres
+        </ion-note>
+        <ion-item *ngIf="isEditMode" lines="none">
+          <ion-label class="ion-text-wrap" *ngIf="debeCambiarClave"><p>Aún no cambia su contraseña temporal.</p></ion-label>
+          <ion-button slot="end" fill="outline" size="small" (click)="enviarClaveTemporal()" [disabled]="isLoading">
+            Enviar contraseña temporal
+          </ion-button>
+        </ion-item>
+      </ng-container>
 
       <ion-item>
         <ion-select

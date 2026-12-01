@@ -65,6 +65,10 @@ public static class ComandoAdministrador
         }
         usuario.Password = Privilegios.HashClave(clave);
         usuario.Activo = true;
+        // Es la cuenta de emergencia: puede entrar con contraseña aunque su correo sea corporativo
+        // (cada ingreso se avisa a los responsables del sistema).
+        usuario.Emergencia = true;
+        usuario.DebeCambiarClave = false;
         if (usuario.UserRoles.All(r => r.RoleId != rol.Id))
             usuario.UserRoles.Add(new UserRole { RoleId = rol.Id });
 

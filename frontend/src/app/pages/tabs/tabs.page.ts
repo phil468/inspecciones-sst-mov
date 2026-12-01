@@ -1,4 +1,4 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { AfterViewInit, Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, OnDestroy, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
@@ -45,7 +45,9 @@ import {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [CommonModule, IonIcon, IonTabBar, IonTabButton, IonTabs, SelectorZonaComponent],
 })
-export class TabsPage {
+export class TabsPage implements AfterViewInit, OnDestroy {
+  @ViewChild('panel') private panel?: ElementRef<HTMLElement>;
+  @ViewChild('backdrop') private backdrop?: ElementRef<HTMLElement>;
   isMenuOpen = false;
   userName = '';
   currentUrl = '';
@@ -87,6 +89,18 @@ export class TabsPage {
         takeUntilDestroyed(),
       )
       .subscribe(() => (this.currentUrl = this.router.url));
+  }
+
+  /**
+   * El menú se cuelga de <body>: dentro de la página de Ionic (que usa «contain») Chrome a veces no
+   * lo repintaba al abrirlo y solo aparecía al cambiar el tamaño de la ventana.
+   */
+  ngAfterViewInit() {
+    for (const el of [this.backdrop, this.panel]) if (el) document.body.appendChild(el.nativeElement);
+  }
+
+  ngOnDestroy() {
+    for (const el of [this.backdrop, this.panel]) el?.nativeElement.remove();
   }
 
   loadUserInfo() {

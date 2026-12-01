@@ -64,6 +64,87 @@ public static class PlantillaCorreo
         return mensaje;
     }
 
+    /// <summary>
+    /// Correo con la contraseña temporal (usuarios de otros dominios), con el mismo diseño que los avisos
+    /// de inspección. <paramref name="reenvio"/>: un administrador generó una nueva; si no, es su primer acceso.
+    /// </summary>
+    public static MimeMessage CrearAcceso(string para, string nombre, string usuario, string clave, string frontendUrl,
+        bool reenvio, string remitenteCorreo, string remitenteNombre)
+    {
+        var cuerpo = new BodyBuilder();
+        var logo = cuerpo.LinkedResources.Add("logo-movitecnica.png", Logo.Value, new ContentType("image", "png"));
+        logo.ContentId = MimeUtils.GenerateMessageId();
+        cuerpo.HtmlBody = HtmlAcceso(nombre, usuario, clave, frontendUrl, reenvio, logo.ContentId);
+        cuerpo.TextBody = $"Hola {nombre}:\n\n"
+            + (reenvio ? "Se generó una nueva contraseña temporal para tu acceso a Inspecciones SST.\n\n"
+                       : "Se creó tu acceso a Inspecciones SST, donde recibirás y atenderás los hallazgos que te asignen.\n\n")
+            + $"Usuario: {usuario}\nContraseña temporal: {clave}\n\nAl entrar te pedirá cambiarla.\n\n{frontendUrl.TrimEnd('/')}/login\n";
+
+        var mensaje = new MimeMessage();
+        mensaje.From.Add(new MailboxAddress(remitenteNombre, remitenteCorreo));
+        mensaje.To.Add(MailboxAddress.Parse(para));
+        mensaje.Subject = reenvio ? "[Inspecciones SST] Tu nueva contraseña temporal" : "[Inspecciones SST] Tu acceso al sistema";
+        mensaje.Body = cuerpo.ToMessageBody();
+        return mensaje;
+    }
+
+    public static string HtmlAcceso(string nombre, string usuario, string clave, string frontendUrl, bool reenvio, string cidLogo)
+    {
+        var enlace = $"{frontendUrl.TrimEnd('/')}/login";
+        var titulo = reenvio ? "Nueva contraseña temporal" : "Tu acceso al sistema";
+        var intro = reenvio
+            ? "Se generó una nueva contraseña temporal para tu acceso al <strong>Sistema de Inspecciones SST</strong>. La anterior ya no funciona."
+            : "Se creó tu acceso al <strong>Sistema de Inspecciones SST</strong> de Movitécnica, donde recibirás y atenderás los hallazgos de seguridad que te asignen.";
+        return $$"""
+            <!DOCTYPE html>
+            <html lang="es">
+            <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light">
+            <title>{{titulo}}</title>
+            </head>
+            <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #11182A; background-color: #F5F6F9; margin: 0; padding: 0;">
+            <div style="max-width: 600px; margin: 20px auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);">
+            <div style="background-color: #11182A; padding: 20px; text-align: center;"><img src="cid:{{cidLogo}}" alt="Movitécnica" width="220" style="display: inline-block; width: 220px; max-width: 80%; height: auto; border: 0;"></div>
+            <div style="background-color: #82C633; color: #11182A; padding: 24px 20px; text-align: center;">
+            <div style="font-size: 44px; margin-bottom: 6px;">🔐</div>
+            <h1 style="margin: 0; font-size: 26px; font-weight: 600;">{{titulo}}</h1>
+            </div>
+            <div style="padding: 30px 20px;">
+            <p style="font-size: 18px; margin: 0 0 16px 0; color: #5A6172;">Hola <strong style="color: #11182A;">{{E(nombre)}}</strong>,</p>
+            <p style="margin: 0 0 20px 0;">{{intro}}</p>
+            <div style="background-color: #F5F6F9; border-left: 4px solid #FB7214; padding: 16px 18px; margin: 20px 0; border-radius: 4px;">
+            <h3 style="margin: 0 0 12px 0; color: #11182A; font-size: 16px;">🔑 Tus datos de ingreso</h3>
+            <p style="margin: 0 0 4px 0; font-size: 13px; color: #5A6172;">Usuario</p>
+            <p style="margin: 0 0 14px 0; font-size: 16px; font-weight: 600; word-break: break-all;">{{E(usuario)}}</p>
+            <p style="margin: 0 0 4px 0; font-size: 13px; color: #5A6172;">Contraseña temporal</p>
+            <p style="margin: 0;"><span style="display: inline-block; background: #ffffff; border: 1px dashed #D7D8DA; border-radius: 6px; padding: 8px 14px; font-family: Consolas, 'Courier New', monospace; font-size: 20px; font-weight: 700; letter-spacing: 2px; color: #11182A;">{{E(clave)}}</span></p>
+            </div>
+            <div style="background-color: #FFF4D6; color: #8F5A00; padding: 12px 16px; border-radius: 6px; font-size: 14px; margin: 20px 0;">
+            ⚠ Al entrar te pedirá <strong>cambiar esta contraseña</strong> por una tuya (mínimo 8 caracteres, con letras y números). No la compartas con nadie.
+            </div>
+            <div style="text-align: center; margin: 30px 0 10px 0; padding: 20px; background-color: #F5F6F9; border-radius: 8px;">
+            <p style="margin: 0 0 15px 0; color: #5A6172;">Ingresa al sistema con tu usuario y la contraseña temporal:</p>
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin: auto;">
+            <tr><td style="border-radius: 25px; background-color: #82C633;">
+            <a href="{{E(enlace)}}" style="background-color: #82C633; border-radius: 25px; color: #11182A; display: inline-block; font-family: sans-serif; font-size: 16px; font-weight: bold; line-height: 48px; text-align: center; text-decoration: none; width: 220px; -webkit-text-size-adjust: none;">Ingresar al sistema</a>
+            </td></tr>
+            </table>
+            <p style="margin: 14px 0 0 0; font-size: 12px; color: #5A6172; word-break: break-all;">{{E(enlace)}}</p>
+            </div>
+            </div>
+            <div style="background-color: #F5F6F9; padding: 20px; text-align: center; font-size: 12px; color: #5A6172;">
+            <p style="margin: 4px 0;"><strong>Movitécnica</strong> · Movemos la industria</p>
+            <p style="margin: 4px 0;">Este es un correo automático del Sistema de Inspecciones SST.</p>
+            <p style="margin: 4px 0;">Si no esperabas este correo, avisa al administrador del sistema.</p>
+            </div>
+            </div>
+            </body>
+            </html>
+            """;
+    }
+
     /// <summary>Escapa &lt; &gt; &amp; y comillas, pero deja las tildes y la ñ legibles.</summary>
     private static readonly HtmlEncoder Codificador = HtmlEncoder.Create(UnicodeRanges.All);
 

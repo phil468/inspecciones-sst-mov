@@ -265,17 +265,28 @@
             </ion-card-title>
           </ion-card-header>
           <ion-card-content>
-            <app-signature-pad
-              [initialData]="firmasInspectores[inspector.id!]?.firma_digital"
-              (signatureChange)="onFirmaChange(inspector.id!, $event)"
-            ></app-signature-pad>
-            <app-firma-guardada
-              [personalId]="inspector.id"
-              [firma]="firmasInspectores[inspector.id!]?.firma_digital"
-              [nombre]="getNombreCompleto(inspector)"
-              [propia]="esMiFicha(inspector.id)"
-              (usar)="onFirmaChange(inspector.id!, $event)"
-            ></app-firma-guardada>
+            <ng-container *ngIf="puedeFirmar(inspector.id); else firmaInspectorLectura">
+              <app-signature-pad
+                [initialData]="firmasInspectores[inspector.id!]?.firma_digital"
+                (signatureChange)="onFirmaChange(inspector.id!, $event)"
+              ></app-signature-pad>
+              <app-firma-guardada
+                [personalId]="inspector.id"
+                [firma]="firmasInspectores[inspector.id!]?.firma_digital"
+                [nombre]="getNombreCompleto(inspector)"
+                [propia]="esMiFicha(inspector.id)"
+                (usar)="onFirmaChange(inspector.id!, $event, 'guardada')"
+              ></app-firma-guardada>
+            </ng-container>
+            <ng-template #firmaInspectorLectura>
+              <div class="firma-lectura">
+                <img *ngIf="firmasInspectores[inspector.id!]?.firma_digital as firma; else sinFirmaInspector"
+                  [src]="firma" alt="Firma de {{ getNombreCompleto(inspector) }}" />
+                <ng-template #sinFirmaInspector>
+                  <ion-text color="medium"><small>Sin firma. Solo esta persona puede agregarla, entrando con su usuario.</small></ion-text>
+                </ng-template>
+              </div>
+            </ng-template>
             <p *ngIf="firmasInspectores[inspector.id!]?.fecha_firma" class="fecha-firma">
               <ion-text color="medium">
                 <small>Firmado: {{ fechaFirma(firmasInspectores[inspector.id!]?.fecha_firma) }}</small>
@@ -289,7 +300,7 @@
       <ion-list-header>
         <ion-label>Responsable del registro</ion-label>
       </ion-list-header>
-      <ion-item button (click)="elegirResponsableRegistro()" [disabled]="inspeccionCerrada && !!registro?.firma_digital">
+      <ion-item button (click)="elegirResponsableRegistro()" [disabled]="inspeccionCerrada">
         <ion-icon slot="start" name="document-text-outline" color="primary"></ion-icon>
         <ion-label class="ion-text-wrap">
           <h2>{{ personaRegistro ? getNombreCompleto(personaRegistro) : (registro ? 'Persona #' + registro.personal_id : 'Seleccionar responsable del registro') }}</h2>
@@ -299,17 +310,27 @@
       </ion-item>
       <ion-card *ngIf="registro" class="firma-card">
         <ion-card-content>
-          <app-signature-pad
-            [initialData]="registro.firma_digital"
-            (signatureChange)="onFirmaRegistro($event)"
-          ></app-signature-pad>
-          <app-firma-guardada
-            [personalId]="registro.personal_id"
-            [firma]="registro.firma_digital"
-            [nombre]="personaRegistro ? getNombreCompleto(personaRegistro) : ''"
-            [propia]="esMiFicha(registro.personal_id)"
-            (usar)="onFirmaRegistro($event)"
-          ></app-firma-guardada>
+          <ng-container *ngIf="puedeFirmarRegistro; else firmaRegistroLectura">
+            <app-signature-pad
+              [initialData]="registro.firma_digital"
+              (signatureChange)="onFirmaRegistro($event)"
+            ></app-signature-pad>
+            <app-firma-guardada
+              [personalId]="registro.personal_id"
+              [firma]="registro.firma_digital"
+              [nombre]="personaRegistro ? getNombreCompleto(personaRegistro) : ''"
+              [propia]="esMiFicha(registro.personal_id)"
+              (usar)="onFirmaRegistro($event, 'guardada')"
+            ></app-firma-guardada>
+          </ng-container>
+          <ng-template #firmaRegistroLectura>
+            <div class="firma-lectura">
+              <img *ngIf="registro.firma_digital; else sinFirmaRegistro" [src]="registro.firma_digital" alt="Firma del responsable del registro" />
+              <ng-template #sinFirmaRegistro>
+                <ion-text color="medium"><small>Sin firma. Solo esta persona puede agregarla, entrando con su usuario.</small></ion-text>
+              </ng-template>
+            </div>
+          </ng-template>
           <p *ngIf="registro.fecha_firma" class="fecha-firma">
             <ion-text color="medium"><small>Firmado: {{ fechaFirma(registro.fecha_firma) }}</small></ion-text>
           </p>
@@ -325,7 +346,7 @@
         <ion-icon name="lock-closed-outline" slot="start" color="success"></ion-icon>
         <ion-label class="ion-text-wrap">
           <ion-text color="success">
-            <small>Inspección cerrada: todos sus hallazgos están cerrados. Solo puedes agregar las firmas que falten; para otros cambios, pide ayuda a un administrador.</small>
+            <small>Inspección cerrada: todos sus hallazgos están cerrados. Solo puedes agregar tu firma si aún no firmaste; para otros cambios, pide ayuda a un administrador.</small>
           </ion-text>
         </ion-label>
       </ion-item>

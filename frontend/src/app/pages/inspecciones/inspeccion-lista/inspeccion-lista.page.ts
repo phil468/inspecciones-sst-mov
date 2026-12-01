@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { estadoVisible } from '../../../models/estados-hallazgo';
 import { formatoFecha, formatoFechaHora } from '../../../models/zona-horaria';
+import { AvisosInspeccionComponent } from '../../../components/avisos-inspeccion/avisos-inspeccion.component';
 import { CampoBuscableComponent, OpcionBuscable } from '../../../components/campo-buscable/campo-buscable.component';
 import { SelectorZonaComponent } from '../../../components/selector-zona/selector-zona.component';
 import { Directory, Filesystem } from '@capacitor/filesystem';
@@ -70,6 +71,7 @@ import {
   alertCircleOutline,
   timeOutline,
 } from 'ionicons/icons';
+import { normalizarBusqueda } from '../../../services/directorio.service';
 
 @Component({
   selector: 'app-inspeccion-lista',
@@ -416,16 +418,18 @@ export class InspeccionListaPage implements OnInit {
   }
 
   filterInspecciones(resetScroll: boolean = true) {
-    const term = this.searchTerm.toLowerCase().trim();
+    const term = normalizarBusqueda(this.searchTerm);
 
     this.inspeccionesFiltradas = this.inspecciones.filter((inspeccion) => {
       const matchesTerm =
         !term ||
-        inspeccion.empresa?.name?.toLowerCase().includes(term) ||
-        inspeccion.area?.name?.toLowerCase().includes(term) ||
-        inspeccion.zona_inspeccionada?.toLowerCase().includes(term) ||
-        inspeccion.numero_registro?.toLowerCase().includes(term) ||
-        inspeccion.tipo_inspeccion?.toLowerCase().includes(term);
+        [
+          inspeccion.empresa?.name,
+          inspeccion.area?.name,
+          inspeccion.zona_inspeccionada,
+          inspeccion.numero_registro,
+          inspeccion.tipo_inspeccion,
+        ].some((c) => normalizarBusqueda(c).includes(term));
       const matchesSede =
         this.sedeFilter === 'all' ||
         Number(inspeccion.fundo_id) === Number(this.sedeFilter);
@@ -619,27 +623,12 @@ export class InspeccionListaPage implements OnInit {
       return;
     }
 
-    const alert = await this.alertController.create({
-      header: 'Enviar Notificaciones',
-      message:
-        '¿Deseas enviar notificaciones por correo a todo el personal asignado en esta inspección?',
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Enviar',
-          handler: async () => {
-            // Ejecutar en segundo plano sin bloquear el cierre del alert
-            await this.enviarNotificacionesConfirmado(inspeccion);
-            return true; // Cierra el alert inmediatamente
-          },
-        },
-      ],
+    // Historial de avisos (a quién, a qué correo, puesto, rol, hora) y botón para enviarlos.
+    const modal = await this.modalController.create({
+      component: AvisosInspeccionComponent,
+      componentProps: { localId: inspeccion.local_id },
     });
-
-    await alert.present();
+    await modal.present();
   }
 
   async undoDeleteInspeccion(inspeccion: Inspeccion) {
@@ -651,36 +640,6 @@ export class InspeccionListaPage implements OnInit {
     } catch (error) {
       console.error('Error al deshacer eliminación:', error);
       await this.showToast('No se pudo deshacer eliminación', 'danger');
-    }
-  }
-
-  private async enviarNotificacionesConfirmado(inspeccion: Inspeccion) {
-    console.log('Enviando notificaciones para inspección ID:', inspeccion.id);
-
-    const loading = await this.loadingController.create({
-      message: 'Enviando notificaciones...',
-    });
-    await loading.present();
-
-    try {
-      const response: any = await this.inspeccionService.enviarNotificaciones(
-        inspeccion.local_id!,
-      );
-
-      await loading.dismiss();
-
-      if (response.success) {
-        await this.showToast(
-          response.message || 'Notificaciones enviadas con éxito',
-          'success',
-        );
-      } else {
-        await this.showToast('Error al enviar notificaciones', 'danger');
-      }
-    } catch (error) {
-      console.error('Error al enviar notificaciones:', error);
-      await loading.dismiss();
-      await this.showToast('Error al enviar notificaciones', 'danger');
     }
   }
 

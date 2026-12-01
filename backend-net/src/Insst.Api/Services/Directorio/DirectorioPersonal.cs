@@ -29,6 +29,25 @@ public class OpcionesDirectorio
     public int MinutosEntreCesados { get; set; } = 60;
     /// <summary>Cada cuántas horas se importan al catálogo las sedes y áreas nuevas del directorio. 0 = nunca.</summary>
     public int HorasEntreImportaciones { get; set; } = 24;
+
+    /// <summary>Áreas del directorio cuyo personal es inspector (se compara sin tildes ni mayúsculas).</summary>
+    public string[] AreasInspectoras { get; set; } = ["SSOMAC"];
+
+    /// <summary>Dominio de los correos corporativos: solo esos se toman del directorio y abren cuentas solas.</summary>
+    public string DominioCorporativo { get; set; } = "movitecnica.com.pe";
+
+    public bool EsAreaInspectora(string? area)
+    {
+        var a = TextoBusqueda.Normalizar(area);
+        return a.Length > 0 && AreasInspectoras.Any(x => TextoBusqueda.Normalizar(x) == a);
+    }
+
+    public bool EsCorreoCorporativo(string? correo) =>
+        !string.IsNullOrWhiteSpace(correo)
+        && correo.Trim().EndsWith("@" + DominioCorporativo.TrimStart('@'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>El correo del directorio, solo si es corporativo (en minúsculas y sin espacios).</summary>
+    public string? CorreoCorporativo(string? correo) => EsCorreoCorporativo(correo) ? correo!.Trim().ToLowerInvariant() : null;
     public int SegundosConsulta { get; set; } = 30;
 }
 
@@ -238,13 +257,24 @@ public sealed class SincronizacionCesados(
             p.FechaCese = fila.FechaCese ?? DateOnly.FromDateTime(DateTime.UtcNow);
             marcados++;
         }
+        var usuarios = 0;
         if (marcados > 0)
         {
             await db.SaveChangesAsync(ct);
             log.LogInformation("Directorio: {Cantidad} persona(s) marcada(s) como cesada(s)", marcados);
         }
+        // Sus usuarios quedan inactivos (también los de quienes cesaron antes y siguen con usuario activo).
+        var cesadosConUsuario = await db.Users.Where(u => u.Activo && u.PersonalId != null && u.Personal!.Cesado == 1)
+            .Select(u => u.PersonalId!.Value).Distinct().ToListAsync(ct);
+        if (cesadosConUsuario.Count > 0)
+        {
+            usuarios = (await CuentasUsuario.InactivarDePersonalAsync(db, cesadosConUsuario,
+                scope.ServiceProvider.GetService<IAvisosEnVivo>(), ct)).Count;
+            log.LogInformation("Directorio: {Cantidad} usuario(s) de personal cesado inactivado(s)", usuarios);
+        }
         registro?.Registrar(Salud.RegistroTareas.Cesados, true,
-            $"{datos.Vigentes.Count} personas vigentes leídas; {marcados} marcada(s) como cesada(s) en la app.");
+            $"{datos.Vigentes.Count} personas vigentes leídas; {marcados} marcada(s) como cesada(s) en la app"
+            + (usuarios > 0 ? $"; {usuarios} usuario(s) inactivado(s)." : "."));
         return marcados;
     }
 }

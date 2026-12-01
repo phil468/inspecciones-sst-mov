@@ -137,3 +137,21 @@ ion-note[slot="end"] small {
   color: var(--ion-color-medium);
   font-style: italic;
 }
+
+/* Firma de solo lectura (inspección cerrada). */
+.firma-lectura {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  padding: 8px;
+  border: 1px dashed var(--ion-color-step-300, #c8ccd4);
+  border-radius: 8px;
+  background: #fff;
+
+  img {
+    max-width: 100%;
+    max-height: 160px;
+    object-fit: contain;
+  }
+}

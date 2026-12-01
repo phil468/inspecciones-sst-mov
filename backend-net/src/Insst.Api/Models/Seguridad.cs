@@ -18,6 +18,14 @@ public class User : IAuditable
     /// <summary>Hash bcrypt heredado de Laravel; se seguirá validando en C#.</summary>
     [MaxLength(255)] public string Password { get; set; } = string.Empty;
     [MaxLength(100)] public string? RememberToken { get; set; }
+    /// <summary>Correo que tenía antes de pasar a otra persona (el reemplazo de un cesado). Su historial sigue aquí.</summary>
+    [MaxLength(255)] public string? EmailAnterior { get; set; }
+    /// <summary>Contraseña temporal (usuarios de otros dominios): debe cambiarla al entrar.</summary>
+    public bool DebeCambiarClave { get; set; }
+    /// <summary>Cuenta de emergencia: puede entrar con contraseña aunque su correo sea corporativo.</summary>
+    public bool Emergencia { get; set; }
+    /// <summary>Cuándo se desactivó: se aceptan las inspecciones que registró antes, sin conexión.</summary>
+    public DateTime? InactivadoAt { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 

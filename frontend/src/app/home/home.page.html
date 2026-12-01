@@ -21,6 +21,15 @@
     </ion-toolbar>
   </ion-header>
 
+  <!-- Inspector sin firma registrada -->
+  <ion-card *ngIf="pedirFirma" color="warning" class="tarjeta-firma">
+    <ion-card-content>
+      <strong>Registra tu firma</strong>
+      <p>Como inspector, guarda tu firma una vez (dibujada o en imagen PNG/JPG) para colocarla en tus inspecciones.</p>
+      <ion-button size="small" fill="solid" color="dark" (click)="router.navigate(['/mi-firma'])">Ir a Mi firma</ion-button>
+    </ion-card-content>
+  </ion-card>
+
   <!-- Descarga de la app Android (solo en la web, si hay un APK publicado) -->
   <ion-card *ngIf="apk" class="tarjeta-apk">
     <ion-card-content>
