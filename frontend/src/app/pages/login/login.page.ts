@@ -8,6 +8,7 @@ import { AuthService } from '../../services/auth.service';
 import { SyncService } from '../../services/sync.service';
 import { ActualizacionAppService } from '../../services/actualizacion-app.service';
 import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { addIcons } from 'ionicons';
 import {
   leafOutline,
@@ -145,8 +146,17 @@ export class LoginPage implements OnInit {
       const response = await this.authService.getMicrosoftLoginUrl(returnUrl);
 
       if (response.success && response.redirect_url) {
-        // Redirigir a Microsoft OAuth
-        window.location.href = response.redirect_url;
+        if (Capacitor.isNativePlatform()) {
+          // En el APK: pestaña de Chrome dentro de la app; al terminar, el servidor vuelve a la app
+          // (ver AppComponent) y la pestaña se cierra. Si el usuario la cierra antes, se reactiva el botón.
+          const fin = await Browser.addListener('browserFinished', () => {
+            this.loading = false;
+            void fin.remove();
+          });
+          await Browser.open({ url: response.redirect_url });
+        } else {
+          window.location.href = response.redirect_url;
+        }
       } else {
         console.error('Error al obtener URL de login');
         this.showToast('Error al conectar con Microsoft', 'danger');

@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { Router } from '@angular/router';
 import { User, AuthResponse } from '../models';
@@ -65,10 +66,11 @@ export class AuthService {
    * Obtener URL de login con Microsoft
    */
   async getMicrosoftLoginUrl(returnUrl?: string): Promise<any> {
-    const endpoint = returnUrl
-      ? `/auth/microsoft?returnUrl=${encodeURIComponent(returnUrl)}`
-      : '/auth/microsoft';
-    return this.apiService.get(endpoint);
+    const parametros: string[] = [];
+    if (returnUrl) parametros.push(`returnUrl=${encodeURIComponent(returnUrl)}`);
+    // En el APK, Microsoft vuelve a la app (enlace propio) y no a la web.
+    if (Capacitor.isNativePlatform()) parametros.push('app=android');
+    return this.apiService.get('/auth/microsoft' + (parametros.length ? '?' + parametros.join('&') : ''));
   }
 
   /**

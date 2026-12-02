@@ -44,6 +44,8 @@ export class HomePage {
   /** Es inspector y aún no registró su firma. */
   pedirFirma = false;
   urlApk = '';
+  /** En el APK: versión más nueva publicada (tarjeta «Actualizar», aunque se haya pospuesto el aviso). */
+  nuevaVersion: VersionAndroid | null = null;
 
   constructor(
     public router: Router,
@@ -65,11 +67,17 @@ export class HomePage {
     });
   }
 
+  actualizarApp() {
+    if (this.nuevaVersion) this.actualizacion.descargar(this.nuevaVersion);
+  }
+
   ionViewWillEnter() {
     this.loadUserData();
     // Al personal inspector se le pide registrar su firma (el resto firma en la inspección).
     void this.firmaGuardada.obtener().then((f) => (this.pedirFirma = !!f?.es_inspector && !f?.tiene));
-    if (!Capacitor.isNativePlatform() && !this.apk) {
+    if (Capacitor.isNativePlatform()) {
+      void this.actualizacion.nuevaDisponible().then((v) => (this.nuevaVersion = v));
+    } else if (!this.apk) {
       void this.actualizacion.publicada().then((v) => {
         this.apk = v;
         this.urlApk = v ? this.actualizacion.urlCompleta(v) : '';

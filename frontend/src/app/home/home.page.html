@@ -44,6 +44,20 @@
     </ion-card-content>
   </ion-card>
 
+  <!-- En el APK: hay una versión más nueva (se ve aunque el aviso se haya pospuesto) -->
+  <ion-card *ngIf="nuevaVersion" class="tarjeta-apk">
+    <ion-card-content>
+      <div class="apk">
+        <ion-icon name="logo-android" color="success"></ion-icon>
+        <div>
+          <strong>Nueva versión {{ nuevaVersion.version || nuevaVersion.codigo }} disponible</strong>
+          <p>Sincroniza antes de actualizar. Al descargarla, abre el archivo y confirma la instalación.</p>
+        </div>
+        <ion-button size="small" (click)="actualizarApp()">Actualizar</ion-button>
+      </div>
+    </ion-card-content>
+  </ion-card>
+
   <!-- Salud del sistema (solo administradores) -->
   <app-salud-sistema></app-salud-sistema>
 

@@ -1,4 +1,4 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { IonicModule } from '@ionic/angular';
 import { AlertController } from '@ionic/angular/standalone';
@@ -10,6 +10,13 @@ import { AvisosEnVivoService } from './services/avisos-en-vivo.service';
 import { ActualizacionAppService } from './services/actualizacion-app.service';
 import { FirmaGuardadaService } from './services/firma-guardada.service';
 import { NetworkService } from './services/network.service';
+import { Router } from '@angular/router';
+import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
+
+/** Enlace propio de la app: el servidor vuelve aquí al terminar el ingreso con Microsoft. */
+const ENLACE_APP = 'pe.movitecnica.inspeccionessst://';
 
 @Component({
   selector: 'app-root',
@@ -29,7 +36,27 @@ export class AppComponent implements OnInit {
     private actualizacion: ActualizacionAppService,
     private firmaGuardada: FirmaGuardadaService,
     private network: NetworkService,
-  ) {}
+    private router: Router,
+    private zone: NgZone,
+  ) {
+    this.escucharRegresoMicrosoft();
+  }
+
+  /**
+   * En el APK, el ingreso con Microsoft se hace en una pestaña de Chrome y el servidor vuelve con
+   * pe.movitecnica.inspeccionessst://auth/callback?session=… (o ://login?error=…): se cierra la
+   * pestaña y se sigue en la página equivalente de la app.
+   */
+  private escucharRegresoMicrosoft(): void {
+    if (!Capacitor.isNativePlatform()) return;
+    void App.addListener('appUrlOpen', ({ url }) => {
+      if (!url?.startsWith(ENLACE_APP)) return;
+      const ruta = '/' + url.slice(ENLACE_APP.length).replace(/^\/+/, '');
+      if (!ruta.startsWith('/auth/callback') && !ruta.startsWith('/login')) return;
+      void Browser.close().catch(() => undefined);
+      this.zone.run(() => void this.router.navigateByUrl(ruta, { replaceUrl: true }));
+    });
+  }
 
   async ngOnInit() {
     // Verificar que la base de datos esté accesible

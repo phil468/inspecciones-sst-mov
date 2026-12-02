@@ -309,3 +309,7 @@ else {
         Aviso "  - o pon stdoutLogEnabled=""true"" en $Destino\web.config y mira la carpeta logs"
     }
 }
+
+# El código de salida no debe quedar con el de robocopy (1-7 = copió bien): 0 = publicado y la API
+# responde; 2 = publicado, pero no se pudo comprobar desde este equipo. Los fallos ya cortaron antes.
+if ($bien) { exit 0 } else { exit 2 }

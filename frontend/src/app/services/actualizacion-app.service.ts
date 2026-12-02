@@ -45,6 +45,22 @@ export class ActualizacionAppService {
     return /^https?:/i.test(v.url) ? v.url : `${base}${v.url}`;
   }
 
+  /**
+   * En el APK: la versión publicada si es más nueva que la instalada (o null). Sirve para la tarjeta
+   * de Inicio, que se ve aunque el aviso se haya pospuesto con «Más tarde».
+   */
+  async nuevaDisponible(): Promise<VersionAndroid | null> {
+    if (!Capacitor.isNativePlatform()) return null;
+    const [info, publicada] = await Promise.all([App.getInfo().catch(() => null), this.publicada()]);
+    const instalada = Number(info?.build ?? 0);
+    return publicada?.codigo && instalada && publicada.codigo > instalada ? publicada : null;
+  }
+
+  /** Descarga el APK con el navegador del teléfono (Android pide confirmar la instalación). */
+  descargar(v: VersionAndroid): void {
+    window.open(this.urlCompleta(v), '_system');
+  }
+
   /** Una vez por sesión, al abrir la app Android. */
   async revisar(): Promise<void> {
     if (this.revisada || !Capacitor.isNativePlatform()) return;
@@ -75,7 +91,7 @@ export class ActualizacionAppService {
     const { role } = await a.onDidDismiss();
     if (role === 'confirm') {
       // Una dirección externa la abre el navegador del teléfono, que descarga el APK.
-      window.open(this.urlCompleta(publicada), '_system');
+      this.descargar(publicada);
     } else {
       try {
         localStorage.setItem(CLAVE_POSPUESTA, JSON.stringify({ codigo: publicada.codigo, cuando: Date.now() }));

@@ -79,9 +79,12 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
     }
 
     /// <summary>Pide la dirección de Microsoft y devuelve el state que viaja en ella.</summary>
-    private async Task<string> Iniciar(string? returnUrl = null)
+    private async Task<string> Iniciar(string? returnUrl = null, string? app = null)
     {
-        var url = "/api/v1/auth/microsoft" + (returnUrl is null ? "" : "?returnUrl=" + Uri.EscapeDataString(returnUrl));
+        var parametros = new List<string>();
+        if (returnUrl is not null) parametros.Add("returnUrl=" + Uri.EscapeDataString(returnUrl));
+        if (app is not null) parametros.Add("app=" + Uri.EscapeDataString(app));
+        var url = "/api/v1/auth/microsoft" + (parametros.Count == 0 ? "" : "?" + string.Join('&', parametros));
         var json = await _client.GetFromJsonAsync<JsonElement>(url);
         Assert.True(json.GetProperty("success").GetBoolean());
         var destino = new Uri(json.GetProperty("redirect_url").GetString()!);
@@ -171,6 +174,27 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
 
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/v1/auth/session?session={Uri.EscapeDataString(sesion)}")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.GetAsync("/api/v1/auth/session")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Desde_la_app_Android_vuelve_al_enlace_de_la_app()
+    {
+        await ConPersonal("movil@empresa.test", "Persona Movil");
+        var destino = await Volver(await Iniciar(app: "android"), Codigo("oid-movil", "movil@empresa.test"));
+        Assert.Equal("pe.movitecnica.inspeccionessst", destino.Scheme);
+        Assert.Equal("pe.movitecnica.inspeccionessst://auth/callback", destino.GetLeftPart(UriPartial.Path));
+        var sesion = Parametro(destino, "session")!;
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/v1/auth/session?session={Uri.EscapeDataString(sesion)}")).StatusCode);
+
+        // Los errores también vuelven a la app.
+        var error = await Volver(await Iniciar(app: "android"), Codigo("oid-sin-ficha", "nadie@empresa.test"));
+        Assert.Equal("pe.movitecnica.inspeccionessst", error.Scheme);
+        Assert.Equal("login", error.Host);
+        Assert.Equal("sin_personal", Parametro(error, "error"));
+
+        // Cualquier otro valor de «app» vuelve a la web.
+        var web = await Volver(await Iniciar(app: "https://malo.test"), Codigo("oid-movil", "movil@empresa.test"));
+        Assert.Equal(ApiMicrosoftFactory.App + "/auth/callback", web.GetLeftPart(UriPartial.Path));
     }
 
     [Fact]

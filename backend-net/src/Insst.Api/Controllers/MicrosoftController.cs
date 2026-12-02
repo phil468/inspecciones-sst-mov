@@ -47,11 +47,18 @@ public class MicrosoftController(
 
     private readonly OpcionesMicrosoft _o = opciones.Value;
 
-    private record DatosState(string Verificador, string Nonce, string? ReturnUrl);
+    /// <summary>
+    /// Enlace propio de la app Android (registrado en su AndroidManifest): al terminar el ingreso desde
+    /// la app, Microsoft vuelve a la app y no a la web. Es fijo: el cliente no elige el destino.
+    /// </summary>
+    public const string EnlaceApp = "pe.movitecnica.inspeccionessst://";
+
+    /// <param name="Android">El ingreso empezó en la app Android: se vuelve a ella con <see cref="EnlaceApp"/>.</param>
+    private record DatosState(string Verificador, string Nonce, string? ReturnUrl, bool Android = false);
     private record DatosSesion(long UserId, string Token);
 
     [HttpGet("microsoft")]
-    public async Task<IActionResult> Redirigir([FromQuery] string? returnUrl, CancellationToken ct)
+    public async Task<IActionResult> Redirigir([FromQuery] string? returnUrl, [FromQuery] string? app, CancellationToken ct)
     {
         if (!_o.Configurado) return NoConfigurado();
 
@@ -60,7 +67,8 @@ public class MicrosoftController(
         var verificador = Base64Url.Aleatorio();
         var desafio = Base64Url.Codificar(SHA256.HashData(Encoding.ASCII.GetBytes(verificador)));
 
-        await Guardar("ms_state:" + state, new DatosState(verificador, nonce, ReturnUrlSegura(returnUrl)), VidaState, ct);
+        var android = string.Equals(app, "android", StringComparison.OrdinalIgnoreCase);
+        await Guardar("ms_state:" + state, new DatosState(verificador, nonce, ReturnUrlSegura(returnUrl), android), VidaState, ct);
         return Ok(new { success = true, redirect_url = cliente.UrlAutorizacion(state, nonce, desafio) });
     }
 
@@ -80,7 +88,7 @@ public class MicrosoftController(
         if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
         {
             log.LogInformation("Microsoft no completó el inicio de sesión ({Error}).", error ?? "sin código");
-            return VolverConError("error_autenticacion");
+            return VolverConError("error_autenticacion", datos.Android);
         }
 
         IdentidadMicrosoft identidad;
@@ -91,18 +99,18 @@ public class MicrosoftController(
         catch (Exception e) when (e is ErrorMicrosoft or HttpRequestException or TaskCanceledException or JsonException)
         {
             log.LogWarning("No se pudo validar la respuesta de Microsoft: {Motivo}", e.Message);
-            return VolverConError("error_autenticacion");
+            return VolverConError("error_autenticacion", datos.Android);
         }
 
         var (user, motivo) = await ResolverUsuarioAsync(identidad, ct);
-        if (user is null) return VolverConError(motivo!);
-        if (!user.Activo) return VolverConError("usuario_inactivo");
+        if (user is null) return VolverConError(motivo!, datos.Android);
+        if (!user.Activo) return VolverConError("usuario_inactivo", datos.Android);
 
         var token = await tokens.CrearAsync(user, ct);
         var clave = Base64Url.Aleatorio();
         await Guardar("ms_sesion:" + clave, new DatosSesion(user.Id, token), VidaSesion, ct);
 
-        var destino = $"{_o.FrontendUrl.TrimEnd('/')}/auth/callback?session={Uri.EscapeDataString(clave)}";
+        var destino = $"{Origen(datos.Android)}auth/callback?session={Uri.EscapeDataString(clave)}";
         if (datos.ReturnUrl is not null) destino += "&returnUrl=" + Uri.EscapeDataString(datos.ReturnUrl);
         return Redirect(destino);
     }
@@ -205,8 +213,11 @@ public class MicrosoftController(
             ? url : null;
     }
 
-    private RedirectResult VolverConError(string codigo) =>
-        Redirect($"{_o.FrontendUrl.TrimEnd('/')}/login?error={codigo}");
+    /// <summary>A dónde se vuelve: la app Android o la web (siempre termina en "/").</summary>
+    private string Origen(bool android) => android ? EnlaceApp : _o.FrontendUrl.TrimEnd('/') + "/";
+
+    private RedirectResult VolverConError(string codigo, bool android = false) =>
+        Redirect($"{Origen(android)}login?error={codigo}");
 
     private ObjectResult NoConfigurado() => StatusCode(StatusCodes.Status501NotImplemented, new
     {
