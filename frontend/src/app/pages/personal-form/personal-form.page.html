@@ -34,6 +34,60 @@
     </ion-card-content>
   </ion-card>
 
+  <!-- Acceso al sistema: estado de su usuario y envío de la contraseña temporal (otros dominios) -->
+  <ion-card *ngIf="personal && acceso" class="acceso-card">
+    <ion-card-header>
+      <ion-card-title>Acceso al sistema</ion-card-title>
+    </ion-card-header>
+    <ion-card-content>
+      <ion-badge [color]="colorAcceso[acceso.estado]">{{ etiquetaAcceso[acceso.estado] }}</ion-badge>
+      <p class="acceso-detalle" [ngSwitch]="acceso.estado">
+        <span *ngSwitchCase="'sin_correo'">Agrega un correo para darle acceso.</span>
+        <span *ngSwitchCase="'microsoft'">Entra con su cuenta de Microsoft; no usa contraseña.</span>
+        <span *ngSwitchCase="'sin_acceso'">Tiene correo pero aún no tiene usuario para entrar.</span>
+        <span *ngSwitchCase="'pendiente'">Su usuario ({{ acceso.email }}) aún no tiene contraseña propia.</span>
+        <span *ngSwitchCase="'con_acceso'">Usuario {{ acceso.email }}<span *ngIf="acceso.roles.length"> · {{ acceso.roles.join(', ') }}</span></span>
+      </p>
+      <ng-container *ngIf="puedeGestionarAcceso && !personal.cesado">
+        <ion-button *ngIf="acceso.estado === 'sin_acceso'" size="small" (click)="enviarAcceso()" [disabled]="enviandoAcceso">
+          <ion-icon slot="start" name="mail-outline"></ion-icon>
+          Dar acceso y enviar contraseña
+        </ion-button>
+        <ion-button *ngIf="acceso.estado === 'pendiente'" size="small" fill="outline" (click)="enviarAcceso()" [disabled]="enviandoAcceso">
+          <ion-icon slot="start" name="mail-outline"></ion-icon>
+          Reenviar contraseña temporal
+        </ion-button>
+      </ng-container>
+      <ion-button *ngIf="acceso.usuario_id && puedeVerUsuarios" size="small" fill="clear" (click)="verUsuario()">
+        Ver usuario
+      </ion-button>
+    </ion-card-content>
+  </ion-card>
+
+  <!-- Cesado con hallazgos abiertos: pasarlos a quien lo reemplaza -->
+  <ion-card *ngIf="personal && pendientes" class="acceso-card">
+    <ion-card-header>
+      <ion-card-title>Pendientes</ion-card-title>
+    </ion-card-header>
+    <ion-card-content>
+      <p class="acceso-detalle">
+        Es responsable de {{ pendientes.hallazgos_abiertos }} hallazgo{{ pendientes.hallazgos_abiertos === 1 ? '' : 's' }}
+        abierto{{ pendientes.hallazgos_abiertos === 1 ? '' : 's' }} en {{ pendientes.inspecciones }}
+        inspecci{{ pendientes.inspecciones === 1 ? 'ón' : 'ones' }}. Pásalos a quien lo reemplaza; lo ya cerrado sigue a su nombre.
+      </p>
+      <app-campo-buscable
+        label="Pasar a"
+        placeholder="Elige a la persona"
+        [formControl]="destinoPendientes"
+        [opciones]="opcionesDestino"
+      ></app-campo-buscable>
+      <ion-button size="small" (click)="traspasarPendientes()" [disabled]="!destinoPendientes.value || traspasando">
+        <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
+        Traspasar pendientes
+      </ion-button>
+    </ion-card-content>
+  </ion-card>
+
   <!-- Alta: buscar en el directorio de la empresa para no escribir los datos a mano -->
   <app-buscador-directorio *ngIf="!isEditMode && !isViewMode"
     (seleccionar)="usarDelDirectorio($event)"></app-buscador-directorio>
@@ -206,6 +260,9 @@
           [readonly]="isViewMode"
         ></ion-input>
       </ion-item>
+      <p class="ayuda-correo" *ngIf="acceso?.usuario_id && !isViewMode">
+        También es su usuario para entrar al sistema: si lo cambias, entrará con el correo nuevo.
+      </p>
 
       <ion-item>
         <ion-label position="stacked">Teléfono</ion-label>

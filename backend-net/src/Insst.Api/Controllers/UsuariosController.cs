@@ -180,6 +180,7 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
             else if (clave is not null && Encoding.UTF8.GetByteCount(clave) > 72) e.Error("password", "El campo password no debe superar 72 bytes.");
         }
         bool? activo = e.Tiene("activo") ? e.Booleano("activo") : null;
+        var confirmarTraspaso = e.Booleano("confirmar_traspaso") ?? false;
 
         // role_id: con un valor reemplaza los roles; con null los quita (en Laravel null no hacía nada
         // al editar). Al crear, null o ausente deja al usuario sin rol, como en Laravel.
@@ -192,6 +193,27 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         if (propio && cambiaRol && !(usuario.UserRoles.Count == 1 && usuario.UserRoles[0].RoleId == roleId))
             return Prohibido("No puedes cambiar tus propios roles");
         if (roleId is { } rol && !await PuedeAsignarAsync([rol], ct)) return Prohibido("No puedes asignar un rol con permisos que tú no tienes");
+
+        // Pasar a otra persona un usuario que ya se usó le atribuiría su historial (inspecciones, auditoría,
+        // sesiones): en su lugar, el usuario se queda con su persona, inactivo, y se crea uno nuevo.
+        if (!nuevo && fichaNueva is not null && usuario.PersonalId is { } personalAntes && personalAntes != fichaNueva.Id
+            && await CuentasUsuario.TieneHistorialAsync(Db, usuario.Id, ct))
+        {
+            if (propio) return Prohibido("No puedes pasar tu propio usuario a otra persona.");
+            if (email is not null && !string.Equals(email, usuario.Email, StringComparison.OrdinalIgnoreCase))
+                return Invalido(new Dictionary<string, string[]> { ["personal_id"] = ["Cambia primero el correo y guarda; después cambia la persona."] });
+            var nombreAntes = await Db.Personal.IgnoreQueryFilters().Where(p => p.Id == personalAntes).Select(p => p.Name).FirstOrDefaultAsync(ct);
+            if (!confirmarTraspaso)
+                return Conflict(new
+                {
+                    success = false,
+                    error_code = "TRASPASO_REQUERIDO",
+                    message = $"Este usuario ya tiene historial de {nombreAntes}. Se creará un usuario nuevo para {fichaNueva.Name} con el mismo correo "
+                        + $"y rol; el actual quedará inactivo con el historial de {nombreAntes}.",
+                    data = new { personal_anterior = new { id = personalAntes, name = nombreAntes }, personal_nuevo = new { id = fichaNueva.Id, name = fichaNueva.Name } },
+                });
+            return await TraspasarAsync(usuario, fichaNueva, personalAntes, roleId, dominio, ct);
+        }
 
         if (name is not null) usuario.Name = name;
         if (email is not null && !string.Equals(email, usuario.Email, StringComparison.Ordinal))
@@ -234,6 +256,14 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         {
             usuario.UserRoles.RemoveAll(ur => ur.RoleId != roleId);
             if (roleId is { } nuevoRol && usuario.UserRoles.Count == 0) usuario.UserRoles.Add(new UserRole { RoleId = nuevoRol });
+        }
+
+        // La ficha toma el correo de su usuario (el de acceso): avisos y acceso usan el mismo correo.
+        if (usuario.Activo && usuario.PersonalId is { } fichaId && (nuevo || email is not null || cambiaPersonal))
+        {
+            var ficha = fichaNueva ?? await Db.Personal.FirstOrDefaultAsync(p => p.Id == fichaId, ct);
+            if (ficha is { Cesado: 0 } && !string.Equals(ficha.CorreoEmpresa, usuario.Email, StringComparison.OrdinalIgnoreCase))
+                await CuentasUsuario.CopiarCorreoAFichaAsync(Db, ficha, usuario.Email, ct);
         }
 
         if (nuevo) Db.Users.Add(usuario);
@@ -367,6 +397,46 @@ public class UsuariosController(AppDbContext db, IAvisosEnVivo avisos) : Catalog
         var data = UsuarioDto.Desde((await CargarAsync(id, ct))!, incluirPersonal: false);
         await avisos.RevisarSesionAsync(id);
         return Ok(new { success = true, message = asignar ? "Rol asignado exitosamente" : "Rol removido exitosamente", data });
+    }
+
+    /// <summary>
+    /// Traspaso desde Usuarios: el usuario actual se queda con su persona y su historial, inactivo, y se crea
+    /// uno nuevo para <paramref name="ficha"/> con el mismo correo y rol (o el rol elegido). Sus sesiones
+    /// no se borran: el teléfono del anterior aún puede subir lo que registró antes (como en un cese).
+    /// </summary>
+    private async Task<IActionResult> TraspasarAsync(User usuario, Personal ficha, long personalAntes, long? roleId, string dominio,
+        CancellationToken ct)
+    {
+        List<long> roles = roleId is { } r ? [r] : usuario.UserRoles.Select(ur => ur.RoleId).ToList();
+        User? nuevo = null;
+        string? clave = null;
+        await EnTransaccionAsync(async () =>
+        {
+            (nuevo, clave) = await CuentasUsuario.TraspasarAsync(Db, usuario, ficha, roles, dominio, ct);
+            await CuentasUsuario.CopiarCorreoAFichaAsync(Db, ficha, nuevo.Email, ct);
+            await Db.SaveChangesAsync(ct);
+        }, ct);
+        await avisos.RevisarSesionAsync(usuario.Id);
+        var servicios = HttpContext.RequestServices;
+        var log = servicios.GetRequiredService<ILogger<UsuariosController>>();
+        log.LogInformation("Usuario {UserId} pasó el correo del usuario {Anterior} (personal {Antes}) a un usuario nuevo {Nuevo} (personal {Ficha})",
+            User.UserId(), usuario.Id, personalAntes, nuevo!.Id, ficha.Id);
+
+        var mensaje = $"Se creó un usuario nuevo para {ficha.Name}; el anterior quedó inactivo con su historial.";
+        if (clave is not null)
+        {
+            var enviada = await CuentasUsuario.EnviarClaveTemporalAsync(servicios.GetRequiredService<Services.Notificaciones.IEnvioCorreo>(),
+                servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesCorreo>>().Value, nuevo, clave,
+                servicios.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.Notificaciones.OpcionesNotificaciones>>().Value.FrontendUrl,
+                log, ct);
+            mensaje += enviada ? " Se envió una contraseña temporal a su correo." : " No se pudo enviar la contraseña temporal: usa «Enviar contraseña temporal».";
+        }
+        var data = UsuarioDto.Desde((await CargarAsync(nuevo.Id, ct))!, incluirPersonal: false);
+        return Ok(new
+        {
+            success = true, message = mensaje, data, traspaso = true, usuario_anterior_id = usuario.Id,
+            pendientes_anterior = PendientesPersonal.Json(await PendientesPersonal.ResumenAsync(Db, personalAntes, ct)),
+        });
     }
 
     private Task<User?> CargarAsync(long id, CancellationToken ct) =>

@@ -38,6 +38,8 @@ public static class CuentasInspector
             {
                 Name = personal.Name ?? string.Empty, Email = personal.CorreoEmpresa!, Activo = true,
                 PersonalId = personal.Id, Password = ClaveAleatoria(),
+                // Correo de otro dominio: nadie conoce esta clave; queda pendiente hasta que se le envíe una temporal.
+                DebeCambiarClave = !CuentasUsuario.EsCorporativo(personal.CorreoEmpresa),
             };
             if (operador is not null) usuario.UserRoles.Add(new UserRole { RoleId = operador.Id });
             db.Users.Add(usuario);

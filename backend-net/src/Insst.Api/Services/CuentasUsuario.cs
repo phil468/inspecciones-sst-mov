@@ -21,6 +21,11 @@ public sealed class ConflictoCorreo(User existente, string? personaActual) : Exc
 /// <param name="Anterior">Usuario que tenía ese correo y quedó inactivo con su historial (traspaso al reemplazo).</param>
 public sealed record ResultadoVinculo(User Usuario, string Accion, List<long> CorreoLiberadoEn, string? ClaveTemporal, User? Anterior);
 
+/// <summary>Lo que pasó al cambiar el correo del usuario de una persona.</summary>
+/// <param name="Pendiente">Pasó de correo corporativo a otro dominio: necesita que se le envíe una contraseña temporal.</param>
+/// <param name="Anterior">Usuario inactivo o de un cesado que tenía ese correo y lo liberó.</param>
+public sealed record ResultadoCambioCorreo(User Usuario, List<long> CorreoLiberadoEn, bool Pendiente, User? Anterior);
+
 /// <summary>
 /// Reglas de usuarios y personal:
 /// - El usuario es el acceso; el personal, los datos del trabajador; se unen por users.personal_id.
@@ -31,6 +36,8 @@ public sealed record ResultadoVinculo(User Usuario, string Accion, List<long> Co
 /// - Si el correo pasa al reemplazo de alguien, el usuario anterior queda inactivo con su historial
 ///   (guarda el correo en email_anterior) y el reemplazo recibe un usuario nuevo con ese correo.
 /// - Los correos de otros dominios entran con contraseña: se genera una temporal que deben cambiar.
+/// - El correo del usuario activo y el de su ficha son el mismo: si cambia en Usuarios o en Personal,
+///   cambia en los dos (diciembre de 2026). Un usuario con historial no pasa a otra persona: se crea uno nuevo.
 /// </summary>
 public static class CuentasUsuario
 {
@@ -74,11 +81,10 @@ public static class CuentasUsuario
             usuario = existente;
             accion = "ya_vinculado";
         }
-        else if (existente is not null && existente.PersonalId is { } otroId)
+        else if (existente is not null && existente.PersonalId is not null)
         {
-            var otro = await db.Personal.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.Id == otroId, ct);
-            var ocupado = existente.Activo && otro is { Cesado: 0, DeletedAt: null };
-            if (ocupado && !forzar) throw new ConflictoCorreo(existente, otro?.Name);
+            var (ocupado, persona) = await OcupacionAsync(db, existente, ct);
+            if (ocupado && !forzar) throw new ConflictoCorreo(existente, persona);
 
             // Traspaso: el usuario anterior conserva su historial, inactivo y con otro correo.
             anterior = existente;
@@ -128,6 +134,113 @@ public static class CuentasUsuario
         return new ResultadoVinculo(usuario, accion, liberadas.Select(p => p.Id).ToList(), clave, anterior);
     }
 
+    /// <summary>
+    /// Si el correo de <paramref name="existente"/> está en uso: es su usuario activo y su persona sigue
+    /// vigente (o es una cuenta activa sin personal). Si no, el correo puede pasar a otra persona.
+    /// </summary>
+    public static async Task<(bool Ocupado, string? Persona)> OcupacionAsync(AppDbContext db, User existente, CancellationToken ct)
+    {
+        if (existente.PersonalId is not { } otroId) return (existente.Activo, null);
+        var otro = await db.Personal.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.Id == otroId, ct);
+        return (existente.Activo && otro is { Cesado: 0, DeletedAt: null }, otro?.Name);
+    }
+
+    /// <summary>
+    /// Cambia el correo de acceso del usuario de una persona y el de su ficha, sin crear otro usuario: conserva
+    /// su contraseña, roles e historial. Si el correo era de un usuario inactivo o de un cesado, ese usuario lo
+    /// libera (y conserva su historial). Lanza <see cref="ConflictoCorreo"/> si es de alguien en uso.
+    /// Al pasar de correo corporativo a otro dominio la cuenta queda pendiente: necesita una contraseña temporal.
+    /// No guarda: lo hace el llamador.
+    /// </summary>
+    public static async Task<ResultadoCambioCorreo> CambiarCorreoAsync(AppDbContext db, User usuario, Personal personal, string correo,
+        string dominio, CancellationToken ct)
+    {
+        correo = Normalizar(correo);
+        User? anterior = null;
+        var pendiente = false;
+        if (!string.Equals(usuario.Email, correo, StringComparison.OrdinalIgnoreCase))
+        {
+            var otro = await db.Users.FirstOrDefaultAsync(u => u.Email == correo && u.Id != usuario.Id, ct);
+            if (otro is not null)
+            {
+                var (ocupado, persona) = await OcupacionAsync(db, otro, ct);
+                if (ocupado) throw new ConflictoCorreo(otro, persona);
+                Liberar(otro, DateTime.UtcNow);
+                await db.SaveChangesAsync(ct); // libera el correo antes de dárselo a otro (índice único)
+                anterior = otro;
+            }
+            var eraCorporativo = EsCorporativo(usuario.Email, dominio);
+            usuario.Email = correo;
+            usuario.MicrosoftId = null; // otro correo: se vuelve a vincular al entrar con Microsoft
+            if (EsCorporativo(correo, dominio))
+            {
+                if (!usuario.Emergencia) usuario.DebeCambiarClave = false; // entra con Microsoft
+            }
+            else if (eraCorporativo)
+            {
+                // Nunca tuvo contraseña propia: queda pendiente hasta que se le envíe una temporal.
+                usuario.Password = CuentasInspector.ClaveAleatoria();
+                usuario.DebeCambiarClave = true;
+                pendiente = true;
+            }
+        }
+        var liberadas = await CopiarCorreoAFichaAsync(db, personal, correo, ct);
+        return new ResultadoCambioCorreo(usuario, liberadas, pendiente, anterior);
+    }
+
+    /// <summary>
+    /// La ficha toma el correo de su usuario y las demás fichas que lo tenían lo pierden (un correo avisa a
+    /// una sola persona). No guarda: lo hace el llamador.
+    /// </summary>
+    public static async Task<List<long>> CopiarCorreoAFichaAsync(AppDbContext db, Personal ficha, string correo, CancellationToken ct)
+    {
+        correo = Normalizar(correo);
+        var otras = await db.Personal.Where(p => p.Id != ficha.Id && p.CorreoEmpresa == correo).ToListAsync(ct);
+        foreach (var p in otras) p.CorreoEmpresa = null;
+        ficha.CorreoEmpresa = correo;
+        return otras.Select(p => p.Id).ToList();
+    }
+
+    /// <summary>
+    /// El usuario ya se usó: creó inspecciones o registros, aparece en la auditoría, guardó una firma o
+    /// inició sesión. Pasarlo a otra persona le atribuiría ese historial.
+    /// </summary>
+    public static async Task<bool> TieneHistorialAsync(AppDbContext db, long userId, CancellationToken ct) =>
+        await db.Inspecciones.IgnoreQueryFilters().AnyAsync(i => i.UserId == userId, ct)
+        || await db.AuditoriaInspecciones.AnyAsync(a => a.UserId == userId, ct)
+        || await db.Registros.IgnoreQueryFilters().AnyAsync(r => r.UserId == userId, ct)
+        || await db.FirmasGuardadas.AnyAsync(f => f.UserId == userId, ct)
+        || await db.PersonalAccessTokens.AnyAsync(t => t.TokenableType == TokenService.TipoUsuario && t.TokenableId == userId, ct);
+
+    /// <summary>
+    /// Pasa el correo (y los roles) de un usuario con historial a otra persona: el usuario actual se queda
+    /// con su persona y su historial, inactivo, y se crea uno nuevo para <paramref name="ficha"/>.
+    /// Devuelve el usuario nuevo (sin guardar) y la contraseña temporal si su correo no es corporativo.
+    /// Guarda al liberar el correo (índice único): conviene llamarlo dentro de una transacción.
+    /// </summary>
+    public static async Task<(User Nuevo, string? ClaveTemporal)> TraspasarAsync(AppDbContext db, User actual, Personal ficha,
+        IEnumerable<long> roles, string dominio, CancellationToken ct)
+    {
+        var correo = actual.Email;
+        Liberar(actual, DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
+        var nuevo = new User
+        {
+            Email = correo, Name = Truncar(ficha.Name, 255) ?? correo, PersonalId = ficha.Id, Activo = true,
+            Password = CuentasInspector.ClaveAleatoria(),
+        };
+        foreach (var r in roles.Distinct()) nuevo.UserRoles.Add(new UserRole { RoleId = r });
+        string? clave = null;
+        if (!EsCorporativo(correo, dominio))
+        {
+            clave = ClaveTemporal();
+            nuevo.Password = Privilegios.HashClave(clave);
+            nuevo.DebeCambiarClave = true;
+        }
+        db.Users.Add(nuevo);
+        return (nuevo, clave);
+    }
+
     /// <summary>El usuario propio de la persona recibe el correo; si no tiene, se crea (rol según sea inspector).</summary>
     private static async Task<User> DarCorreoAsync(AppDbContext db, Personal personal, User? propio, string correo, CancellationToken ct)
     {
@@ -159,19 +272,22 @@ public static class CuentasUsuario
     }
 
     /// <summary>Tras guardar una ficha: si ya existe un usuario libre con su correo, se vincula y toma su nombre.</summary>
-    public static async Task<string?> VincularExistenteAsync(AppDbContext db, Personal personal, string dominio, CancellationToken ct)
+    /// <returns>La acción (null si no había nada que vincular) y el usuario anterior si hubo traspaso.</returns>
+    public static async Task<(string? Accion, User? Anterior)> VincularExistenteAsync(AppDbContext db, Personal personal, string dominio,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(personal.CorreoEmpresa)) return null;
+        if (string.IsNullOrWhiteSpace(personal.CorreoEmpresa)) return (null, null);
         var correo = Normalizar(personal.CorreoEmpresa);
         var usuario = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == correo, ct);
-        if (usuario is null || usuario.PersonalId == personal.Id) return null;
+        if (usuario is null || usuario.PersonalId == personal.Id) return (null, null);
         try
         {
-            return (await VincularAsync(db, personal, correo, forzar: false, dominio, ct)).Accion;
+            var r = await VincularAsync(db, personal, correo, forzar: false, dominio, ct);
+            return (r.Accion, r.Anterior);
         }
         catch (ConflictoCorreo)
         {
-            return "correo_de_otra_persona";
+            return ("correo_de_otra_persona", null);
         }
     }
 

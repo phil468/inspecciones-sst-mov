@@ -5,6 +5,7 @@ using Insst.Api.Auth;
 using Insst.Api.Data;
 using Insst.Api.Dtos;
 using Insst.Api.Models;
+using Insst.Api.Services;
 using Insst.Api.Services.Entra;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -140,13 +141,16 @@ public class MicrosoftController(
     {
         var user = await db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.MicrosoftId == id.Oid, ct);
         if (user is null && id.Email is not null)
-        {
             user = await db.Users.Include(u => u.UserRoles).FirstOrDefaultAsync(u => u.Email == id.Email, ct);
-            if (user is not null && user.MicrosoftId is not null && user.MicrosoftId != id.Oid)
-            {
-                log.LogWarning("El usuario {UserId} ya está vinculado a otra cuenta de Microsoft.", user.Id);
-                return (null, "cuenta_no_autorizada");
-            }
+
+        // El correo pasó al reemplazo de alguien que cesó: el usuario del anterior se queda con su historial
+        // y el reemplazo recibe uno nuevo (antes se le rechazaba porque ese usuario tenía la cuenta de Microsoft
+        // del anterior).
+        if (user is not null && await TraspasoPorCeseAsync(user, id, ct) is { } reemplazo) user = reemplazo;
+        else if (user is not null && user.MicrosoftId is not null && user.MicrosoftId != id.Oid)
+        {
+            log.LogWarning("El usuario {UserId} ya está vinculado a otra cuenta de Microsoft.", user.Id);
+            return (null, "cuenta_no_autorizada");
         }
 
         Personal? ficha = null;
@@ -193,6 +197,41 @@ public class MicrosoftController(
             if (user is null) return (null, "error_autenticacion");
         }
         return (user, null);
+    }
+
+    /// <summary>
+    /// Usuario inactivo de una persona cesada (o eliminada) cuyo correo tiene ahora una ficha vigente: se hace
+    /// el mismo traspaso que al dar acceso desde Personal y se devuelve el usuario nuevo. Null si no aplica.
+    /// </summary>
+    private async Task<User?> TraspasoPorCeseAsync(User user, IdentidadMicrosoft id, CancellationToken ct)
+    {
+        if (user.Activo || user.PersonalId is not { } anteriorId || id.Email is null) return null;
+        var correo = CuentasUsuario.Normalizar(id.Email);
+        if (!string.Equals(user.Email, correo, StringComparison.OrdinalIgnoreCase) || !_o.CrearUsuarios || !DominioPermitido(correo)) return null;
+        var cesado = await db.Personal.IgnoreQueryFilters().AnyAsync(p => p.Id == anteriorId && (p.Cesado == 1 || p.DeletedAt != null), ct);
+        if (!cesado) return null;
+        var ficha = await db.Personal.Where(p => p.CorreoEmpresa == correo && p.Cesado == 0 && p.Id != anteriorId)
+            .OrderBy(p => p.Id).FirstOrDefaultAsync(ct);
+        if (ficha is null) return null;
+
+        var dominio = HttpContext.RequestServices.GetRequiredService<IOptions<Services.Directorio.OpcionesDirectorio>>().Value.DominioCorporativo;
+        try
+        {
+            var r = await CuentasUsuario.VincularAsync(db, ficha, correo, forzar: false, dominio, ct);
+            if (r.ClaveTemporal is not null)
+            {
+                // Entra con Microsoft: la contraseña temporal no se envía ni se usa.
+                r.Usuario.Password = CuentasInspector.ClaveAleatoria();
+                r.Usuario.DebeCambiarClave = false;
+            }
+            log.LogInformation("Ingreso con Microsoft: el correo del usuario {Anterior} (personal cesado {Cesado}) pasó al usuario {Nuevo} (personal {Ficha}).",
+                user.Id, anteriorId, r.Usuario.Id, ficha.Id);
+            return r.Usuario;
+        }
+        catch (ConflictoCorreo)
+        {
+            return null;
+        }
     }
 
     private bool DominioPermitido(string email)

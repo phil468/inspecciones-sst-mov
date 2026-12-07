@@ -144,6 +144,7 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
     {
         var personal = id is null ? new Personal() : await Db.Personal.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (personal is null) return NoEncontrado("Personal no encontrado");
+        var correoAntes = personal.CorreoEmpresa;
 
         var (e, errores) = Leer(cuerpo);
         var dni = e.Texto("dni", requerido: true, max: 100);
@@ -201,18 +202,38 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
             personal.Inspector = inspector.Value;
         }
 
-        // Al inspector se le vincula la cuenta de su correo: si esa cuenta ya es de otra persona,
-        // se quedaría sin cuenta propia sin que nadie lo note.
+        // Al inspector se le vincula la cuenta de su correo: si esa cuenta está en uso por otra persona,
+        // se quedaría sin cuenta propia sin que nadie lo note. Si es de un cesado o está inactiva, pasa a él.
         if (personal.Inspector && !string.IsNullOrEmpty(personal.CorreoEmpresa) && !errores.ContainsKey("correo_empresa"))
         {
-            var otra = await Db.Users.Where(u => u.Email == personal.CorreoEmpresa && u.PersonalId != null && u.PersonalId != personal.Id)
-                .Select(u => new { u.Personal!.Name, u.Personal.Nombres, u.Personal.ApellidoPaterno, u.Personal.Dni })
-                .FirstOrDefaultAsync(ct);
-            if (otra is not null)
+            var otra = await Db.Users.Include(u => u.Personal)
+                .FirstOrDefaultAsync(u => u.Email == personal.CorreoEmpresa && u.PersonalId != null && u.PersonalId != personal.Id, ct);
+            if (otra is not null && (await CuentasUsuario.OcupacionAsync(Db, otra, ct)).Ocupado)
             {
-                var quien = !string.IsNullOrWhiteSpace(otra.Name) ? otra.Name
-                    : $"{otra.Nombres} {otra.ApellidoPaterno}".Trim() is { Length: > 0 } n ? n : $"DNI {otra.Dni}";
+                var p = otra.Personal;
+                var quien = !string.IsNullOrWhiteSpace(p?.Name) ? p.Name
+                    : $"{p?.Nombres} {p?.ApellidoPaterno}".Trim() is { Length: > 0 } n ? n : $"DNI {p?.Dni}";
                 e.Error("correo_empresa", $"El correo ya pertenece a la cuenta de {quien}. Usa otro correo para este inspector.");
+            }
+        }
+
+        // El correo de la ficha es también el de acceso de su usuario: cambian juntos (ver CambiarCorreoAsync).
+        var cambiaCorreo = id is not null && !errores.ContainsKey("correo_empresa")
+            && !string.Equals(correoAntes, personal.CorreoEmpresa, StringComparison.OrdinalIgnoreCase);
+        User? cuenta = null;
+        if (cambiaCorreo)
+        {
+            cuenta = await Db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role)
+                .Where(u => u.PersonalId == personal.Id && u.Activo).OrderBy(u => u.Id).FirstOrDefaultAsync(ct);
+            if (cuenta is not null)
+            {
+                if (string.IsNullOrEmpty(personal.CorreoEmpresa))
+                    e.Error("correo_empresa", $"Esta persona entra al sistema con {cuenta.Email}: su correo no puede quedar vacío. Para quitarle el acceso, desactiva su usuario en Usuarios.");
+                else if (!Inspecciones.EsAdministrador(User) && cuenta.UserRoles.Any(r => r.Role?.Name is not ("Personal" or "Operador")))
+                    e.Error("correo_empresa", "Este correo es el usuario de acceso de una cuenta con permisos de gestión (por ejemplo, supervisor). Solo un administrador puede cambiarlo.");
+                else if (await Db.Users.FirstOrDefaultAsync(u => u.Email == personal.CorreoEmpresa && u.Id != cuenta.Id, ct) is { } otro
+                    && await CuentasUsuario.OcupacionAsync(Db, otro, ct) is { Ocupado: true } ocupacion)
+                    e.Error("correo_empresa", $"El correo ya es el usuario de {ocupacion.Persona ?? otro.Name}. Cámbialo primero en su ficha o desactiva su usuario.");
             }
         }
 
@@ -242,8 +263,28 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
             });
         }
 
-        // Si ya existe un usuario con su correo, se le vincula esta ficha; el nombre del usuario sigue al de la ficha.
-        string? accion = await CuentasUsuario.VincularExistenteAsync(Db, personal, DominioCorporativo, ct);
+        // Con usuario: su correo de acceso cambia junto con el de la ficha. Sin usuario: si ya existe uno con
+        // ese correo, se le vincula esta ficha. El nombre del usuario sigue al de la ficha.
+        string? accion;
+        User? anterior = null;
+        var accesoPendiente = false;
+        if (cuenta is not null && personal.CorreoEmpresa is { } correoNuevo)
+        {
+            try
+            {
+                var rc = await CuentasUsuario.CambiarCorreoAsync(Db, cuenta, personal, correoNuevo, DominioCorporativo, ct);
+                await Db.SaveChangesAsync(ct);
+                (accion, anterior, accesoPendiente) = ("correo_actualizado", rc.Anterior, rc.Pendiente);
+                HttpContext.RequestServices.GetRequiredService<ILogger<PersonalController>>().LogInformation(
+                    "Usuario {UserId} cambió el correo del personal {PersonalId} y de su usuario {Cuenta}: {Anterior} → {Nuevo}",
+                    User.UserId(), personal.Id, cuenta.Id, correoAntes ?? "(vacío)", correoNuevo);
+            }
+            catch (ConflictoCorreo)
+            {
+                accion = "correo_de_otra_persona"; // otro lo tomó entre la validación y el guardado
+            }
+        }
+        else (accion, anterior) = await CuentasUsuario.VincularExistenteAsync(Db, personal, DominioCorporativo, ct);
         await CuentasUsuario.SincronizarNombreAsync(Db, personal, ct);
         if (personal.Inspector && !string.IsNullOrEmpty(personal.CorreoEmpresa))
             accion = await CuentasInspector.AsegurarAsync(Db, personal, soloCuentaLibre: false, ct);
@@ -252,8 +293,14 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         var cuerpoRespuesta = new
         {
             success = true,
-            message = nuevo ? "Personal creado exitosamente" : "Personal actualizado exitosamente",
+            message = nuevo ? "Personal creado exitosamente"
+                : accion == "correo_actualizado" ? "Personal actualizado; su usuario ahora entra con " + personal.CorreoEmpresa
+                : "Personal actualizado exitosamente",
             usuario_accion = accion,
+            // Pasó de correo corporativo a otro dominio: hay que enviarle una contraseña temporal.
+            acceso_pendiente = accesoPendiente,
+            // Su correo era de otra persona (cesada): sus hallazgos abiertos se pueden pasar a esta.
+            pendientes_anterior = anterior?.PersonalId is { } pa ? PendientesPersonal.Json(await PendientesPersonal.ResumenAsync(Db, pa, ct)) : null,
             data = Catalogo.Personal(data, conJefe: false),
         };
         return nuevo ? StatusCode(StatusCodes.Status201Created, cuerpoRespuesta) : Ok(cuerpoRespuesta);
@@ -344,6 +391,135 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
                 tiene_usuario = usuario is not null,
                 usuario = usuario is null ? null : new { id = usuario.Id, name = usuario.Name, email = usuario.Email, activo = usuario.Activo },
             },
+        });
+    }
+
+    /// <summary>
+    /// Estado del acceso al sistema de cada persona (pantalla de Personal): sin_correo, microsoft (correo
+    /// corporativo), sin_acceso (correo de otro dominio sin usuario activo), pendiente (no ha cambiado su
+    /// contraseña temporal) o con_acceso. Con ?ids=1,2 solo esas personas.
+    /// </summary>
+    [HttpGet("personal/accesos")]
+    [RequierePermiso("personal.view")]
+    public async Task<IActionResult> Accesos(CancellationToken ct)
+    {
+        var ids = Request.Query["ids"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => long.TryParse(x, out var n) ? n : 0).Where(n => n > 0).ToList();
+        var personas = Db.Personal.AsNoTracking();
+        if (ids.Count > 0) personas = personas.Where(p => ids.Contains(p.Id));
+        var fichas = await personas.Select(p => new { p.Id, p.CorreoEmpresa }).ToListAsync(ct);
+        var cuentas = await Db.Users.AsNoTracking().Where(u => u.Activo && u.PersonalId != null
+                && (ids.Count == 0 || ids.Contains(u.PersonalId!.Value)))
+            .Select(u => new { u.Id, u.PersonalId, u.Email, u.DebeCambiarClave, Roles = u.UserRoles.Select(r => r.Role!.Name).ToList() })
+            .ToListAsync(ct);
+        var porPersona = cuentas.GroupBy(c => c.PersonalId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(c => c.Id).First());
+        var dominio = DominioCorporativo;
+
+        var data = fichas.Select(p =>
+        {
+            porPersona.TryGetValue(p.Id, out var u);
+            var correo = u?.Email ?? p.CorreoEmpresa;
+            var estado = string.IsNullOrWhiteSpace(correo) ? "sin_correo"
+                : CuentasUsuario.EsCorporativo(correo, dominio) ? "microsoft"
+                : u is null ? "sin_acceso"
+                : u.DebeCambiarClave ? "pendiente"
+                : "con_acceso";
+            return new { personal_id = p.Id, estado, usuario_id = u?.Id, email = u?.Email, roles = u?.Roles ?? [] };
+        });
+        return Ok(new { success = true, data });
+    }
+
+    /// <summary>
+    /// Genera una nueva contraseña temporal para el usuario de una persona y la envía a su correo.
+    /// El administrador (users.update) puede hacerlo siempre que el correo no sea corporativo. Quien gestiona
+    /// personal o el supervisor, solo si la cuenta aún no tiene contraseña propia y es de Personal u Operador.
+    /// </summary>
+    [HttpPost("personal/{id:long}/reenviar-acceso")]
+    public async Task<IActionResult> ReenviarAcceso(long id,
+        [FromServices] ILogger<PersonalController> log, [FromServices] IEnvioCorreo envio,
+        [FromServices] IOptions<OpcionesCorreo> opcionesCorreo, [FromServices] IOptions<OpcionesNotificaciones> opcionesAvisos,
+        CancellationToken ct)
+    {
+        var admin = User.TienePermiso("users.update");
+        if (!admin && !User.TienePermiso("personal.update") && !User.IsInRole("Supervisor"))
+            return DenegarGestionDeCuentas();
+
+        var usuario = await Db.Users.Include(u => u.UserRoles).ThenInclude(r => r.Role)
+            .Where(u => u.PersonalId == id && u.Activo).OrderBy(u => u.Id).FirstOrDefaultAsync(ct);
+        if (usuario is null)
+            return NoEncontrado("Esta persona no tiene un usuario activo. Usa «Dar acceso y enviar contraseña».");
+        if (CuentasUsuario.EsCorporativo(usuario.Email, DominioCorporativo))
+            return BadRequest(new { success = false, message = "Los correos corporativos entran con su cuenta de Microsoft: no usan contraseña." });
+        if (!admin)
+        {
+            var soloTrabajo = usuario.UserRoles.All(r => r.Role?.Name is "Personal" or "Operador");
+            if (!usuario.DebeCambiarClave || !soloTrabajo)
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    success = false,
+                    message = "Esta persona ya tiene su propia contraseña. Solo un administrador puede restablecerla desde Usuarios.",
+                });
+        }
+
+        var clave = CuentasUsuario.ClaveTemporal();
+        usuario.Password = Privilegios.HashClave(clave);
+        usuario.DebeCambiarClave = true;
+        await Db.SaveChangesAsync(ct);
+        // La contraseña anterior deja de servir: se cierran sus sesiones.
+        await Db.PersonalAccessTokens
+            .Where(t => t.TokenableType == TokenService.TipoUsuario && t.TokenableId == usuario.Id)
+            .ExecuteDeleteAsync(ct);
+        log.LogInformation("Usuario {UserId} reenvió la contraseña temporal del usuario {Destino} (personal {PersonalId})",
+            User.UserId(), usuario.Id, id);
+
+        var enviada = await CuentasUsuario.EnviarClaveTemporalAsync(envio, opcionesCorreo.Value, usuario, clave,
+            opcionesAvisos.Value.FrontendUrl, log, ct, reenvio: true);
+        return enviada
+            ? Ok(new { success = true, message = $"Se envió una contraseña temporal a {usuario.Email}." })
+            : StatusCode(StatusCodes.Status502BadGateway, new { success = false, message = "No se pudo enviar el correo. Revisa la configuración del correo en «Salud del sistema»." });
+    }
+
+    /// <summary>Hallazgos abiertos donde la persona es responsable (para ofrecer pasarlos a su reemplazo).</summary>
+    [HttpGet("personal/{id:long}/pendientes")]
+    [RequierePermiso("personal.view")]
+    public async Task<IActionResult> Pendientes(long id, CancellationToken ct)
+    {
+        if (!await Db.Personal.IgnoreQueryFilters().AnyAsync(p => p.Id == id, ct)) return NoEncontrado("Personal no encontrado");
+        var r = await PendientesPersonal.ResumenAsync(Db, id, ct);
+        return Ok(new { success = true, data = PendientesPersonal.Json(r ?? new ResumenPendientes(id, null, 0, 0)) });
+    }
+
+    /// <summary>
+    /// Pasa los hallazgos abiertos de esta persona (por lo general, alguien que cesó) a otra persona vigente.
+    /// El historial cerrado no cambia. Cuerpo: { "a_personal_id": 123 }.
+    /// </summary>
+    [HttpPost("personal/{id:long}/traspasar-pendientes")]
+    [RequierePermiso("personal.update")]
+    public async Task<IActionResult> TraspasarPendientes(long id, [FromBody] JsonElement cuerpo, [FromServices] ILogger<PersonalController> log,
+        CancellationToken ct)
+    {
+        var (e, errores) = Leer(cuerpo);
+        var destinoId = e.Entero("a_personal_id");
+        if (destinoId is null) e.Error("a_personal_id", "Elige a la persona que recibirá los pendientes.");
+        else if (destinoId == id) e.Error("a_personal_id", "Elige a otra persona.");
+        if (errores.Count > 0)
+            return UnprocessableEntity(new { success = false, message = errores.First().Value[0], errors = Limpios(errores) });
+
+        var desde = await Db.Personal.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (desde is null) return NoEncontrado("Personal no encontrado");
+        var hacia = await Db.Personal.FirstOrDefaultAsync(p => p.Id == destinoId, ct);
+        if (hacia is null) return NoEncontrado("La persona que recibirá los pendientes no existe.");
+        if (hacia.Cesado == 1)
+            return UnprocessableEntity(new { success = false, message = "La persona que recibirá los pendientes está cesada." });
+
+        var n = await PendientesPersonal.TraspasarAsync(Db, HttpContext, desde, hacia, ct);
+        log.LogInformation("Usuario {UserId} pasó {N} hallazgos abiertos del personal {Desde} al {Hacia}", User.UserId(), n, desde.Id, hacia.Id);
+        return Ok(new
+        {
+            success = true,
+            message = n == 0 ? $"{desde.Name} no tiene hallazgos abiertos."
+                : $"Se pasaron {n} hallazgo{(n == 1 ? "" : "s")} abierto{(n == 1 ? "" : "s")} de {desde.Name} a {hacia.Name}.",
+            data = new { traspasados = n },
         });
     }
 
@@ -439,7 +615,7 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
             _ => "Usuario creado exitosamente",
         };
         if (r.ClaveTemporal is not null)
-            mensaje += claveEnviada ? ". Se envió una contraseña temporal a su correo." : ". No se pudo enviar la contraseña temporal: un administrador debe enviarla desde Usuarios.";
+            mensaje += claveEnviada ? ". Se envió una contraseña temporal a su correo." : ". No se pudo enviar la contraseña temporal: usa «Reenviar contraseña temporal» en su ficha de Personal.";
         await Db.Entry(r.Usuario).Collection(u => u.UserRoles).Query().Include(ur => ur.Role).LoadAsync(ct);
         return Ok(new
         {
@@ -449,6 +625,7 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
             {
                 personal = PersonalDto.Desde(personal), usuario = UsuarioCuenta.De(r.Usuario, conRoles: r.Accion is "usuario_creado" or "usuario_vinculado"),
                 accion = r.Accion, correo_liberado_en = r.CorreoLiberadoEn, clave_temporal_enviada = claveEnviada,
+                pendientes_anterior = r.Anterior?.PersonalId is { } pa ? PendientesPersonal.Json(await PendientesPersonal.ResumenAsync(Db, pa, ct)) : null,
             },
         });
     }

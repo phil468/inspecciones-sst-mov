@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
   FormBuilder,
+  FormControl,
   FormGroup,
   Validators,
   ReactiveFormsModule,
@@ -48,6 +49,7 @@ import {
   checkmarkCircle,
   closeCircle,
   shieldCheckmarkOutline,
+  swapHorizontalOutline,
 } from 'ionicons/icons';
 import {
   Personal,
@@ -60,6 +62,14 @@ import {
 } from '../../models/catalogo.model';
 import { ApiService } from '../../services/api.service';
 import { StorageService } from '../../services/storage.service';
+import {
+  AccesoPersonal,
+  AccesoPersonalService,
+  COLOR_ACCESO,
+  ETIQUETA_ACCESO,
+  PendientesPersona,
+} from '../../services/acceso-personal.service';
+import { CampoBuscableComponent, OpcionBuscable } from '../../components/campo-buscable/campo-buscable.component';
 import { SupervisorModalComponent } from './supervisor-modal/supervisor-modal.component';
 import { BuscadorDirectorioComponent } from '../../components/buscador-directorio/buscador-directorio.component';
 import {
@@ -99,6 +109,7 @@ import {
     IonIcon,
     IonListHeader,
     BuscadorDirectorioComponent,
+    CampoBuscableComponent,
   ],
 })
 export class PersonalFormPage implements OnInit {
@@ -122,6 +133,24 @@ export class PersonalFormPage implements OnInit {
   /** Evita enviar el alta dos veces si se pulsa "Guardar" seguido. */
   guardando = false;
 
+  /** Acceso al sistema de la persona (null sin conexión o en el alta). */
+  acceso: AccesoPersonal | null = null;
+  enviandoAcceso = false;
+  readonly etiquetaAcceso = ETIQUETA_ACCESO;
+  readonly colorAcceso = COLOR_ACCESO;
+  get puedeGestionarAcceso(): boolean {
+    return this.accesoPersonal.puedeGestionar();
+  }
+  get puedeVerUsuarios(): boolean {
+    return this.accesoPersonal.puedeVerUsuarios();
+  }
+
+  /** Hallazgos abiertos de una persona cesada, para pasarlos a quien la reemplaza. */
+  pendientes: PendientesPersona | null = null;
+  readonly destinoPendientes = new FormControl<number | null>(null);
+  opcionesDestino: OpcionBuscable[] = [];
+  traspasando = false;
+
   private etiquetas: Record<string, string> = {
     dni: 'DNI o documento (6 a 15 letras, números o guiones)',
     nombres: 'Nombres',
@@ -142,6 +171,7 @@ export class PersonalFormPage implements OnInit {
     private loadingController: LoadingController,
     private modalController: ModalController,
     private directorioService: DirectorioService,
+    private accesoPersonal: AccesoPersonalService,
   ) {
     addIcons({
       save,
@@ -156,6 +186,7 @@ export class PersonalFormPage implements OnInit {
       checkmarkCircle,
       closeCircle,
       shieldCheckmarkOutline,
+      swapHorizontalOutline,
     });
   }
 
@@ -426,6 +457,7 @@ export class PersonalFormPage implements OnInit {
    */
   async loadPersonal() {
     if (!this.personalId) return;
+    void this.cargarAcceso();
 
     try {
       this.loading = true;
@@ -477,6 +509,7 @@ export class PersonalFormPage implements OnInit {
     } finally {
       this.loading = false;
     }
+    void this.cargarPendientes(); // necesita saber si está cesado
   }
 
   /**
@@ -687,6 +720,54 @@ export class PersonalFormPage implements OnInit {
   /**
    * Guardar personal
    */
+  private async cargarAcceso() {
+    if (!this.personalId) return;
+    this.acceso = await this.accesoPersonal.estado(this.personalId);
+  }
+
+  /** Solo de personas cesadas: sus hallazgos abiertos se pueden pasar a quien las reemplaza. */
+  private async cargarPendientes() {
+    this.pendientes = null;
+    if (!this.personalId || !this.personal?.cesado || !this.accesoPersonal.puedeTraspasar()) return;
+    const p = await this.accesoPersonal.pendientes(this.personalId);
+    this.pendientes = p && p.hallazgos_abiertos > 0 ? p : null;
+    if (!this.pendientes) return;
+    const vigentes = this.personalList.length ? this.personalList : await this.storageService.getActivePersonal();
+    this.opcionesDestino = vigentes
+      .filter((x) => !x.cesado && x.id !== this.personalId)
+      .map((x) => ({ valor: x.id!, texto: x.dni ? `${x.name} · DNI ${x.dni}` : (x.name ?? `Personal #${x.id}`) }));
+  }
+
+  async traspasarPendientes() {
+    const destino = this.destinoPendientes.value;
+    if (!this.personalId || !destino || this.traspasando) return;
+    this.traspasando = true;
+    try {
+      if (await this.accesoPersonal.traspasar(this.personalId, destino)) {
+        this.destinoPendientes.reset(null);
+        await this.cargarPendientes();
+      }
+    } finally {
+      this.traspasando = false;
+    }
+  }
+
+  /** «Dar acceso y enviar contraseña» o «Reenviar contraseña temporal». */
+  async enviarAcceso() {
+    if (!this.acceso || this.enviandoAcceso) return;
+    this.enviandoAcceso = true;
+    try {
+      const correo = this.personal?.correo_empresa ?? this.personalForm.value.email;
+      if (await this.accesoPersonal.enviarAcceso(this.acceso, correo)) await this.cargarAcceso();
+    } finally {
+      this.enviandoAcceso = false;
+    }
+  }
+
+  verUsuario() {
+    if (this.acceso?.usuario_id) this.router.navigate(['/usuarios/editar', this.acceso.usuario_id]);
+  }
+
   /** Nombres de los campos que impiden guardar, para decirle al usuario qué corregir. */
   camposInvalidos(): string[] {
     return Object.keys(this.personalForm.controls)
@@ -757,7 +838,8 @@ export class PersonalFormPage implements OnInit {
           this.personalId,
           personalData,
         );
-        this.showToast('Personal actualizado correctamente', 'success');
+        // Si cambió el correo de alguien con usuario, el mensaje dice con qué correo entra ahora.
+        this.showToast(response?.usuario_accion === 'correo_actualizado' ? response.message : 'Personal actualizado correctamente', 'success');
       } else {
         // Crear nuevo personal
         response = await this.apiService.createPersonal(personalData);
@@ -801,8 +883,14 @@ export class PersonalFormPage implements OnInit {
         }
       }
 
-      // Regresar a la lista
+      // Regresar a la lista; antes, si tiene un correo de otro dominio sin acceso, se ofrece enviárselo.
       await loading.dismiss();
+      const guardado = response?.data;
+      if (guardado?.id && !guardado.cesado) {
+        // Su correo era de alguien que dejó el puesto: se ofrece pasarle sus hallazgos abiertos.
+        await this.accesoPersonal.ofrecerTraspaso(response?.pendientes_anterior, guardado.id, guardado.name);
+        await this.accesoPersonal.ofrecerEnvio(guardado.id, guardado.correo_empresa);
+      }
       this.router.navigate(['/personal']);
     } catch (error: any) {
       await loading.dismiss();

@@ -272,6 +272,53 @@ public class MicrosoftTests : IClassFixture<ApiMicrosoftFactory>
     }
 
     [Fact]
+    public async Task El_reemplazo_de_un_cesado_entra_con_su_correo_y_recibe_un_usuario_nuevo()
+    {
+        const string email = "jefe.turno@empresa.test";
+        long cesado, reemplazo, anterior;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Users.Where(u => u.Email == email || u.Email.StartsWith(email + "#")).ExecuteDeleteAsync();
+            await db.Personal.IgnoreQueryFilters().Where(p => p.Dni == "MS-CESE-1" || p.Dni == "MS-CESE-2").ExecuteDeleteAsync();
+            var empresa = await db.Empresas.Select(e => e.Id).FirstAsync();
+            var fichaCesada = new Personal { Dni = "MS-CESE-1", Nombres = "Saliente", Name = "Tomás Saliente", EmpresaId = empresa, Cesado = 1 };
+            var fichaNueva = new Personal { Dni = "MS-CESE-2", Nombres = "Nueva", Name = "Úrsula Nueva", CorreoEmpresa = email, EmpresaId = empresa };
+            db.Personal.AddRange(fichaCesada, fichaNueva);
+            await db.SaveChangesAsync();
+            // El usuario del cesado quedó inactivo y vinculado a su cuenta de Microsoft.
+            var u = new User { Name = "Tomás Saliente", Email = email, Password = BaseDePruebaFixture.HashLaravel, Activo = false,
+                InactivadoAt = DateTime.UtcNow, PersonalId = fichaCesada.Id, MicrosoftId = "oid-saliente" };
+            db.Users.Add(u);
+            await db.SaveChangesAsync();
+            (cesado, reemplazo, anterior) = (fichaCesada.Id, fichaNueva.Id, u.Id);
+        }
+
+        var destino = await Volver(await Iniciar(), Codigo("oid-reemplazo", email, "Úrsula En Microsoft"));
+        Assert.Equal("/auth/callback", destino.AbsolutePath);
+
+        var nuevo = await Usuario(email);
+        Assert.NotEqual(anterior, nuevo.Id);
+        Assert.Equal(reemplazo, nuevo.PersonalId);
+        Assert.Equal("oid-reemplazo", nuevo.MicrosoftId);
+        Assert.Equal("Úrsula Nueva", nuevo.Name);
+        Assert.True(nuevo.Activo);
+        Assert.False(nuevo.DebeCambiarClave); // entra con Microsoft
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var viejo = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.SingleAsync(u => u.Id == anterior);
+            Assert.False(viejo.Activo);
+            Assert.Equal(cesado, viejo.PersonalId); // su historial sigue siendo suyo
+            Assert.Equal(email, viejo.EmailAnterior);
+            Assert.Null(viejo.MicrosoftId);
+        }
+
+        // El cesado, con su cuenta de Microsoft de antes, ya no entra.
+        destino = await Volver(await Iniciar(), Codigo("oid-saliente", "otro.correo@empresa.test"));
+        Assert.Equal("/login", destino.AbsolutePath);
+    }
+
+    [Fact]
     public void El_id_token_debe_ser_del_tenant_la_app_y_el_pedido()
     {
         var cliente = new ClienteMicrosoft(new HttpClient(), Options.Create(new OpcionesMicrosoft
