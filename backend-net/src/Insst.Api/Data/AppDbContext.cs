@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Insst.Api.Models;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +46,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ResultadoVisor> ResultadoVisores => Set<ResultadoVisor>();
     public DbSet<NotificationLog> NotificationLogs => Set<NotificationLog>();
     public DbSet<Registro> Registros => Set<Registro>();
+
+    // Botiquines (SIG-FR-055)
+    public DbSet<BotiquinInsumo> BotiquinInsumos => Set<BotiquinInsumo>();
+    public DbSet<Botiquin> Botiquines => Set<Botiquin>();
+    public DbSet<BotiquinInspeccion> BotiquinInspecciones => Set<BotiquinInspeccion>();
+    public DbSet<BotiquinInspeccionItem> BotiquinInspeccionItems => Set<BotiquinInspeccionItem>();
+    public DbSet<BotiquinUso> BotiquinUsos => Set<BotiquinUso>();
+    public DbSet<BotiquinUsoItem> BotiquinUsoItems => Set<BotiquinUsoItem>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -126,6 +134,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<AuditoriaInspeccion>().HasIndex(x => x.CreatedAt);
         b.Entity<DestinatarioSistema>().HasIndex(x => x.Email).IsUnique();
 
+        // ---- Botiquines: código único y una inspección por botiquín y mes (sin contar las borradas).
+        b.Entity<Botiquin>().HasIndex(x => x.Codigo).IsUnique().HasFilter("[deleted_at] IS NULL");
+        b.Entity<Botiquin>().HasIndex(x => new { x.Tipo, x.Activo });
+        b.Entity<BotiquinInsumo>().HasIndex(x => new { x.Tipo, x.Orden });
+        b.Entity<BotiquinInspeccion>().HasIndex(x => new { x.BotiquinId, x.Anio, x.Mes }).IsUnique()
+            .HasFilter("[deleted_at] IS NULL");
+        b.Entity<BotiquinInspeccion>().HasIndex(x => new { x.Anio, x.Mes });
+        b.Entity<BotiquinUso>().HasIndex(x => new { x.Estado, x.CreatedAt });
+        b.Entity<BotiquinUso>().HasIndex(x => new { x.BotiquinId, x.CreatedAt });
+        b.Entity<BotiquinUso>().HasIndex(x => new { x.PersonalId, x.CreatedAt });
+
         // ---- Columnas que en MariaDB eran ENUM: se validan con CHECK
         b.Entity<Inspeccion>().ToTable(t => t.HasCheckConstraint(
             "CK_inspecciones_tipo_inspeccion", EnLista("tipo_inspeccion", Valores.TiposInspeccion)));
@@ -138,6 +157,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             t.HasCheckConstraint("CK_resultados_foto_final_estado",
                 $"foto_final_estado IS NULL OR {EnLista("foto_final_estado", Valores.EstadosFoto)}");
         });
+        b.Entity<BotiquinInsumo>().ToTable(t => t.HasCheckConstraint(
+            "CK_botiquin_insumos_tipo", EnLista("tipo", ValoresBotiquin.Tipos)));
+        b.Entity<Botiquin>().ToTable(t => t.HasCheckConstraint(
+            "CK_botiquines_tipo", EnLista("tipo", ValoresBotiquin.Tipos)));
+        b.Entity<BotiquinInspeccion>().ToTable(t => t.HasCheckConstraint(
+            "CK_botiquin_inspecciones_mes", "mes BETWEEN 1 AND 12"));
+        b.Entity<BotiquinUso>().ToTable(t => t.HasCheckConstraint(
+            "CK_botiquin_usos_estado", EnLista("estado", ValoresBotiquin.EstadosUso)));
         b.Entity<NotificationLog>().ToTable(t =>
             t.HasCheckConstraint("CK_notification_logs_detalles", "detalles IS NULL OR ISJSON(detalles) = 1"));
 
@@ -180,6 +207,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<RolePermission>().HasOne(x => x.Role).WithMany(x => x.RolePermissions).OnDelete(DeleteBehavior.Cascade);
         b.Entity<RolePermission>().HasOne(x => x.Permission).WithMany().OnDelete(DeleteBehavior.Cascade);
         b.Entity<PushNotificationToken>().HasOne(x => x.User).WithMany().OnDelete(DeleteBehavior.Cascade);
+        b.Entity<BotiquinInspeccionItem>().HasOne(x => x.Inspeccion).WithMany(x => x.Items).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<BotiquinUsoItem>().HasOne(x => x.Uso).WithMany(x => x.Items).OnDelete(DeleteBehavior.Cascade);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

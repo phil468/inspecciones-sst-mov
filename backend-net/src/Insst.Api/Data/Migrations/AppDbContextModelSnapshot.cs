@@ -172,6 +172,462 @@ namespace Insst.Api.Data.Migrations
                     b.ToTable("auditoria_inspecciones");
                 });
 
+            modelBuilder.Entity("Insst.Api.Models.Botiquin", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit")
+                        .HasColumnName("activo");
+
+                    b.Property<long?>("AreaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("area_id");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("codigo");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<long?>("FundoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fundo_id");
+
+                    b.Property<string>("Marca")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("marca");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("observaciones");
+
+                    b.Property<string>("Placa")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("placa");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("tipo");
+
+                    b.Property<string>("TipoVehiculo")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("tipo_vehiculo");
+
+                    b.Property<string>("Ubicacion")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("ubicacion");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
+
+                    b.HasIndex("Codigo")
+                        .IsUnique()
+                        .HasFilter("[deleted_at] IS NULL");
+
+                    b.HasIndex("FundoId");
+
+                    b.HasIndex("Tipo", "Activo");
+
+                    b.ToTable("botiquines", t =>
+                        {
+                            t.HasCheckConstraint("CK_botiquines_tipo", "tipo IN (N'fijo', N'portatil')");
+                        });
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<short>("Anio")
+                        .HasColumnType("smallint")
+                        .HasColumnName("anio");
+
+                    b.Property<DateTime?>("AvisoVencimientoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("aviso_vencimiento_at");
+
+                    b.Property<long>("BotiquinId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("botiquin_id");
+
+                    b.Property<bool>("Conforme")
+                        .HasColumnType("bit")
+                        .HasColumnName("conforme");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateTime>("FechaInspeccion")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("fecha_inspeccion");
+
+                    b.Property<string>("Firma")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("firma");
+
+                    b.Property<string>("Foto")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("foto");
+
+                    b.Property<string>("InspeccionadoPor")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("inspeccionado_por");
+
+                    b.Property<decimal?>("Latitud")
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("latitud");
+
+                    b.Property<string>("LocalId")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("char(36)")
+                        .HasColumnName("local_id")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("Longitud")
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("longitud");
+
+                    b.Property<byte>("Mes")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("mes");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("observaciones");
+
+                    b.Property<long?>("PersonalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("personal_id");
+
+                    b.Property<DateTime?>("RevisadoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("revisado_at");
+
+                    b.Property<long?>("RevisadoPorUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revisado_por_user_id");
+
+                    b.Property<string>("RevisionComentario")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("revision_comentario");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocalId")
+                        .IsUnique();
+
+                    b.HasIndex("PersonalId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("Anio", "Mes");
+
+                    b.HasIndex("BotiquinId", "Anio", "Mes")
+                        .IsUnique()
+                        .HasFilter("[deleted_at] IS NULL");
+
+                    b.ToTable("botiquin_inspecciones", t =>
+                        {
+                            t.HasCheckConstraint("CK_botiquin_inspecciones_mes", "mes BETWEEN 1 AND 12");
+                        });
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccionItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("int")
+                        .HasColumnName("cantidad");
+
+                    b.Property<bool>("Cumple")
+                        .HasColumnType("bit")
+                        .HasColumnName("cumple");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_vencimiento");
+
+                    b.Property<long>("InspeccionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("inspeccion_id");
+
+                    b.Property<long?>("InsumoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("insumo_id");
+
+                    b.Property<int>("Minimo")
+                        .HasColumnType("int")
+                        .HasColumnName("minimo");
+
+                    b.Property<string>("NombreInsumo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("nombre_insumo");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("int")
+                        .HasColumnName("orden");
+
+                    b.Property<string>("Presentacion")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("presentacion");
+
+                    b.Property<string>("Unidad")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("unidad");
+
+                    b.Property<bool>("Vencido")
+                        .HasColumnType("bit")
+                        .HasColumnName("vencido");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InspeccionId");
+
+                    b.HasIndex("InsumoId");
+
+                    b.ToTable("botiquin_inspeccion_items");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInsumo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit")
+                        .HasColumnName("activo");
+
+                    b.Property<bool>("ControlaVencimiento")
+                        .HasColumnType("bit")
+                        .HasColumnName("controla_vencimiento");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int>("Minimo")
+                        .HasColumnType("int")
+                        .HasColumnName("minimo");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("nombre");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("int")
+                        .HasColumnName("orden");
+
+                    b.Property<string>("Presentacion")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("presentacion");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("tipo");
+
+                    b.Property<string>("Unidad")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("unidad");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Tipo", "Orden");
+
+                    b.ToTable("botiquin_insumos", t =>
+                        {
+                            t.HasCheckConstraint("CK_botiquin_insumos_tipo", "tipo IN (N'fijo', N'portatil')");
+                        });
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinUso", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BotiquinId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("botiquin_id");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("ip");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<long>("PersonalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("personal_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTime?>("ValidadoAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("validado_at");
+
+                    b.Property<long?>("ValidadoPorUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("validado_por_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BotiquinId", "CreatedAt");
+
+                    b.HasIndex("Estado", "CreatedAt");
+
+                    b.HasIndex("PersonalId", "CreatedAt");
+
+                    b.ToTable("botiquin_usos", t =>
+                        {
+                            t.HasCheckConstraint("CK_botiquin_usos_estado", "estado IN (N'pendiente', N'validado', N'rechazado')");
+                        });
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinUsoItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("int")
+                        .HasColumnName("cantidad");
+
+                    b.Property<long?>("InsumoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("insumo_id");
+
+                    b.Property<string>("NombreInsumo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("nombre_insumo");
+
+                    b.Property<long>("UsoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uso_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InsumoId");
+
+                    b.HasIndex("UsoId");
+
+                    b.ToTable("botiquin_uso_items");
+                });
+
             modelBuilder.Entity("Insst.Api.Models.Campania", b =>
                 {
                     b.Property<long>("Id")
@@ -2068,6 +2524,104 @@ namespace Insst.Api.Data.Migrations
                     b.Navigation("Empresa");
                 });
 
+            modelBuilder.Entity("Insst.Api.Models.Botiquin", b =>
+                {
+                    b.HasOne("Insst.Api.Models.Area", "Area")
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Insst.Api.Models.Fundo", "Fundo")
+                        .WithMany()
+                        .HasForeignKey("FundoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Area");
+
+                    b.Navigation("Fundo");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccion", b =>
+                {
+                    b.HasOne("Insst.Api.Models.Botiquin", "Botiquin")
+                        .WithMany()
+                        .HasForeignKey("BotiquinId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Insst.Api.Models.Personal", "Personal")
+                        .WithMany()
+                        .HasForeignKey("PersonalId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Insst.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Botiquin");
+
+                    b.Navigation("Personal");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccionItem", b =>
+                {
+                    b.HasOne("Insst.Api.Models.BotiquinInspeccion", "Inspeccion")
+                        .WithMany("Items")
+                        .HasForeignKey("InspeccionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Insst.Api.Models.BotiquinInsumo", "Insumo")
+                        .WithMany()
+                        .HasForeignKey("InsumoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Inspeccion");
+
+                    b.Navigation("Insumo");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinUso", b =>
+                {
+                    b.HasOne("Insst.Api.Models.Botiquin", "Botiquin")
+                        .WithMany()
+                        .HasForeignKey("BotiquinId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Insst.Api.Models.Personal", "Personal")
+                        .WithMany()
+                        .HasForeignKey("PersonalId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Botiquin");
+
+                    b.Navigation("Personal");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinUsoItem", b =>
+                {
+                    b.HasOne("Insst.Api.Models.BotiquinInsumo", "Insumo")
+                        .WithMany()
+                        .HasForeignKey("InsumoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Insst.Api.Models.BotiquinUso", "Uso")
+                        .WithMany("Items")
+                        .HasForeignKey("UsoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Insumo");
+
+                    b.Navigation("Uso");
+                });
+
             modelBuilder.Entity("Insst.Api.Models.Cargo", b =>
                 {
                     b.HasOne("Insst.Api.Models.Empresa", "Empresa")
@@ -2468,6 +3022,16 @@ namespace Insst.Api.Data.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccion", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinUso", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Insst.Api.Models.Inspeccion", b =>
