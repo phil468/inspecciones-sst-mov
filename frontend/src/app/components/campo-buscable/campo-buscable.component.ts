@@ -105,11 +105,15 @@ function normalizar(texto: string): string {
     `
       .etiqueta { font-size: 12px; margin-bottom: 4px; }
       h3 { font-size: 16px; margin: 0; }
+      /* Píldora como los filtros de las listas (src/theme/listas.scss, .barra-filtros). */
       .campo-compacto {
         display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
-        min-height: 38px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 6px;
-        color: var(--ion-text-color); background: var(--app-surface-muted); font: inherit; font-size: 15px;
+        min-height: 36px; padding: 0 12px; border: 1px solid var(--ion-color-step-250, #d0d4dc); border-radius: 18px;
+        color: var(--ion-text-color); background: transparent; font: inherit; font-size: 14px;
         text-align: left; cursor: pointer;
+      }
+      :host(.activo) .campo-compacto {
+        border-color: var(--ion-color-primary); color: var(--ion-color-primary); font-weight: 600;
       }
       .campo-compacto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .campo-compacto ion-icon { flex-shrink: 0; color: var(--ion-color-medium); }

@@ -23,7 +23,6 @@ import {
   IonRefresher,
   IonRefresherContent,
   IonSpinner,
-  IonChip,
   IonInfiniteScroll,
   IonInfiniteScrollContent,
   IonProgressBar,
@@ -50,9 +49,17 @@ import { Personal, Empresa, Area, Cargo } from '../../models/catalogo.model';
 import { ApiService } from '../../services/api.service';
 import { StorageService } from '../../services/storage.service';
 import { AuthService } from '../../services/auth.service';
-import { FilterPipe } from '../../pipes/filter.pipe';
+import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
 import { cumpleFiltroCorreo, esCorporativo, FiltroCorreo } from '../../services/correo-persona.service';
 import { normalizarBusqueda } from '../../services/directorio.service';
+import {
+  AccesoPersonal,
+  AccesoPersonalService,
+  COLOR_ACCESO,
+  EstadoAcceso,
+  ETIQUETA_ACCESO,
+} from '../../services/acceso-personal.service';
 
 @Component({
   selector: 'app-personal-lista',
@@ -83,11 +90,11 @@ import { normalizarBusqueda } from '../../services/directorio.service';
     IonRefresher,
     IonRefresherContent,
     IonSpinner,
-    IonChip,
     IonInfiniteScroll,
     IonInfiniteScrollContent,
     IonProgressBar,
-    FilterPipe,
+    ListaVaciaComponent,
+    AvisoSinConexionComponent,
   ],
 })
 export class PersonalListaPage implements OnInit {
@@ -111,6 +118,18 @@ export class PersonalListaPage implements OnInit {
   correoFilter: FiltroCorreo = 'todos';
   readonly esCorporativo = esCorporativo;
 
+  /** Acceso al sistema por persona (vacío sin conexión: no se muestra la marca ni el filtro). */
+  accesos = new Map<number, AccesoPersonal>();
+  accesoFilter: EstadoAcceso | 'todos' = 'todos';
+  readonly etiquetaAcceso = ETIQUETA_ACCESO;
+  readonly colorAcceso = COLOR_ACCESO;
+
+  /** Marca de la lista: solo con acceso, pendiente o sin acceso (los demás ya se ven en su correo). */
+  accesoDe(p: Personal): AccesoPersonal | null {
+    const a = this.accesos.get(p.id!);
+    return a && (a.estado === 'con_acceso' || a.estado === 'pendiente' || a.estado === 'sin_acceso') ? a : null;
+  }
+
   loading: boolean = false;
   syncing: boolean = false;
 
@@ -128,6 +147,7 @@ export class PersonalListaPage implements OnInit {
     private apiService: ApiService,
     private storageService: StorageService,
     private authService: AuthService,
+    private accesoPersonal: AccesoPersonalService,
     private router: Router,
     private alertController: AlertController,
     private toastController: ToastController,
@@ -159,6 +179,13 @@ export class PersonalListaPage implements OnInit {
   async ionViewWillEnter() {
     await this.loadData();
     await this.actualizarDesdeServidor();
+    await this.cargarAccesos();
+  }
+
+  private async cargarAccesos() {
+    this.accesos = await this.accesoPersonal.estados();
+    if (this.accesos.size === 0) this.accesoFilter = 'todos';
+    this.applyFilters();
   }
 
   private actualizandoDesdeServidor = false;
@@ -253,6 +280,9 @@ export class PersonalListaPage implements OnInit {
     }
 
     filtered = filtered.filter((p) => cumpleFiltroCorreo(p.correo_empresa, this.correoFilter));
+    if (this.accesoFilter !== 'todos') {
+      filtered = filtered.filter((p) => this.accesos.get(p.id!)?.estado === this.accesoFilter);
+    }
 
     // Filtro por empresa
     if (this.empresaFilter) {
@@ -318,7 +348,6 @@ export class PersonalListaPage implements OnInit {
       setTimeout(() => event.target.complete(), 300);
     } else {
       event.target.complete();
-      event.target.disabled = true;
     }
   }
 
@@ -332,6 +361,7 @@ export class PersonalListaPage implements OnInit {
     this.cargoFilter = null;
     this.estadoFilter = 'activo';
     this.correoFilter = 'todos';
+    this.accesoFilter = 'todos';
     this.applyFilters();
   }
 
@@ -529,18 +559,25 @@ export class PersonalListaPage implements OnInit {
     return cargo?.name || '-';
   }
 
-  /**
-   * Ver detalles de un personal
-   */
-  verDetalle(personal: Personal) {
-    this.router.navigate(['/personal/detalle', personal.id]);
+  /** La fila abre la ficha: editable con personal.update; si no, la misma ficha en solo lectura. */
+  abrir(personal: Personal) {
+    const ruta = this.authService.hasPermission('personal.update') ? '/personal/editar' : '/personal/detalle';
+    this.router.navigate([ruta, personal.id]);
   }
 
-  /**
-   * Editar personal
-   */
-  editarPersonal(personal: Personal) {
-    this.router.navigate(['/personal/editar', personal.id]);
+  get puedeCrear(): boolean {
+    return this.authService.hasPermission('personal.create');
+  }
+
+  get hayFiltros(): boolean {
+    return (
+      this.estadoFilter !== 'activo' ||
+      this.correoFilter !== 'todos' ||
+      this.accesoFilter !== 'todos' ||
+      !!this.empresaFilter ||
+      !!this.areaFilter ||
+      !!this.cargoFilter
+    );
   }
 
   /**

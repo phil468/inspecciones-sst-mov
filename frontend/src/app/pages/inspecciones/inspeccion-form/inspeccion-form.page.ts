@@ -1216,7 +1216,7 @@ export class InspeccionFormPage implements OnInit {
         await this.showToast('Foto inicial capturada', 'success');
       } else {
         // En el formulario, la foto final la toma el inspector para cerrar el hallazgo en el momento.
-        // El responsable sube la suya desde "Mis inspecciones".
+        // El responsable sube la suya desde "Asignadas".
         resultado.registro_fotografico_final = imageData;
         resultado.foto_final_estado = undefined;
         this.markUnsavedChanges();

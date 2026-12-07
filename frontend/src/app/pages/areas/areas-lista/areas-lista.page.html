@@ -1,85 +1,83 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Áreas</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="actualizarDesdeDirectorio()" [disabled]="!isOnline" title="Actualizar desde el directorio" aria-label="Actualizar áreas desde el directorio">
+    <ion-buttons slot="end" *ngIf="hasPermission('areas.create')">
+      <ion-button (click)="actualizarDesdeDirectorio()" title="Actualizar desde el directorio" aria-label="Actualizar áreas desde el directorio">
         <ion-icon slot="icon-only" name="cloud-download-outline"></ion-icon>
-      </ion-button>
-      <ion-button (click)="nuevaArea()" [disabled]="!isOnline">
-        <ion-icon slot="icon-only" name="add-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
   </ion-toolbar>
-  
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterAreas()"
-      placeholder="Buscar área..."
-      animated
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre, empresa o centro de costo"
+      debounce="250"
     ></ion-searchbar>
   </ion-toolbar>
-
-  <ion-toolbar *ngIf="empresas.length > 0">
-    <ion-segment [(ngModel)]="empresaFiltro" (ionChange)="filterAreas()" [scrollable]="true">
-      <ion-segment-button value="all">
-        <ion-label>Todas</ion-label>
-      </ion-segment-button>
-      <ion-segment-button *ngFor="let empresa of empresas" [value]="empresa.id + ''">
-        <ion-label>{{ empresa.name }}</ion-label>
-      </ion-segment-button>
-    </ion-segment>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activas</ion-select-option>
+        <ion-select-option value="inactivo">Inactivas</ion-select-option>
+        <ion-select-option value="todos">Todas</ion-select-option>
+      </ion-select>
+      <ion-select *ngIf="empresas.length > 1" [(ngModel)]="empresaFiltro" [class.activo]="!!empresaFiltro"
+        (ionChange)="filtrar()" aria-label="Empresa" interface="popover">
+        <ion-select-option [value]="null">Toda empresa</ion-select-option>
+        <ion-select-option *ngFor="let empresa of empresas" [value]="empresa.id">{{ empresa.name }}</ion-select-option>
+      </ion-select>
+      <ion-button *ngIf="empresaFiltro || estadoFilter !== 'activo'" class="limpiar" fill="clear" size="small"
+        aria-label="Limpiar filtros" title="Limpiar filtros" (click)="limpiarFiltros()">
+        <ion-icon name="close-circle" slot="icon-only"></ion-icon>
+      </ion-button>
+      <span class="contador">{{ areasFiltradas.length }} de {{ areas.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <div class="connection-status" [class.online]="isOnline" [class.offline]="!isOnline">
-    <ion-icon [name]="isOnline ? 'checkmark-circle-outline' : 'close-circle-outline'"></ion-icon>
-    <span>{{ isOnline ? 'Conectado' : 'Sin conexión' }}</span>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="loading && !areas.length">
+    <ion-spinner name="crescent"></ion-spinner>
   </div>
 
-  <ion-list *ngIf="areasFiltradas.length > 0">
-    <ion-item *ngFor="let area of areasFiltradas" [button]="isOnline" (click)="editarArea(area)">
-      <ion-icon name="business-outline" slot="start" color="primary"></ion-icon>
-      <ion-label>
+  <ion-list class="lista-catalogo" *ngIf="areasFiltradas.length > 0">
+    <ion-item *ngFor="let area of areasFiltradas" button detail (click)="abrir(area)"
+      [class.fila-inactiva]="!activa(area)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ area.name }}</h2>
-        <p>{{ getNombreEmpresa(area.empresa_id) }}</p>
-        <p *ngIf="area.centro_costo" class="text-muted">Centro de Costo: {{ area.centro_costo }}</p>
+        <p>
+          {{ getNombreEmpresa(area.empresa_id) }}<span *ngIf="area.centro_costo"> · Centro de costo {{ area.centro_costo }}</span>
+        </p>
+        <div class="etiquetas" *ngIf="!activa(area)">
+          <ion-badge color="danger">Inactiva</ion-badge>
+        </div>
       </ion-label>
-      
-      <ion-toggle
-        slot="end"
-        [checked]="area.activo"
-        (ionChange)="toggleActivo(area, $event)"
-        [disabled]="!isOnline"
-        (click)="$event.stopPropagation()"
-        color="success"
-        style="margin-right: 8px;"
-      ></ion-toggle>
-      
-      <ion-buttons slot="end" *ngIf="isOnline">
-        <ion-button (click)="editarArea(area); $event.stopPropagation()">
-          <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button color="danger" (click)="eliminarArea(area); $event.stopPropagation()">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
     </ion-item>
   </ion-list>
 
-  <div class="empty-state" *ngIf="areasFiltradas.length === 0">
-    <ion-icon name="business-outline" size="large"></ion-icon>
-    <h3>No hay áreas</h3>
-    <p *ngIf="searchTerm">No se encontraron resultados para "{{ searchTerm }}"</p>
-    <p *ngIf="!searchTerm && isOnline">Crea tu primera área para comenzar</p>
-    <p *ngIf="!searchTerm && !isOnline">Sincroniza para ver las áreas disponibles</p>
-    <ion-button *ngIf="isOnline && !searchTerm" (click)="nuevaArea()">
-      <ion-icon slot="start" name="add-outline"></ion-icon>
-      Nueva Área
+  <app-lista-vacia *ngIf="!loading && areasFiltradas.length === 0" icono="business-outline"
+    [titulo]="areas.length ? 'Sin resultados' : 'No hay áreas'"
+    [texto]="areas.length ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Aún no hay áreas registradas.'">
+    <ion-button *ngIf="!areas.length && hasPermission('areas.create')" (click)="nuevaArea()">
+      <ion-icon slot="start" name="add"></ion-icon>
+      Nueva área
     </ion-button>
-  </div>
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('areas.create')">
+    <ion-fab-button (click)="nuevaArea()" aria-label="Nueva área">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
 </ion-content>

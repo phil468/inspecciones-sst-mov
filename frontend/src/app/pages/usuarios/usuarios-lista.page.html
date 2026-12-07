@@ -1,103 +1,85 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Usuarios</ion-title>
-    <ion-buttons slot="end" *ngIf="hasPermission('users.create')">
-      <ion-button (click)="nuevo()">
-        <ion-icon slot="icon-only" name="add"></ion-icon>
-      </ion-button>
-    </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterUsuarios()"
+      (ionInput)="filtrar()"
       placeholder="Buscar por nombre, correo o DNI"
-      debounce="300"
+      debounce="250"
     ></ion-searchbar>
   </ion-toolbar>
-  <ion-toolbar>
-    <ion-item lines="none">
-      <ion-select
-        [(ngModel)]="estadoFilter"
-        (ionChange)="filterUsuarios()"
-        placeholder="Estado"
-        interface="popover"
-      >
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
         <ion-select-option value="activo">Activos</ion-select-option>
         <ion-select-option value="inactivo">Inactivos</ion-select-option>
         <ion-select-option value="todos">Todos</ion-select-option>
       </ion-select>
-      <ion-select
-        [(ngModel)]="correoFilter"
-        (ionChange)="filterUsuarios()"
-        placeholder="Correo"
-        interface="popover"
-      >
+      <ion-select [(ngModel)]="correoFilter" [class.activo]="correoFilter !== 'todos'" (ionChange)="filtrar()"
+        aria-label="Correo" interface="popover">
         <ion-select-option value="todos">Todo correo</ion-select-option>
         <ion-select-option value="corporativo">&#64;movitecnica.com.pe</ion-select-option>
         <ion-select-option value="otro">Otro dominio</ion-select-option>
-              </ion-select>
-      <ion-note slot="end">{{ usuariosFiltrados.length }} de {{ usuarios.length }}</ion-note>
-    </ion-item>
+      </ion-select>
+      <ion-select [(ngModel)]="claveFilter" [class.activo]="claveFilter !== 'todos'" (ionChange)="filtrar()"
+        aria-label="Contraseña" interface="popover">
+        <ion-select-option value="todos">Toda contraseña</ion-select-option>
+        <ion-select-option value="pendiente">No ha cambiado su contraseña</ion-select-option>
+      </ion-select>
+      <ion-button *ngIf="hayFiltros" class="limpiar" fill="clear" size="small" aria-label="Limpiar filtros"
+        title="Limpiar filtros" (click)="limpiarFiltros()">
+        <ion-icon name="close-circle" slot="icon-only"></ion-icon>
+      </ion-button>
+      <span class="contador">{{ usuariosFiltrados.length }} de {{ usuarios.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <ion-refresher slot="fixed" (ionRefresh)="loadUsuarios()">
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
     <ion-refresher-content></ion-refresher-content>
   </ion-refresher>
 
-  <ion-list *ngIf="!isLoading && usuariosFiltrados.length > 0">
-    <ion-item *ngFor="let usuario of usuariosFiltrados" lines="full">
-      <ion-label>
-        <h2>{{ usuario.name }}</h2>
-        <p>
-          {{ usuario.email }}
-          <ion-badge [color]="esCorporativo(usuario.email) ? 'primary' : 'medium'" class="rol-badge">
-            {{ esCorporativo(usuario.email) ? 'Movitécnica' : 'Otro dominio' }}
-          </ion-badge>
-        </p>
-        <p *ngIf="$any(usuario).personal as ficha">
-          Personal: {{ ficha.name }}<span *ngIf="ficha.dni"> · DNI {{ ficha.dni }}</span>
-          <ion-badge *ngIf="ficha.cesado" color="warning">Cesado</ion-badge>
-        </p>
-        <p *ngIf="!$any(usuario).personal_id"><ion-text color="medium">Sin personal vinculado</ion-text></p>
-        <p class="ion-text-wrap" *ngIf="usuario.roles && usuario.roles.length > 0">
-          <ion-badge color="primary" *ngFor="let rol of usuario.roles" class="rol-badge">
-            {{ rol.name }}
-          </ion-badge>
-        </p>
-        <p>
-          <ion-badge [color]="usuario.activo ? 'success' : 'danger'">
-            {{ usuario.activo ? 'Activo' : 'Inactivo' }}
-          </ion-badge>
-        </p>
-      </ion-label>
-      <ion-buttons slot="end" *ngIf="hasPermission('users.update') || hasPermission('users.delete')">
-        <ion-button fill="clear" color="primary" (click)="editar(usuario.id!)" *ngIf="hasPermission('users.update')">
-          <ion-icon name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminar(usuario)" *ngIf="hasPermission('users.delete')">
-          <ion-icon name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
-    </ion-item>
-  </ion-list>
-  <div *ngIf="!isLoading && usuariosFiltrados.length === 0" class="empty-state">
-    <ion-icon name="people-outline" class="empty-icon"></ion-icon>
-    <h2>No hay usuarios</h2>
-    <p>{{ usuarios.length ? 'No se encontraron resultados' : 'Agrega el primer usuario' }}</p>
-    <ion-button *ngIf="!usuarios.length && hasPermission('users.create')" (click)="nuevo()">
-      <ion-icon slot="start" name="add"></ion-icon>
-      Nuevo Usuario
-    </ion-button>
+  <div class="lista-cargando" *ngIf="isLoading && !usuarios.length">
+    <ion-spinner name="crescent"></ion-spinner>
   </div>
 
-  <div *ngIf="isLoading" class="loading-state">
-    <ion-spinner></ion-spinner>
-    <p>Cargando usuarios...</p>
-  </div>
+  <ion-list class="lista-catalogo" *ngIf="usuariosFiltrados.length > 0">
+    <ion-item *ngFor="let usuario of usuariosFiltrados" button detail (click)="abrir(usuario)"
+      [class.fila-inactiva]="!usuario.activo">
+      <ion-label class="ion-text-wrap">
+        <h2>{{ usuario.name }}</h2>
+        <p>{{ usuario.email }} · {{ esCorporativo(usuario.email) ? 'Movitécnica' : 'Otro dominio' }}</p>
+        <p *ngIf="roles(usuario) as r">{{ r }}<span *ngIf="$any(usuario).personal?.dni"> · DNI {{ $any(usuario).personal.dni }}</span></p>
+        <div class="etiquetas"
+          *ngIf="!usuario.activo || $any(usuario).personal?.cesado || !$any(usuario).personal_id || ($any(usuario).debe_cambiar_clave && !esCorporativo(usuario.email))">
+          <ion-badge *ngIf="!usuario.activo" color="danger">Inactivo</ion-badge>
+          <ion-badge *ngIf="$any(usuario).personal?.cesado" color="danger">Cesado</ion-badge>
+          <ion-badge *ngIf="$any(usuario).debe_cambiar_clave && !esCorporativo(usuario.email)" color="warning">Contraseña pendiente</ion-badge>
+          <ion-badge *ngIf="!$any(usuario).personal_id" color="medium">Sin ficha de personal</ion-badge>
+        </div>
+      </ion-label>
+    </ion-item>
+  </ion-list>
+
+  <app-lista-vacia *ngIf="!isLoading && usuariosFiltrados.length === 0" icono="people-outline"
+    [titulo]="error ? 'Sin conexión' : usuarios.length ? 'Sin resultados' : 'No hay usuarios'"
+    [texto]="error || (usuarios.length ? 'Prueba con otra búsqueda o cambia los filtros.' : 'Aún no hay usuarios registrados.')">
+    <ion-button *ngIf="!error && !usuarios.length && hasPermission('users.create')" (click)="nuevo()">
+      <ion-icon slot="start" name="add"></ion-icon>
+      Nuevo usuario
+    </ion-button>
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('users.create')">
+    <ion-fab-button (click)="nuevo()" aria-label="Nuevo usuario">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
 </ion-content>

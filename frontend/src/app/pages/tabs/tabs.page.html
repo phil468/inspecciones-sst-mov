@@ -35,7 +35,7 @@
     </div>
     <div [class.active]="isActive('/mis-inspecciones')" class="menu-item" *ngIf="hasPermission('mis-inspecciones.view')"(click)="navigateTo('/mis-inspecciones')">
       <ion-icon name="clipboard-outline"></ion-icon>
-      <span>Mis Inspecciones</span>
+      <span>Asignadas</span>
     </div>
 
     <div [class.active]="isActive('/mi-firma')" class="menu-item" (click)="navigateTo('/mi-firma')">
@@ -94,15 +94,11 @@
 
 <!-- Tabs normales -->
 <ion-tabs>
+  <!-- 5 pestañas como máximo; «Nueva» al centro (solo el círculo «+»), al alcance del pulgar. -->
   <ion-tab-bar slot="bottom" class="ion-no-border">
     <ion-tab-button [class.is-active]="isTabActive('/home')" (click)="navigateTo('/home')">
       <ion-icon name="home-outline"></ion-icon>
       <ion-label>Inicio</ion-label>
-    </ion-tab-button>
-
-    <ion-tab-button [class.is-active]="isTabActive('/inspecciones/form')" *ngIf="hasPermission('inspecciones.create')" (click)="navigateTo('/inspecciones/form')">
-      <ion-icon name="add-circle-outline"></ion-icon>
-      <ion-label>Nueva</ion-label>
     </ion-tab-button>
 
     <ion-tab-button [class.is-active]="isTabActive('/inspecciones')" *ngIf="hasPermission('inspecciones.view')" (click)="navigateTo('/inspecciones')">
@@ -110,11 +106,15 @@
       <ion-label>Inspecciones</ion-label>
     </ion-tab-button>
 
-    <!-- un boton para ir a mis-inspecciones solo si el usuario tiene permiso -->
+    <ion-tab-button class="tab-nueva" [class.is-active]="isTabActive('/inspecciones/form')" *ngIf="hasPermission('inspecciones.create')" (click)="navigateTo('/inspecciones/form')"
+      aria-label="Nueva inspección" title="Nueva inspección">
+      <span class="tab-nueva__circulo"><ion-icon name="add" aria-hidden="true"></ion-icon></span>
+    </ion-tab-button>
 
+    <!-- Inspecciones donde la persona es inspector o responsable de hallazgos -->
     <ion-tab-button [class.is-active]="isTabActive('/mis-inspecciones')" *ngIf="hasPermission('mis-inspecciones.view')" (click)="navigateTo('/mis-inspecciones')">
       <ion-icon name="clipboard-outline"></ion-icon>
-      <ion-label>Mis Inspecciones</ion-label>
+      <ion-label>Asignadas</ion-label>
     </ion-tab-button>
 
     <ion-tab-button [class.is-active]="isMenuOpen" (click)="toggleMenu()">

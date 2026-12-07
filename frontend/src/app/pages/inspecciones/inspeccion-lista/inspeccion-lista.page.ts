@@ -3,7 +3,6 @@ import { estadoVisible } from '../../../models/estados-hallazgo';
 import { formatoFecha, formatoFechaHora } from '../../../models/zona-horaria';
 import { AvisosInspeccionComponent } from '../../../components/avisos-inspeccion/avisos-inspeccion.component';
 import { CampoBuscableComponent, OpcionBuscable } from '../../../components/campo-buscable/campo-buscable.component';
-import { SelectorZonaComponent } from '../../../components/selector-zona/selector-zona.component';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
@@ -15,6 +14,7 @@ import {
   LoadingController,
   AlertController,
   ModalController,
+  ActionSheetController,
 } from '@ionic/angular/standalone';
 import { ConflictoModalComponent } from '../../../components/conflicto-modal/conflicto-modal.component';
 import {
@@ -28,7 +28,6 @@ import {
   IonBadge,
   IonSearchbar,
   IonContent,
-  IonChip,
   IonLabel,
   IonList,
   IonItem,
@@ -70,8 +69,12 @@ import {
   arrowUndoOutline,
   alertCircleOutline,
   timeOutline,
+  ellipsisVertical,
+  closeCircle,
 } from 'ionicons/icons';
 import { normalizarBusqueda } from '../../../services/directorio.service';
+import { ListaVaciaComponent } from '../../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../../components/lista-catalogo/aviso-sin-conexion.component';
 
 @Component({
   selector: 'app-inspeccion-lista',
@@ -80,8 +83,9 @@ import { normalizarBusqueda } from '../../../services/directorio.service';
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   imports: [
-    SelectorZonaComponent,
     CampoBuscableComponent,
+    ListaVaciaComponent,
+    AvisoSinConexionComponent,
     CommonModule,
     FormsModule,
     IonHeader,
@@ -94,7 +98,6 @@ import { normalizarBusqueda } from '../../../services/directorio.service';
     IonBadge,
     IonSearchbar,
     IonContent,
-    IonChip,
     IonLabel,
     IonList,
     IonItem,
@@ -142,9 +145,12 @@ export class InspeccionListaPage implements OnInit {
     private alertController: AlertController,
     private modalController: ModalController,
     private authService: AuthService,
+    private actionSheetController: ActionSheetController,
   ) {
     addIcons({
       'time-outline': timeOutline,
+      'ellipsis-vertical': ellipsisVertical,
+      'close-circle': closeCircle,
       'add-outline': addOutline,
       'sync-outline': syncOutline,
       'search-outline': searchOutline,
@@ -424,6 +430,8 @@ export class InspeccionListaPage implements OnInit {
       const matchesTerm =
         !term ||
         [
+          inspeccion.fundo?.nombre,
+          (inspeccion as any).sede_otro,
           inspeccion.empresa?.name,
           inspeccion.area?.name,
           inspeccion.zona_inspeccionada,
@@ -445,6 +453,41 @@ export class InspeccionListaPage implements OnInit {
     }
 
     this.updateVisibleInspecciones();
+  }
+
+  get hayFiltros(): boolean {
+    return this.sedeFilter !== 'all' || this.estadoFilter !== 'all';
+  }
+
+  /** Línea «empresa · área» sin rellenos como «Sin área». */
+  lineaEmpresaArea(inspeccion: Inspeccion): string {
+    return [inspeccion.empresa?.name, inspeccion.area?.name].filter((x) => !!x).join(' · ');
+  }
+
+  /**
+   * Acciones de la fila en un solo botón «⋮» (estándar de listas: área táctil grande,
+   * eliminar separado y con confirmación). Abrir/editar es tocar la fila.
+   */
+  async acciones(inspeccion: Inspeccion, ev: Event) {
+    ev.stopPropagation();
+    const botones: any[] = [
+      { text: 'Notificar', icon: 'notifications-outline', handler: () => { void this.enviarNotificaciones(inspeccion); } },
+      { text: 'Descargar formato', icon: 'document-text-outline', handler: () => { void this.descargarPlantilla(inspeccion); } },
+    ];
+    if (this.esAdmin && inspeccion.server_id) {
+      botones.push({ text: 'Historial de cambios', icon: 'time-outline', handler: () => this.verHistorial(inspeccion) });
+    }
+    if (this.hasPermission('inspecciones.delete')) {
+      botones.push({ text: 'Eliminar', icon: 'trash-outline', role: 'destructive', cssClass: 'accion-eliminar', handler: () => { void this.eliminarInspeccion(inspeccion); } });
+    }
+    botones.push({ text: 'Cancelar', role: 'cancel' });
+    const hoja = await this.actionSheetController.create({
+      cssClass: 'hoja-acciones',
+      header: inspeccion.fundo?.nombre || (inspeccion as any).sede_otro || 'Inspección',
+      subHeader: this.formatDateTime(inspeccion.fecha_hora_inspeccion),
+      buttons: botones,
+    });
+    await hoja.present();
   }
 
   clearFilters() {
@@ -645,8 +688,8 @@ export class InspeccionListaPage implements OnInit {
 
   async eliminarInspeccion(inspeccion: Inspeccion) {
     const alert = await this.alertController.create({
-      header: 'Eliminar Inspección',
-      message: '¿Estás seguro que deseas eliminar esta inspección?',
+      header: 'Eliminar inspección',
+      message: `¿Eliminar la inspección de ${inspeccion.fundo?.nombre || (inspeccion as any).sede_otro || 'sede sin nombre'} del ${this.formatDateTime(inspeccion.fecha_hora_inspeccion)}? Podrás deshacerlo mientras no se sincronice.`,
       buttons: [
         {
           text: 'Cancelar',

@@ -17,6 +17,8 @@ import {
 import { addIcons } from 'ionicons';
 import { saveOutline, closeOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
+import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
+import { AuthService } from '../../services/auth.service';
 import { NetworkService } from '../../services/network.service';
 import { DatabaseService } from '../../services/database.service';
 import {
@@ -30,12 +32,16 @@ import {
   templateUrl: './cargos-form.page.html',
   styleUrls: ['./cargos-form.page.scss'],
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, IonicModule],
+  imports: [CommonModule, ReactiveFormsModule, IonicModule, BotonEliminarComponent],
 })
 export class CargosFormPage implements OnInit {
   cargoForm!: FormGroup;
   isEditMode = false;
   cargoId?: number;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarRegistro = () => this.apiService.delete(`/cargos/${this.cargoId}`).then(() => this.databaseService.cargos.delete(this.cargoId!));
+
   isOnline = false;
 
   tiposDePuesto: TipoDePuesto[] = [];
@@ -52,6 +58,7 @@ export class CargosFormPage implements OnInit {
     private toastController: ToastController,
     private alertController: AlertController,
     private modalController: ModalController,
+    private auth: AuthService,
   ) {
     addIcons({
       saveOutline,
@@ -100,11 +107,19 @@ export class CargosFormPage implements OnInit {
     }
   }
 
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('cargos.delete');
+  }
+
   async checkMode() {
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
       this.isEditMode = true;
       this.cargoId = parseInt(id, 10);
+      if (!this.auth.hasPermission('cargos.update')) {
+        this.soloLectura = true;
+        this.cargoForm.disable();
+      }
       await this.loadCargo();
     }
   }

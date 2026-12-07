@@ -11,6 +11,8 @@ import {
   Validators,
 } from '@angular/forms';
 import { ApiService } from '../../../services/api.service';
+import { BotonEliminarComponent } from '../../../components/lista-catalogo/boton-eliminar.component';
+import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { Area, Empresa } from '../../../models/catalogo.model';
 import { addIcons } from 'ionicons';
@@ -22,11 +24,15 @@ import { saveOutline, closeOutline } from 'ionicons/icons';
   styleUrls: ['./areas-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [IonicModule, CommonModule, FormsModule, ReactiveFormsModule, BotonEliminarComponent],
 })
 export class AreasFormPage implements OnInit {
   areaForm: FormGroup;
   areaId?: number;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarRegistro = () => this.apiService.delete(`/areas/${this.areaId}`);
+
   isEditMode = false;
   isOnline = false;
   empresas: Empresa[] = [];
@@ -39,6 +45,7 @@ export class AreasFormPage implements OnInit {
     private networkService: NetworkService,
     private toastController: ToastController,
     private loadingController: LoadingController,
+    private auth: AuthService,
   ) {
     addIcons({ saveOutline, closeOutline });
 
@@ -58,6 +65,10 @@ export class AreasFormPage implements OnInit {
     if (id) {
       this.areaId = parseInt(id, 10);
       this.isEditMode = true;
+      if (!this.auth.hasPermission('areas.update')) {
+        this.soloLectura = true;
+        this.areaForm.disable();
+      }
       await this.loadArea();
     }
   }
@@ -155,6 +166,10 @@ export class AreasFormPage implements OnInit {
     } finally {
       await loading.dismiss();
     }
+  }
+
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('areas.delete');
   }
 
   cancelar() {

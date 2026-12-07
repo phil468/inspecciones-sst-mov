@@ -1,7 +1,7 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import { AlertController, ToastController } from '@ionic/angular/standalone';
+import { ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
@@ -9,27 +9,27 @@ import { AuthService } from '../../services/auth.service';
 import { StorageService } from '../../services/storage.service';
 import { NetworkService } from '../../services/network.service';
 import { addIcons } from 'ionicons';
-import {
-  add,
-  createOutline,
-  trashOutline,
-  arrowBackOutline,
-  searchOutline,
-} from 'ionicons/icons';
+import { add } from 'ionicons/icons';
+import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
+import { estaActivo, filtrarCatalogo, FiltroEstado } from '../../components/lista-catalogo/filtro-catalogo';
 
+/** Lista de campañas (estándar de catálogos: la fila abre la ficha; eliminar está en la ficha). */
 @Component({
   selector: 'app-campanias-lista',
   templateUrl: './campanias-lista.page.html',
   styleUrls: ['./campanias-lista.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule],
+  imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
 })
-export class CampaniasListaPage implements OnInit {
+export class CampaniasListaPage {
   campanias: any[] = [];
   campaniasFiltradas: any[] = [];
   searchTerm = '';
+  estadoFilter: FiltroEstado = 'activo';
   loading = false;
+  readonly activa = (c: any) => estaActivo(c.activo);
 
   constructor(
     private router: Router,
@@ -37,51 +37,38 @@ export class CampaniasListaPage implements OnInit {
     private authService: AuthService,
     private storageService: StorageService,
     private networkService: NetworkService,
-    private alertController: AlertController,
     private toastController: ToastController,
   ) {
-    addIcons({
-      add,
-      createOutline,
-      trashOutline,
-      arrowBackOutline,
-      searchOutline,
-    });
-  }
-
-  async ngOnInit() {
-    await this.loadCampanias();
+    addIcons({ add });
   }
 
   async ionViewWillEnter() {
     await this.loadCampanias();
   }
 
+  async recargar(ev: any) {
+    await this.loadCampanias();
+    ev?.target?.complete();
+  }
+
   async loadCampanias() {
     this.loading = true;
     try {
-      // 1. Cargar desde IndexedDB primero (offline-first)
+      // 1. Copia local primero (offline-first)
       this.campanias = await this.storageService.getCampanias();
-      this.campaniasFiltradas = this.campanias;
+      this.filtrar();
 
-      // 2. Si hay conexión, actualizar desde API
-      const isOnline = await this.networkService.getCurrentStatus();
-      if (isOnline) {
+      // 2. Con conexión, actualizar desde la API
+      if (await this.networkService.getCurrentStatus()) {
         try {
           const response = await this.apiService.get<any>('/campanias');
           if (response.data) {
-            // Actualizar IndexedDB
             await this.storageService.updateCampanias(response.data);
-
-            // Actualizar vista
             this.campanias = response.data;
-            this.campaniasFiltradas = this.campanias;
+            this.filtrar();
           }
         } catch (apiError) {
-          console.warn(
-            'Error al actualizar desde API, usando datos locales:',
-            apiError,
-          );
+          console.warn('Error al actualizar desde API, usando datos locales:', apiError);
         }
       }
     } catch (error) {
@@ -92,70 +79,27 @@ export class CampaniasListaPage implements OnInit {
     }
   }
 
-  filterCampanias(event: any) {
-    this.searchTerm = event.target.value?.toLowerCase() || '';
-    if (!this.searchTerm) {
-      this.campaniasFiltradas = this.campanias;
-      return;
-    }
-
-    this.campaniasFiltradas = this.campanias.filter((campania: any) => {
-      return (
-        campania.nombre?.toLowerCase().includes(this.searchTerm) ||
-        campania.descripcion?.toLowerCase().includes(this.searchTerm)
-      );
-    });
+  filtrar() {
+    this.campaniasFiltradas = filtrarCatalogo(
+      this.campanias,
+      this.searchTerm,
+      (c) => [c.nombre, c.descripcion],
+      this.estadoFilter,
+      this.activa,
+    );
   }
 
-  async nuevaCampania() {
+  nuevaCampania() {
     this.router.navigate(['/campanias/nuevo']);
   }
 
-  async editarCampania(id: number) {
-    this.router.navigate(['/campanias/editar', id]);
-  }
-
-  async eliminarCampania(campania: any) {
-    const alert = await this.alertController.create({
-      header: 'Confirmar eliminación',
-      message: `¿Está seguro de eliminar la campaña "${campania.nombre}"?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: async () => {
-            try {
-              await this.apiService.delete(`/campanias/${campania.id}`);
-              this.showToast('Campaña eliminada correctamente', 'success');
-              await this.loadCampanias();
-            } catch (error) {
-              console.error('Error al eliminar campaña:', error);
-              this.showToast('Error al eliminar campaña', 'danger');
-            }
-          },
-        },
-      ],
-    });
-
-    await alert.present();
+  abrir(campania: any) {
+    this.router.navigate(['/campanias/editar', campania.id]);
   }
 
   async showToast(message: string, color: string) {
-    const toast = await this.toastController.create({
-      message,
-      duration: 3000,
-      position: 'bottom',
-      color,
-    });
+    const toast = await this.toastController.create({ message, duration: 3000, position: 'bottom', color });
     await toast.present();
-  }
-
-  goBack() {
-    this.router.navigate(['/mantenimiento']);
   }
 
   hasPermission(permission: string): boolean {

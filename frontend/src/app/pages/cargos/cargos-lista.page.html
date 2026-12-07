@@ -1,94 +1,67 @@
-<ion-header [translucent]="true">
+<ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Cargos</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="nuevoCargo()">
-        <ion-icon slot="icon-only" name="add-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
   </ion-toolbar>
-  
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterCargos()"
-      placeholder="Buscar cargos..."
-      debounce="300"
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre o empresa"
+      debounce="250"
     ></ion-searchbar>
   </ion-toolbar>
-
-  <ion-toolbar>
-    <ion-chip [color]="isOnline ? 'success' : 'danger'">
-      <ion-icon [name]="isOnline ? 'checkmark-circle-outline' : 'close-circle-outline'"></ion-icon>
-      <ion-label>{{ isOnline ? 'Conectado' : 'Sin conexión' }}</ion-label>
-    </ion-chip>
-    <ion-chip>
-      <ion-icon name="briefcase-outline"></ion-icon>
-      <ion-label>Total: {{ cargosFiltrados.length }}</ion-label>
-    </ion-chip>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activos</ion-select-option>
+        <ion-select-option value="inactivo">Inactivos</ion-select-option>
+        <ion-select-option value="todos">Todos</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ cargosFiltrados.length }} de {{ cargos.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
-<ion-content [fullscreen]="true">
-  <ion-header collapse="condense">
-    <ion-toolbar>
-      <ion-title size="large">Cargos</ion-title>
-    </ion-toolbar>
-  </ion-header>
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
 
-  <!-- Lista de cargos -->
-  <ion-list *ngIf="cargosFiltrados.length > 0">
-    <ion-item *ngFor="let cargo of cargosFiltrados" [button]="false">
-      <ion-icon name="briefcase-outline" slot="start" color="primary"></ion-icon>
-      <ion-label>
+  <app-aviso-sin-conexion></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="loading && !cargos.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="cargosFiltrados.length > 0">
+    <ion-item *ngFor="let cargo of cargosFiltrados" button detail (click)="abrir(cargo)"
+      [class.fila-inactiva]="!activo(cargo)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ cargo.name }}</h2>
-        <p>ID: {{ cargo.id }}</p>
+        <p *ngIf="nombreEmpresa(cargo) as empresa">{{ empresa }}</p>
+        <div class="etiquetas" *ngIf="!activo(cargo)">
+          <ion-badge color="danger">Inactivo</ion-badge>
+        </div>
       </ion-label>
-      <ion-chip [color]="cargo.estado ? 'success' : 'danger'" slot="end">
-        <ion-label>{{ cargo.estado ? 'Activo' : 'Inactivo' }}</ion-label>
-      </ion-chip>
-      <ion-button 
-        fill="clear" 
-        color="warning" 
-        slot="end"
-        (click)="editarCargo(cargo)"
-      >
-        <ion-icon name="create-outline" slot="icon-only"></ion-icon>
-      </ion-button>
-      <ion-button 
-        fill="clear" 
-        color="danger" 
-        slot="end"
-        (click)="eliminarCargo(cargo)"
-      >
-        <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
-      </ion-button>
     </ion-item>
   </ion-list>
 
-  <!-- Estado vacío -->
-  <div *ngIf="cargosFiltrados.length === 0" class="empty-state">
-    <ion-icon name="briefcase-outline" color="medium"></ion-icon>
-    <h2>No hay cargos{{ searchTerm ? ' que coincidan' : ' registrados' }}</h2>
-    <p *ngIf="!searchTerm && cargos.length === 0 && isOnline">
-      Crea el primer cargo usando el botón superior
-    </p>
-    <p *ngIf="!searchTerm && cargos.length === 0 && !isOnline">
-      Conéctate a internet para ver los cargos
-    </p>
-    <p *ngIf="searchTerm">
-      No se encontraron cargos con "{{ searchTerm }}"
-    </p>
-    <ion-button 
-      *ngIf="!searchTerm && isOnline" 
-      (click)="nuevoCargo()"
-      color="primary"
-    >
-      <ion-icon name="add-outline" slot="start"></ion-icon>
-      Crear cargo
+  <app-lista-vacia *ngIf="!loading && cargosFiltrados.length === 0" icono="briefcase-outline"
+    [titulo]="cargos.length ? 'Sin resultados' : 'No hay cargos'"
+    [texto]="cargos.length ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Aún no hay cargos registrados.'">
+    <ion-button *ngIf="!cargos.length && hasPermission('cargos.create')" (click)="nuevoCargo()">
+      <ion-icon slot="start" name="add"></ion-icon>
+      Nuevo cargo
     </ion-button>
-  </div>
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('cargos.create')">
+    <ion-fab-button (click)="nuevoCargo()" aria-label="Nuevo cargo">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
 </ion-content>

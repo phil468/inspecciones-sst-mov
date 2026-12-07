@@ -1,30 +1,9 @@
-// Barra de estado de sincronización con chips
-.sync-status-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px;
-  background: var(--ion-color-light);
-  border-bottom: 1px solid var(--ion-color-light-shade);
+// Lista, filtros y estados comunes: src/theme/listas.scss (estándar de listas).
 
-  ion-chip {
-    margin: 0;
-    
-    ion-icon {
-      font-size: 18px;
-    }
-    
-    ion-label {
-      font-size: 13px;
-      font-weight: 500;
-    }
-  }
-}
-
-// Botón de sincronización con badge superpuesto
+// Botón de sincronización con el número de pendientes encima
 .sync-button {
   position: relative;
-  
+
   .badge-overlay {
     position: absolute;
     top: -8px;
@@ -40,132 +19,78 @@
   }
 }
 
-.empty-state {
+// Filtro de sede con buscador, como píldora junto a los demás filtros
+.filtro-sede {
+  flex: 0 0 auto;
+  width: 170px;
+}
+
+// Aviso solo cuando hay inspecciones por subir o falló la sincronización
+.aviso-sync {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-  
-//   ion-icon {
-//     font-size: 80px;
-//     color: var(--ion-color-medium);
-//     margin-bottom: 16px;
-//   }
-  
-  h3 {
-    margin: 16px 0 8px;
-    color: var(--ion-color-dark);
+  gap: 8px;
+  padding: 4px 8px 4px 16px;
+  font-size: 14px;
+  background: var(--ion-color-warning-tint, #ffe9b3);
+  color: var(--ion-color-warning-contrast, #1e2023);
+
+  ion-icon {
+    font-size: 20px;
+    flex: 0 0 auto;
   }
-  
-  p {
-    color: var(--ion-color-medium);
-    margin-bottom: 24px;
+
+  span {
+    flex: 1;
+  }
+
+  ion-button {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  &--error {
+    background: rgba(var(--ion-color-danger-rgb), 0.12);
+    color: var(--ion-color-danger-shade);
   }
 }
 
-.detail-text {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--ion-color-medium);
-  
-  ion-icon {
-    font-size: 14px;
-  }
+// «⋮»: un solo botón por fila, con área táctil de 48 px
+.boton-acciones {
+  --padding-start: 0;
+  --padding-end: 0;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  font-size: 20px;
 }
 
 .tipo-text {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ion-color-primary);
-}
-
-.item-end {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-}
-
-ion-badge {
-  margin-right: 4px;
-  position: relative;
-  top: -2px;
+  font-size: 13px;
+  color: var(--ion-color-medium-shade, #5f6470);
 }
 
 .deleted-item {
-  opacity: 0.55;
+  opacity: 0.6;
   background: rgba(var(--ion-color-danger-rgb), 0.08);
 }
 
-.deleted-badge {
-  margin-right: 8px;
-  font-size: 12px;
-}
-
 .sync-item-error {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ion-color-danger);
-  white-space: normal;
-}
-
-.sync-error-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: rgba(var(--ion-color-danger-rgb), 0.12);
-  border: 1px solid rgba(var(--ion-color-danger-rgb), 0.3);
-  margin: 8px 12px;
-  border-radius: 6px;
-}
-
-.filters-toolbar {
-  --min-height: auto;
-}
-
-.filters-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  padding: 0 12px 10px;
-
-  ion-select {
-    min-height: 38px;
-    padding: 0 10px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 6px;
-    color: var(--ion-text-color);
-    background: var(--app-surface-muted);
-  }
+  color: var(--ion-color-danger) !important;
 }
 
 .skeleton-list ion-item {
   --min-height: 92px;
 }
 
-@media (max-width: 520px) {
-  .filters-row {
-    grid-template-columns: 1fr;
-  }
-}
-
 // Estado de la inspección como pill: Cerrado verde, Abierto amarillo, Vencido rojo.
 .pill-estado {
   display: inline-block;
-  margin-left: 6px;
-  padding: 2px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.5;
-  vertical-align: middle;
+  line-height: 1.4;
 }
 .pill-cerrado { background: #2e7d32; color: #fff; }
 .pill-abierto { background: #fdd835; color: #3e2f00; }

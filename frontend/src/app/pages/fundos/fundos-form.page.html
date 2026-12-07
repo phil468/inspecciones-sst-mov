@@ -5,7 +5,7 @@
         <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Sede' : 'Nueva Sede' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Sede' : isEditMode ? 'Editar sede' : 'Nueva sede' }}</ion-title>
   </ion-toolbar>
 </ion-header>
 
@@ -52,10 +52,13 @@
     </ion-list>
 
     <div class="button-container">
-      <ion-button expand="block" type="submit" [disabled]="fundoForm.invalid">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="fundoForm.invalid">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ isEditMode ? 'Actualizar' : 'Guardar' }}
       </ion-button>
+<app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar sede"
+        [que]="'la sede «' + fundoForm.getRawValue().nombre + '»'" exito="Sede eliminada"
+        [accion]="eliminarRegistro" volverA="/fundos"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

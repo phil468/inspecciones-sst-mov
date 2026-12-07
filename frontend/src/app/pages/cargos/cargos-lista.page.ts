@@ -1,190 +1,105 @@
-import { Component, OnInit } from '@angular/core';
+import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import {
-  AlertController,
-  ToastController,
-  LoadingController,
-} from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import {
-  addOutline,
-  searchOutline,
-  createOutline,
-  trashOutline,
-  checkmarkCircleOutline,
-  closeCircleOutline,
-  briefcaseOutline,
-} from 'ionicons/icons';
+import { add } from 'ionicons/icons';
 import { DatabaseService } from '../../services/database.service';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
 import { NetworkService } from '../../services/network.service';
-import { Cargo } from '../../models/catalogo.model';
+import { Cargo, Empresa } from '../../models/catalogo.model';
+import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
+import { estaActivo, filtrarCatalogo, FiltroEstado } from '../../components/lista-catalogo/filtro-catalogo';
 
+/** Lista de cargos (estándar de catálogos: la fila abre la ficha; eliminar está en la ficha). */
 @Component({
   selector: 'app-cargos-lista',
   templateUrl: './cargos-lista.page.html',
   styleUrls: ['./cargos-lista.page.scss'],
   standalone: true,
-  imports: [CommonModule, FormsModule, IonicModule],
+  imports: [CommonModule, FormsModule, IonicModule, ListaVaciaComponent, AvisoSinConexionComponent],
 })
-export class CargosListaPage implements OnInit {
+export class CargosListaPage {
   cargos: Cargo[] = [];
   cargosFiltrados: Cargo[] = [];
+  private empresas: Empresa[] = [];
   searchTerm = '';
-  isOnline = false;
+  estadoFilter: FiltroEstado = 'activo';
+  loading = false;
+  readonly activo = (c: Cargo) => estaActivo((c as any).estado ?? (c as any).activo);
 
   constructor(
     private router: Router,
     private databaseService: DatabaseService,
     private apiService: ApiService,
+    private authService: AuthService,
     private networkService: NetworkService,
-    private alertController: AlertController,
-    private toastController: ToastController,
-    private loadingController: LoadingController,
   ) {
-    addIcons({
-      addOutline,
-      searchOutline,
-      createOutline,
-      trashOutline,
-      checkmarkCircleOutline,
-      closeCircleOutline,
-      briefcaseOutline,
-    });
-  }
-
-  async ngOnInit() {
-    this.checkConnectivity();
-    await this.loadCargos();
+    addIcons({ add });
   }
 
   async ionViewWillEnter() {
     await this.loadCargos();
   }
 
-  async checkConnectivity() {
-    this.isOnline = await this.networkService.getCurrentStatus();
-    this.networkService.isOnline$.subscribe((status: boolean) => {
-      this.isOnline = status;
-    });
+  async recargar(ev: any) {
+    await this.loadCargos();
+    ev?.target?.complete();
   }
 
+  /** Copia local (la mantiene la sincronización); con conexión se muestra lo último del servidor. */
   async loadCargos() {
-    const loading = await this.loadingController.create({
-      message: 'Cargando cargos...',
-    });
-    await loading.present();
-
+    this.loading = true;
     try {
-      // Cargar desde IndexedDB
+      this.empresas = await this.databaseService.getEmpresas();
       this.cargos = await this.databaseService.cargos.toArray();
-      this.cargosFiltrados = [...this.cargos];
+      this.ordenarYFiltrar();
+      if (await this.networkService.getCurrentStatus()) {
+        const data = await this.apiService.get<Cargo[]>('/cargos');
+        if (Array.isArray(data)) {
+          this.cargos = data;
+          this.ordenarYFiltrar();
+        }
+      }
     } catch (error: any) {
       console.error('Error al cargar cargos:', error);
-      await this.showToast(
-        'Error al cargar cargos: ' + error.message,
-        'danger',
-      );
     } finally {
-      await loading.dismiss();
+      this.loading = false;
     }
   }
 
-  filterCargos() {
-    const term = this.searchTerm.toLowerCase().trim();
-    if (!term) {
-      this.cargosFiltrados = [...this.cargos];
-      return;
-    }
+  private ordenarYFiltrar() {
+    this.cargos.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
+    this.filtrar();
+  }
 
-    this.cargosFiltrados = this.cargos.filter((cargo) =>
-      cargo.name.toLowerCase().includes(term),
+  filtrar() {
+    this.cargosFiltrados = filtrarCatalogo(
+      this.cargos,
+      this.searchTerm,
+      (c) => [c.name, this.nombreEmpresa(c)],
+      this.estadoFilter,
+      this.activo,
     );
   }
 
-  async nuevoCargo() {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para crear cargos',
-        'warning',
-      );
-      return;
-    }
+  nombreEmpresa(c: Cargo): string {
+    const id = (c as any).empresa_id;
+    return id ? (this.empresas.find((e) => e.id === id)?.name ?? '') : '';
+  }
+
+  nuevoCargo() {
     this.router.navigate(['/cargos/form']);
   }
 
-  async editarCargo(cargo: Cargo) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para editar cargos',
-        'warning',
-      );
-      return;
-    }
+  abrir(cargo: Cargo) {
     this.router.navigate(['/cargos/form', cargo.id]);
   }
 
-  async eliminarCargo(cargo: Cargo) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para eliminar cargos',
-        'warning',
-      );
-      return;
-    }
-
-    const alert = await this.alertController.create({
-      header: 'Confirmar eliminación',
-      message: `¿Está seguro de eliminar el cargo "${cargo.name}"?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: async () => {
-            await this.performDelete(cargo);
-          },
-        },
-      ],
-    });
-
-    await alert.present();
-  }
-
-  async performDelete(cargo: Cargo) {
-    const loading = await this.loadingController.create({
-      message: 'Eliminando cargo...',
-    });
-    await loading.present();
-
-    try {
-      await this.apiService.delete(`/cargos/${cargo.id}`);
-      await this.showToast('Cargo eliminado exitosamente', 'success');
-      await this.loadCargos();
-    } catch (error: any) {
-      console.error('Error al eliminar cargo:', error);
-      await this.showToast(
-        'Error al eliminar cargo: ' + error.message,
-        'danger',
-      );
-    } finally {
-      await loading.dismiss();
-    }
-  }
-
-  async showToast(message: string, color: string = 'dark') {
-    const toast = await this.toastController.create({
-      message,
-      duration: 2000,
-      position: 'bottom',
-      color,
-    });
-    await toast.present();
+  hasPermission(permission: string): boolean {
+    return this.authService.hasPermission(permission);
   }
 }

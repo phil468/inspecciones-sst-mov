@@ -1,74 +1,74 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-button (click)="goBack()">
-        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
-      </ion-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Sedes</ion-title>
     <ion-buttons slot="end" *ngIf="hasPermission('fundos.create')">
       <ion-button (click)="actualizarDesdeDirectorio()" title="Actualizar desde el directorio" aria-label="Actualizar sedes desde el directorio">
         <ion-icon slot="icon-only" name="cloud-download-outline"></ion-icon>
       </ion-button>
-      <ion-button (click)="nuevoFundo()">
-        <ion-icon slot="icon-only" name="add"></ion-icon>
-      </ion-button>
     </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
-      <ion-searchbar
+    <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterFundos($event)"
-      placeholder="Buscar sede"
-      animated>
-    </ion-searchbar>
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre o ubicación"
+      debounce="250"
+    ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activas</ion-select-option>
+        <ion-select-option value="inactivo">Inactivas</ion-select-option>
+        <ion-select-option value="todos">Todas</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ fundosFiltrados.length }} de {{ fundos.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <ion-refresher slot="fixed" (ionRefresh)="loadFundos()">
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
     <ion-refresher-content></ion-refresher-content>
   </ion-refresher>
 
-  <ion-list *ngIf="!loading && fundosFiltrados.length > 0">
-    <ion-item *ngFor="let fundo of fundosFiltrados">
-      <ion-label>
+  <app-aviso-sin-conexion></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="loading && !fundos.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="fundosFiltrados.length > 0">
+    <ion-item *ngFor="let fundo of fundosFiltrados" button detail (click)="abrir(fundo)"
+      [class.fila-inactiva]="!activo(fundo)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ fundo.nombre }}</h2>
-        <p *ngIf="fundo.ubicacion">{{ fundo.ubicacion }}</p>
-        <p *ngIf="fundo.numero_trabajadores != null">{{ fundo.numero_trabajadores }} trabajadores</p>
-        <p class="ion-text-wrap">
-          <ion-badge [color]="fundo.activo ? 'success' : 'danger'">
-            {{ fundo.activo ? 'Activo' : 'Inactivo' }}
-          </ion-badge>
+        <p *ngIf="fundo.ubicacion || fundo.numero_trabajadores != null">
+          {{ fundo.ubicacion }}<span *ngIf="fundo.ubicacion && fundo.numero_trabajadores != null"> · </span><span
+            *ngIf="fundo.numero_trabajadores != null">{{ fundo.numero_trabajadores }} trabajadores</span>
         </p>
+        <div class="etiquetas" *ngIf="!activo(fundo)">
+          <ion-badge color="danger">Inactiva</ion-badge>
+        </div>
       </ion-label>
-      
-      <ion-buttons slot="end" *ngIf="hasPermission('fundos.update') || hasPermission('fundos.delete')">
-        <ion-button fill="clear" color="primary" (click)="editarFundo(fundo.id)" *ngIf="hasPermission('fundos.update')">
-          <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminarFundo(fundo)" *ngIf="hasPermission('fundos.delete')">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
     </ion-item>
   </ion-list>
 
-  <div class="empty-state" *ngIf="!loading && fundosFiltrados.length === 0">
-    <ion-icon name="search-outline" size="large"></ion-icon>
-        <h2>No hay sedes</h2>
-    <p *ngIf="searchTerm">No se encontraron resultados para "{{ searchTerm }}"</p>
-    <p *ngIf="!searchTerm">Aún no hay sedes registradas</p>
-    <ion-button (click)="nuevoFundo()" *ngIf="hasPermission('fundos.create') && !searchTerm">
+  <app-lista-vacia *ngIf="!loading && fundosFiltrados.length === 0" icono="leaf-outline"
+    [titulo]="fundos.length ? 'Sin resultados' : 'No hay sedes'"
+    [texto]="fundos.length ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Aún no hay sedes registradas.'">
+    <ion-button *ngIf="!fundos.length && hasPermission('fundos.create')" (click)="nuevoFundo()">
       <ion-icon slot="start" name="add"></ion-icon>
-      Nueva Sede
+      Nueva sede
     </ion-button>
-  </div>
-
-  <ion-spinner *ngIf="loading" name="crescent" class="center-spinner"></ion-spinner>
+  </app-lista-vacia>
 
   <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('fundos.create')">
-    <ion-fab-button (click)="nuevoFundo()">
+    <ion-fab-button (click)="nuevoFundo()" aria-label="Nueva sede">
       <ion-icon name="add"></ion-icon>
     </ion-fab-button>
   </ion-fab>

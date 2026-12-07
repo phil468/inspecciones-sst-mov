@@ -1,3 +1,6 @@
+// Estándar de listas de catálogos (Mantenimiento).
+@use "./theme/listas";
+
 /*
  * App Global CSS
  * ----------------------------------------------------------------------------
@@ -36,7 +39,7 @@ ion-tab-bar {
       display: block !important;
       visibility: visible !important;
       opacity: 1 !important;
-      font-size: 10px !important;
+      font-size: 12px !important;
       margin-top: 2px !important;
       text-overflow: ellipsis !important;
       white-space: nowrap !important;

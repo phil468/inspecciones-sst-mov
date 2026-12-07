@@ -10,6 +10,7 @@ import { addIcons } from 'ionicons';
 import {
   homeOutline,
   addCircleOutline,
+  add,
   listOutline,
   menuOutline,
   ellipsisVerticalOutline,
@@ -60,6 +61,7 @@ export class TabsPage implements AfterViewInit, OnDestroy {
     addIcons({
       homeOutline,
       addCircleOutline,
+      add,
       listOutline,
       menuOutline,
       ellipsisVerticalOutline,

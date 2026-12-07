@@ -10,6 +10,8 @@ import { IonicModule } from '@ionic/angular';
 import { AlertController } from '@ionic/angular/standalone';
 import { Router, ActivatedRoute } from '@angular/router';
 import { UsuarioService } from '../../services/usuario.service';
+import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
+import { AuthService } from '../../services/auth.service';
 import { Permission } from '../../models/usuario.model';
 
 interface PermissionGroup {
@@ -23,12 +25,16 @@ interface PermissionGroup {
   styleUrls: ['./roles-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [CommonModule, ReactiveFormsModule, IonicModule],
+  imports: [CommonModule, ReactiveFormsModule, IonicModule, BotonEliminarComponent],
 })
 export class RolesFormPage implements OnInit {
   rolForm!: FormGroup;
   isEditMode: boolean = false;
   rolId: number | null = null;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarRegistro = () => this.usuarioService.deleteRol(this.rolId!);
+
   permissionGroups: PermissionGroup[] = [];
   selectedPermissions: number[] = [];
   isLoading: boolean = false;
@@ -39,6 +45,7 @@ export class RolesFormPage implements OnInit {
     private router: Router,
     private route: ActivatedRoute,
     private alertController: AlertController,
+    private auth: AuthService,
   ) {}
 
   ngOnInit() {
@@ -49,6 +56,10 @@ export class RolesFormPage implements OnInit {
     if (id) {
       this.isEditMode = true;
       this.rolId = parseInt(id);
+      if (!this.auth.hasPermission('roles.update')) {
+        this.soloLectura = true;
+        this.rolForm.disable();
+      }
       this.loadRol(this.rolId);
     }
   }
@@ -199,6 +210,10 @@ export class RolesFormPage implements OnInit {
       buttons: ['OK'],
     });
     await alert.present();
+  }
+
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('roles.delete');
   }
 
   volver() {

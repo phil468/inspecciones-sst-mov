@@ -18,13 +18,16 @@ import { DatabaseService } from '../../services/database.service';
 import { Rol } from '../../models/usuario.model';
 import { CampoBuscableComponent, OpcionBuscable } from '../../components/campo-buscable/campo-buscable.component';
 import { completarCorreo, DOMINIO_CORPORATIVO, esCorporativo } from '../../services/correo-persona.service';
+import { AccesoPersonalService } from '../../services/acceso-personal.service';
+import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
 
 /**
  * Crear o editar un usuario. Reglas:
  * - El usuario se vincula a su ficha de personal y toma de ella su nombre.
  * - Correo @movitecnica.com.pe: entra con Microsoft (sin contraseña). Otro dominio (solo
  *   administradores y supervisores): contraseña temporal que debe cambiar al entrar.
- * - Solo un administrador cambia el correo de un usuario existente.
+ * - Solo un administrador cambia el correo de un usuario existente; la ficha de personal toma ese correo.
+ * - Pasar a otra persona un usuario que ya se usó crea uno nuevo (el actual se queda con su historial).
  */
 @Component({
   selector: 'app-usuarios-form',
@@ -32,7 +35,7 @@ import { completarCorreo, DOMINIO_CORPORATIVO, esCorporativo } from '../../servi
   styleUrls: ['./usuarios-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [CommonModule, ReactiveFormsModule, IonicModule, CampoBuscableComponent],
+  imports: [CommonModule, ReactiveFormsModule, IonicModule, CampoBuscableComponent, BotonEliminarComponent],
 })
 export class UsuariosFormPage implements OnInit {
   usuarioForm!: FormGroup;
@@ -47,6 +50,9 @@ export class UsuariosFormPage implements OnInit {
   emailAnterior: string | null = null;
   debeCambiarClave = false;
   private personalOriginal: number | null = null;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarUsuario = () => this.usuarioService.deleteUsuario(this.usuarioId!);
 
   constructor(
     private fb: FormBuilder,
@@ -57,7 +63,13 @@ export class UsuariosFormPage implements OnInit {
     private router: Router,
     private route: ActivatedRoute,
     private alertController: AlertController,
+    private accesoPersonal: AccesoPersonalService,
   ) {}
+
+  /** No se elimina la propia cuenta. */
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('users.delete') && this.usuarioId !== this.auth.currentUserValue?.id;
+  }
 
   get esAdmin(): boolean {
     return this.auth.isAdmin();
@@ -86,7 +98,13 @@ export class UsuariosFormPage implements OnInit {
     this.initForm();
     this.loadRoles();
     void this.cargarPersonal();
-    if (this.isEditMode && this.usuarioId) this.loadUsuario(this.usuarioId);
+    if (this.isEditMode && this.usuarioId) {
+      if (!this.auth.hasPermission('users.update')) {
+        this.soloLectura = true;
+        this.usuarioForm.disable();
+      }
+      this.loadUsuario(this.usuarioId);
+    }
   }
 
   initForm() {
@@ -124,7 +142,7 @@ export class UsuariosFormPage implements OnInit {
     if (this.isEditMode && this.personalOriginal && id !== this.personalOriginal) {
       const a = await this.alertController.create({
         header: 'Cambiar personal vinculado',
-        message: 'El usuario pasará a ser de otra persona: tomará su nombre y deberá registrar su propia firma. El cambio queda registrado.',
+        message: 'El usuario pasará a ser de otra persona y tomará su nombre. Si ya se usó (inspecciones, sesiones), se creará uno nuevo con el mismo correo y este quedará inactivo con su historial.',
         buttons: [
           { text: 'Cancelar', role: 'cancel' },
           { text: 'Cambiar', role: 'confirm' },
@@ -189,23 +207,47 @@ export class UsuariosFormPage implements OnInit {
     if (!formData.password || formData.password.trim() === '' || this.esCorporativoActual) delete formData.password;
     if (this.isEditMode && formData.personal_id === this.personalOriginal) delete formData.personal_id;
 
-    const request = this.isEditMode
-      ? this.usuarioService.updateUsuario(this.usuarioId!, formData)
-      : this.usuarioService.createUsuario(formData);
+    try {
+      let r: any;
+      try {
+        r = await this.enviarUsuario(formData);
+      } catch (error: any) {
+        // El usuario ya tiene historial de otra persona: se confirma el traspaso a un usuario nuevo.
+        if (error?.status !== 409 || error?.error?.error_code !== 'TRASPASO_REQUERIDO') throw error;
+        if (!(await this.confirmarTraspaso(error.error.message))) return;
+        r = await this.enviarUsuario({ ...formData, confirmar_traspaso: true });
+      }
+      await this.showAlert(r?.message || (this.isEditMode ? 'Usuario actualizado correctamente' : 'Usuario creado correctamente'));
+      if (r?.traspaso && r?.data?.personal_id) {
+        const nombre = this.nombresPersonal.get(r.data.personal_id) ?? r.data.name;
+        await this.accesoPersonal.ofrecerTraspaso(r.pendientes_anterior, r.data.personal_id, nombre);
+      }
+      this.router.navigate(['/usuarios']);
+    } catch (error: any) {
+      console.error('Error guardando usuario:', error);
+      const errores = error?.error?.errors;
+      const detalle = errores ? ([] as string[]).concat(...(Object.values(errores) as string[][])).join(' ') : error?.error?.message || error?.message;
+      await this.showAlert(detalle || 'Error al guardar usuario');
+    } finally {
+      this.isLoading = false;
+    }
+  }
 
-    request
-      .then((r: any) => {
-        this.showAlert(r?.message || (this.isEditMode ? 'Usuario actualizado correctamente' : 'Usuario creado correctamente'));
-        this.router.navigate(['/usuarios']);
-        this.isLoading = false;
-      })
-      .catch((error: any) => {
-        console.error('Error guardando usuario:', error);
-        const errores = error?.error?.errors;
-        const detalle = errores ? ([] as string[]).concat(...(Object.values(errores) as string[][])).join(" ") : error?.error?.message || error?.message;
-        this.showAlert(detalle || 'Error al guardar usuario');
-        this.isLoading = false;
-      });
+  private enviarUsuario(datos: any): Promise<any> {
+    return this.isEditMode ? this.usuarioService.updateUsuario(this.usuarioId!, datos) : this.usuarioService.createUsuario(datos);
+  }
+
+  private async confirmarTraspaso(mensaje: string): Promise<boolean> {
+    const a = await this.alertController.create({
+      header: 'Usuario con historial',
+      message: mensaje,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Crear usuario nuevo', role: 'confirm' },
+      ],
+    });
+    await a.present();
+    return (await a.onDidDismiss()).role === 'confirm';
   }
 
   async enviarClaveTemporal(): Promise<void> {

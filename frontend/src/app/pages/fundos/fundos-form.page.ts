@@ -10,6 +10,8 @@ import { IonicModule } from '@ionic/angular';
 import { ToastController, LoadingController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { ApiService } from '../../services/api.service';
+import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
+import { AuthService } from '../../services/auth.service';
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, saveOutline } from 'ionicons/icons';
 
@@ -19,12 +21,16 @@ import { arrowBackOutline, saveOutline } from 'ionicons/icons';
   styleUrls: ['./fundos-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, ReactiveFormsModule],
+  imports: [IonicModule, CommonModule, ReactiveFormsModule, BotonEliminarComponent],
 })
 export class FundosFormPage implements OnInit {
   fundoForm!: FormGroup;
   isEditMode = false;
   fundoId?: number;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarRegistro = () => this.apiService.delete(`fundos/${this.fundoId}`);
+
 
   constructor(
     private fb: FormBuilder,
@@ -33,6 +39,7 @@ export class FundosFormPage implements OnInit {
     private apiService: ApiService,
     private toastController: ToastController,
     private loadingController: LoadingController,
+    private auth: AuthService,
   ) {
     addIcons({ arrowBackOutline, saveOutline });
   }
@@ -44,6 +51,10 @@ export class FundosFormPage implements OnInit {
     if (id) {
       this.isEditMode = true;
       this.fundoId = parseInt(id, 10);
+      if (!this.auth.hasPermission('fundos.update')) {
+        this.soloLectura = true;
+        this.fundoForm.disable();
+      }
       await this.loadFundo();
     }
   }
@@ -123,6 +134,10 @@ export class FundosFormPage implements OnInit {
       color,
     });
     await toast.present();
+  }
+
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('fundos.delete');
   }
 
   goBack() {

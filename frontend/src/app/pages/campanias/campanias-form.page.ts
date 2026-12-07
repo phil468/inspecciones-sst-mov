@@ -10,6 +10,8 @@ import { IonicModule } from '@ionic/angular';
 import { ToastController, LoadingController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
+import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, saveOutline } from 'ionicons/icons';
 
@@ -19,12 +21,15 @@ import { arrowBackOutline, saveOutline } from 'ionicons/icons';
   styleUrls: ['./campanias-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, ReactiveFormsModule],
+  imports: [IonicModule, CommonModule, ReactiveFormsModule, BotonEliminarComponent],
 })
 export class CampaniasFormPage implements OnInit {
   campaniaForm!: FormGroup;
   isEditMode = false;
   campaniaId?: number;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarCampania = () => this.apiService.delete(`/campanias/${this.campaniaId}`);
 
   constructor(
     private fb: FormBuilder,
@@ -33,6 +38,7 @@ export class CampaniasFormPage implements OnInit {
     private apiService: ApiService,
     private toastController: ToastController,
     private loadingController: LoadingController,
+    private auth: AuthService,
   ) {
     addIcons({ arrowBackOutline, saveOutline });
   }
@@ -44,6 +50,10 @@ export class CampaniasFormPage implements OnInit {
     if (id) {
       this.isEditMode = true;
       this.campaniaId = parseInt(id, 10);
+      if (!this.auth.hasPermission('campanias.update')) {
+        this.soloLectura = true;
+        this.campaniaForm.disable();
+      }
       await this.loadCampania();
     }
   }
@@ -123,6 +133,10 @@ export class CampaniasFormPage implements OnInit {
       color,
     });
     await toast.present();
+  }
+
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('campanias.delete');
   }
 
   goBack() {

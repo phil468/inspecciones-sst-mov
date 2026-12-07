@@ -5,7 +5,7 @@
         <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Campaña' : 'Nueva Campaña' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Campaña' : isEditMode ? 'Editar campaña' : 'Nueva campaña' }}</ion-title>
   </ion-toolbar>
 </ion-header>
 
@@ -58,10 +58,13 @@
     </ion-list>
 
     <div class="button-container">
-      <ion-button expand="block" type="submit" [disabled]="campaniaForm.invalid">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="campaniaForm.invalid">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ isEditMode ? 'Actualizar' : 'Guardar' }}
       </ion-button>
+      <app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar campaña"
+        [que]="'la campaña «' + campaniaForm.getRawValue().nombre + '»'" exito="Campaña eliminada"
+        [accion]="eliminarCampania" volverA="/campanias"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

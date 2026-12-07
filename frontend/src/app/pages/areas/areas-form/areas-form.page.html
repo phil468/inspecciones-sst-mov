@@ -3,7 +3,7 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/areas"></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Área' : 'Nueva Área' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Área' : isEditMode ? 'Editar área' : 'Nueva área' }}</ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="cancelar()">
         <ion-icon slot="icon-only" name="close-outline"></ion-icon>
@@ -61,7 +61,7 @@
     </ion-list>
 
     <div class="ion-padding">
-      <ion-button expand="block" type="submit" [disabled]="!isOnline || areaForm.invalid">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="!isOnline || areaForm.invalid">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ isEditMode ? 'Actualizar' : 'Guardar' }}
       </ion-button>
@@ -69,6 +69,9 @@
       <ion-button expand="block" fill="outline" (click)="cancelar()">
         Cancelar
       </ion-button>
+<app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar área"
+        [que]="'el área «' + areaForm.getRawValue().name + '»'" exito="Área eliminada"
+        [accion]="eliminarRegistro" volverA="/areas"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

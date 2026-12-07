@@ -3,7 +3,7 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/usuarios"></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Usuario' : 'Nuevo Usuario' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Usuario' : isEditMode ? 'Editar usuario' : 'Nuevo usuario' }}</ion-title>
   </ion-toolbar>
 </ion-header>
 
@@ -76,7 +76,7 @@
         </ion-note>
         <ion-item *ngIf="isEditMode" lines="none">
           <ion-label class="ion-text-wrap" *ngIf="debeCambiarClave"><p>Aún no cambia su contraseña temporal.</p></ion-label>
-          <ion-button slot="end" fill="outline" size="small" (click)="enviarClaveTemporal()" [disabled]="isLoading">
+          <ion-button *ngIf="!soloLectura" slot="end" fill="outline" size="small" (click)="enviarClaveTemporal()" [disabled]="isLoading">
             Enviar contraseña temporal
           </ion-button>
         </ion-item>
@@ -104,13 +104,17 @@
     </ion-list>
 
     <div class="form-buttons">
-      <ion-button expand="block" type="submit" [disabled]="isLoading">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="isLoading">
         <ion-spinner *ngIf="isLoading" name="crescent"></ion-spinner>
         <span *ngIf="!isLoading">{{ isEditMode ? 'Actualizar' : 'Crear' }}</span>
       </ion-button>
       <ion-button expand="block" fill="outline" (click)="volver()" [disabled]="isLoading">
         Cancelar
       </ion-button>
+      <app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar usuario"
+        [que]="'el usuario «' + usuarioForm.getRawValue().name + '»'" exito="Usuario eliminado"
+        detalle="Si ya hizo inspecciones, mejor desactívalo: conserva su historial."
+        [accion]="eliminarUsuario" volverA="/usuarios"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

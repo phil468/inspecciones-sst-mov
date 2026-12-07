@@ -1,81 +1,62 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import {
-  ToastController,
-  LoadingController,
-  AlertController,
-} from '@ionic/angular/standalone';
+import { ToastController, LoadingController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DatabaseService } from '../../../services/database.service';
 import { ApiService } from '../../../services/api.service';
+import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { Area, Empresa } from '../../../models/catalogo.model';
 import { addIcons } from 'ionicons';
-import {
-  addOutline,
-  searchOutline,
-  createOutline,
-  trashOutline,
-  checkmarkCircleOutline,
-  closeCircleOutline,
-  businessOutline,
-  cloudDownloadOutline,
-} from 'ionicons/icons';
+import { add, closeCircle, cloudDownloadOutline } from 'ionicons/icons';
+import { ListaVaciaComponent } from '../../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../../components/lista-catalogo/aviso-sin-conexion.component';
+import { estaActivo, filtrarCatalogo, FiltroEstado } from '../../../components/lista-catalogo/filtro-catalogo';
 
+/**
+ * Lista de áreas (estándar de catálogos: la fila abre la ficha). El estado se cambia en la ficha:
+ * el interruptor que había en cada fila cambiaba datos con un roce al desplazarse.
+ */
 @Component({
   selector: 'app-areas-lista',
   templateUrl: './areas-lista.page.html',
   styleUrls: ['./areas-lista.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule],
+  imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
 })
-export class AreasListaPage implements OnInit {
+export class AreasListaPage {
   areas: Area[] = [];
   areasFiltradas: Area[] = [];
   empresas: Empresa[] = [];
   searchTerm = '';
-  empresaFiltro: string = 'all';
-  isOnline = false;
+  empresaFiltro: number | null = null;
+  estadoFilter: FiltroEstado = 'activo';
+  loading = false;
+  readonly activa = (a: Area) => estaActivo((a as any).activo);
 
   constructor(
     private router: Router,
     private databaseService: DatabaseService,
     private apiService: ApiService,
+    private authService: AuthService,
     private networkService: NetworkService,
     private toastController: ToastController,
     private loadingController: LoadingController,
-    private alertController: AlertController,
   ) {
-    addIcons({
-      cloudDownloadOutline,
-      addOutline,
-      searchOutline,
-      createOutline,
-      trashOutline,
-      checkmarkCircleOutline,
-      closeCircleOutline,
-      businessOutline,
-    });
+    addIcons({ add, closeCircle, cloudDownloadOutline });
   }
 
-  async ngOnInit() {
-    this.checkConnectivity();
+  async ionViewWillEnter() {
     await this.loadEmpresas();
     await this.loadAreas();
   }
 
-  async ionViewWillEnter() {
+  async recargar(ev: any) {
     await this.loadAreas();
-  }
-
-  async checkConnectivity() {
-    this.isOnline = await this.networkService.getCurrentStatus();
-    this.networkService.isOnline$.subscribe((status: boolean) => {
-      this.isOnline = status;
-    });
+    ev?.target?.complete();
   }
 
   /** Crea las áreas que usa el personal vigente del directorio (.31) y aún no están en el catálogo. */
@@ -83,7 +64,10 @@ export class AreasListaPage implements OnInit {
     const loading = await this.loadingController.create({ message: 'Consultando el directorio...' });
     await loading.present();
     try {
-      const r: any = await this.apiService.post('/directorio/importar-catalogos', { catalogo: 'areas', empresa_id: this.empresaFiltro !== 'all' ? Number(this.empresaFiltro) : undefined });
+      const r: any = await this.apiService.post('/directorio/importar-catalogos', {
+        catalogo: 'areas',
+        empresa_id: this.empresaFiltro ?? undefined,
+      });
       await loading.dismiss();
       await this.showToast(r?.message || 'Catálogo actualizado', 'success');
       await this.loadAreas();
@@ -95,16 +79,10 @@ export class AreasListaPage implements OnInit {
 
   async loadEmpresas() {
     try {
-      if (this.isOnline) {
-        const response = await this.apiService.get<{
-          success: boolean;
-          data: Empresa[];
-        }>('/empresas');
-        if (response.success) {
-          this.empresas = response.data;
-        }
-      } else {
-        this.empresas = await this.databaseService.getEmpresas();
+      this.empresas = await this.databaseService.getEmpresas();
+      if (await this.networkService.getCurrentStatus()) {
+        const response = await this.apiService.get<{ success: boolean; data: Empresa[] }>('/empresas');
+        if (response.success) this.empresas = response.data;
       }
     } catch (error: any) {
       console.error('Error al cargar empresas:', error);
@@ -112,171 +90,64 @@ export class AreasListaPage implements OnInit {
   }
 
   async loadAreas() {
-    const loading = await this.loadingController.create({
-      message: 'Cargando áreas...',
-    });
-    await loading.present();
-
+    this.loading = true;
     try {
-      if (this.isOnline) {
-        const response = await this.apiService.get<{
-          success: boolean;
-          data: Area[];
-        }>('/areas?solo_activas=false');
+      // Primero la copia local; con conexión se refresca desde la API.
+      this.areas = await this.databaseService.getAreas();
+      this.filtrar();
+      if (await this.networkService.getCurrentStatus()) {
+        const response = await this.apiService.get<{ success: boolean; data: Area[] }>('/areas?solo_activas=false');
         if (response.success) {
           this.areas = response.data;
           this.databaseService.invalidarVersionesCatalogos();
           await this.databaseService.areas.clear();
           await this.databaseService.areas.bulkAdd(this.areas);
+          this.filtrar();
         }
-      } else {
-        this.areas = await this.databaseService.getAreas();
       }
-
-      this.areasFiltradas = [...this.areas];
-      this.filterAreas();
     } catch (error: any) {
       console.error('Error al cargar áreas:', error);
       await this.showToast('Error al cargar áreas: ' + error.message, 'danger');
     } finally {
-      await loading.dismiss();
+      this.loading = false;
     }
   }
 
-  filterAreas() {
-    let filtradas = [...this.areas];
+  filtrar() {
+    const deEmpresa = this.empresaFiltro ? this.areas.filter((a) => a.empresa_id === this.empresaFiltro) : this.areas;
+    this.areasFiltradas = filtrarCatalogo(
+      deEmpresa,
+      this.searchTerm,
+      (a) => [a.name, a.centro_costo, this.getNombreEmpresa(a.empresa_id)],
+      this.estadoFilter,
+      this.activa,
+    );
+  }
 
-    // Filtrar por empresa
-    if (this.empresaFiltro && this.empresaFiltro !== 'all') {
-      const empresaId = Number(this.empresaFiltro);
-      filtradas = filtradas.filter((area) => area.empresa_id === empresaId);
-    }
-
-    // Filtrar por búsqueda
-    const term = this.searchTerm.toLowerCase().trim();
-    if (term) {
-      filtradas = filtradas.filter(
-        (area) =>
-          area.name.toLowerCase().includes(term) ||
-          area.centro_costo?.toLowerCase().includes(term) ||
-          this.getNombreEmpresa(area.empresa_id).toLowerCase().includes(term),
-      );
-    }
-
-    this.areasFiltradas = filtradas;
+  limpiarFiltros() {
+    this.empresaFiltro = null;
+    this.estadoFilter = 'activo';
+    this.filtrar();
   }
 
   getNombreEmpresa(empresaId: number): string {
-    const empresa = this.empresas.find((e) => e.id === empresaId);
-    return empresa ? empresa.name : 'Desconocida';
+    return this.empresas.find((e) => e.id === empresaId)?.name ?? '';
   }
 
-  async toggleActivo(area: Area, event: any) {
-    event.stopPropagation();
-    const nuevoEstado = event.detail.checked;
-
-    if (!this.isOnline) {
-      event.target.checked = area.activo;
-      await this.showToast(
-        'Debes estar conectado para cambiar el estado',
-        'warning',
-      );
-      return;
-    }
-
-    try {
-      await this.apiService.put(`/areas/${area.id}`, { activo: nuevoEstado });
-      area.activo = nuevoEstado;
-      await this.showToast(
-        `Área ${nuevoEstado ? 'activada' : 'desactivada'} exitosamente`,
-        'success',
-      );
-    } catch (error: any) {
-      event.target.checked = area.activo;
-      await this.showToast(
-        'Error al cambiar estado: ' + error.message,
-        'danger',
-      );
-    }
-  }
-
-  async nuevaArea() {
-    if (!this.isOnline) {
-      await this.showToast('Debes estar conectado para crear áreas', 'warning');
-      return;
-    }
+  nuevaArea() {
     this.router.navigate(['/areas/form']);
   }
 
-  async editarArea(area: Area) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para editar áreas',
-        'warning',
-      );
-      return;
-    }
+  abrir(area: Area) {
     this.router.navigate(['/areas/form', area.id]);
   }
 
-  async eliminarArea(area: Area) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para eliminar áreas',
-        'warning',
-      );
-      return;
-    }
-
-    const alert = await this.alertController.create({
-      header: 'Confirmar eliminación',
-      message: `¿Estás seguro de eliminar el área "${area.name}"?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: async () => {
-            await this.confirmarEliminacion(area);
-          },
-        },
-      ],
-    });
-
-    await alert.present();
-  }
-
-  private async confirmarEliminacion(area: Area) {
-    const loading = await this.loadingController.create({
-      message: 'Eliminando área...',
-    });
-    await loading.present();
-
-    try {
-      await this.apiService.delete(`/areas/${area.id}`);
-      await this.showToast('Área eliminada exitosamente', 'success');
-      await this.loadAreas();
-    } catch (error: any) {
-      console.error('Error al eliminar área:', error);
-      await this.showToast(
-        'Error al eliminar área: ' + error.message,
-        'danger',
-      );
-    } finally {
-      await loading.dismiss();
-    }
+  hasPermission(permission: string): boolean {
+    return this.authService.hasPermission(permission);
   }
 
   private async showToast(message: string, color: string = 'dark') {
-    const toast = await this.toastController.create({
-      message,
-      duration: 3000,
-      position: 'bottom',
-      color,
-    });
+    const toast = await this.toastController.create({ message, duration: 3000, position: 'bottom', color });
     await toast.present();
   }
 }

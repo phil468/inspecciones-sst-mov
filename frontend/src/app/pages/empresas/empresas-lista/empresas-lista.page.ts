@@ -1,216 +1,107 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import {
-  ToastController,
-  LoadingController,
-  AlertController,
-} from '@ionic/angular/standalone';
+import { ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DatabaseService } from '../../../services/database.service';
 import { ApiService } from '../../../services/api.service';
+import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { Empresa } from '../../../models/catalogo.model';
 import { addIcons } from 'ionicons';
-import {
-  addOutline,
-  searchOutline,
-  createOutline,
-  trashOutline,
-  checkmarkCircleOutline,
-  closeCircleOutline,
-} from 'ionicons/icons';
+import { add } from 'ionicons/icons';
+import { ListaVaciaComponent } from '../../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../../components/lista-catalogo/aviso-sin-conexion.component';
+import { estaActivo, filtrarCatalogo, FiltroEstado } from '../../../components/lista-catalogo/filtro-catalogo';
 
+/** Lista de empresas (estándar de catálogos: la fila abre la ficha; eliminar está en la ficha). */
 @Component({
   selector: 'app-empresas-lista',
   templateUrl: './empresas-lista.page.html',
   styleUrls: ['./empresas-lista.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule],
+  imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
 })
-export class EmpresasListaPage implements OnInit {
+export class EmpresasListaPage {
   empresas: Empresa[] = [];
   empresasFiltradas: Empresa[] = [];
   searchTerm = '';
-  isOnline = false;
+  estadoFilter: FiltroEstado = 'activo';
+  loading = false;
+  readonly activa = (e: Empresa) => estaActivo((e as any).activo);
 
   constructor(
     private router: Router,
     private databaseService: DatabaseService,
     private apiService: ApiService,
+    private authService: AuthService,
     private networkService: NetworkService,
     private toastController: ToastController,
-    private loadingController: LoadingController,
-    private alertController: AlertController,
   ) {
-    addIcons({
-      addOutline,
-      searchOutline,
-      createOutline,
-      trashOutline,
-      checkmarkCircleOutline,
-      closeCircleOutline,
-    });
-  }
-
-  async ngOnInit() {
-    await this.checkConnectivity();
+    addIcons({ add });
   }
 
   async ionViewWillEnter() {
     await this.loadEmpresas();
   }
 
-  async checkConnectivity() {
-    this.isOnline = await this.networkService.getCurrentStatus();
-    this.networkService.isOnline$.subscribe((status: boolean) => {
-      this.isOnline = status;
-    });
+  async recargar(ev: any) {
+    await this.loadEmpresas();
+    ev?.target?.complete();
   }
 
   async loadEmpresas() {
-    const loading = await this.loadingController.create({
-      message: 'Cargando empresas...',
-    });
-    await loading.present();
-
+    this.loading = true;
     try {
-      // Mostrar primero la copia local y comprobar la conexión antes de refrescar.
+      // Primero la copia local; con conexión se refresca desde la API.
       this.empresas = await this.databaseService.getEmpresas();
-      this.filterEmpresas();
-      this.isOnline = await this.networkService.getCurrentStatus();
-      if (this.isOnline) {
-        // Cargar desde API
-        const response = await this.apiService.get<{
-          success: boolean;
-          data: Empresa[];
-        }>('/empresas?solo_activas=false');
+      this.filtrar();
+      if (await this.networkService.getCurrentStatus()) {
+        const response = await this.apiService.get<{ success: boolean; data: Empresa[] }>('/empresas?solo_activas=false');
         if (response.success) {
           this.empresas = response.data;
-          // Guardar en IndexedDB para uso offline
           await this.databaseService.transaction('rw', this.databaseService.empresas, async () => {
             this.databaseService.invalidarVersionesCatalogos();
             await this.databaseService.empresas.clear();
             await this.databaseService.empresas.bulkPut(response.data);
           });
+          this.filtrar();
         }
-      } else {
-        // Cargar desde IndexedDB
-        this.empresas = await this.databaseService.getEmpresas();
       }
-
-      this.filterEmpresas();
     } catch (error: any) {
-      this.empresas = await this.databaseService.getEmpresas();
-      this.filterEmpresas();
       console.error('Error al cargar empresas:', error);
-      await this.showToast(
-        'Error al cargar empresas: ' + error.message,
-        'danger',
-      );
+      await this.showToast('Error al cargar empresas: ' + error.message, 'danger');
     } finally {
-      await loading.dismiss();
+      this.loading = false;
     }
   }
 
-  filterEmpresas() {
-    const term = this.searchTerm.toLowerCase().trim();
-    if (!term) {
-      this.empresasFiltradas = [...this.empresas];
-      return;
-    }
-
-    this.empresasFiltradas = this.empresas.filter(
-      (empresa) =>
-        empresa.name.toLowerCase().includes(term) ||
-        empresa.razon_social?.toLowerCase().includes(term) ||
-        empresa.ruc?.toLowerCase().includes(term),
+  filtrar() {
+    this.empresasFiltradas = filtrarCatalogo(
+      this.empresas,
+      this.searchTerm,
+      (e) => [e.name, e.razon_social, e.ruc],
+      this.estadoFilter,
+      this.activa,
     );
   }
 
-  async nuevaEmpresa() {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para crear empresas',
-        'warning',
-      );
-      return;
-    }
+  nuevaEmpresa() {
     this.router.navigate(['/empresas/form']);
   }
 
-  async editarEmpresa(empresa: Empresa) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para editar empresas',
-        'warning',
-      );
-      return;
-    }
+  abrir(empresa: Empresa) {
     this.router.navigate(['/empresas/form', empresa.id]);
   }
 
-  async eliminarEmpresa(empresa: Empresa) {
-    if (!this.isOnline) {
-      await this.showToast(
-        'Debes estar conectado para eliminar empresas',
-        'warning',
-      );
-      return;
-    }
-
-    const alert = await this.alertController.create({
-      header: 'Confirmar eliminación',
-      message: `¿Estás seguro de eliminar la empresa "${empresa.name}"?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: async () => {
-            await this.confirmarEliminacion(empresa);
-          },
-        },
-      ],
-    });
-
-    await alert.present();
-  }
-
-  private async confirmarEliminacion(empresa: Empresa) {
-    const loading = await this.loadingController.create({
-      message: 'Eliminando empresa...',
-    });
-    await loading.present();
-
-    try {
-      await this.apiService.delete(`/empresas/${empresa.id}`);
-      await this.databaseService.empresas.delete(empresa.id);
-      await this.showToast('Empresa eliminada exitosamente', 'success');
-      await this.loadEmpresas();
-    } catch (error: any) {
-      console.error('Error al eliminar empresa:', error);
-      await this.showToast(
-        'Error al eliminar empresa: ' + error.message,
-        'danger',
-      );
-    } finally {
-      await loading.dismiss();
-    }
+  hasPermission(permission: string): boolean {
+    return this.authService.hasPermission(permission);
   }
 
   private async showToast(message: string, color: string = 'dark') {
-    const toast = await this.toastController.create({
-      message,
-      duration: 3000,
-      position: 'bottom',
-      color,
-    });
+    const toast = await this.toastController.create({ message, duration: 3000, position: 'bottom', color });
     await toast.present();
   }
 }

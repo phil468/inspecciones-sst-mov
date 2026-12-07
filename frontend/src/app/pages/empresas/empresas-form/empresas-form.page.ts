@@ -12,6 +12,8 @@ import {
 } from '@angular/forms';
 import { DatabaseService } from '../../../services/database.service';
 import { ApiService } from '../../../services/api.service';
+import { BotonEliminarComponent } from '../../../components/lista-catalogo/boton-eliminar.component';
+import { AuthService } from '../../../services/auth.service';
 import { NetworkService } from '../../../services/network.service';
 import { Empresa } from '../../../models/catalogo.model';
 import { addIcons } from 'ionicons';
@@ -23,11 +25,15 @@ import { saveOutline, closeOutline } from 'ionicons/icons';
   styleUrls: ['./empresas-form.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [IonicModule, CommonModule, FormsModule, ReactiveFormsModule, BotonEliminarComponent],
 })
 export class EmpresasFormPage implements OnInit {
   empresaForm: FormGroup;
   empresaId?: number;
+  /** Sin permiso para editar, la ficha se abre en solo lectura. */
+  soloLectura = false;
+  readonly eliminarRegistro = () => this.apiService.delete(`/empresas/${this.empresaId}`).then(() => this.databaseService.empresas.delete(this.empresaId!));
+
   isEditMode = false;
   isOnline = false;
 
@@ -40,6 +46,7 @@ export class EmpresasFormPage implements OnInit {
     private networkService: NetworkService,
     private toastController: ToastController,
     private loadingController: LoadingController,
+    private auth: AuthService,
   ) {
     addIcons({ saveOutline, closeOutline });
 
@@ -60,6 +67,10 @@ export class EmpresasFormPage implements OnInit {
     if (id) {
       this.empresaId = parseInt(id, 10);
       this.isEditMode = true;
+      if (!this.auth.hasPermission('empresas.update')) {
+        this.soloLectura = true;
+        this.empresaForm.disable();
+      }
       await this.loadEmpresa();
     }
   }
@@ -147,6 +158,10 @@ export class EmpresasFormPage implements OnInit {
     } finally {
       await loading.dismiss();
     }
+  }
+
+  get puedeEliminar(): boolean {
+    return this.isEditMode && this.auth.hasPermission('empresas.delete');
   }
 
   cancelar() {

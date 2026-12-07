@@ -1,150 +1,106 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
-import { AlertController } from '@ionic/angular/standalone';
 import { Router } from '@angular/router';
 import { Usuario } from '../../models/usuario.model';
 import { UsuarioService } from '../../services/usuario.service';
 import { AuthService } from '../../services/auth.service';
 import { cumpleFiltroCorreo, esCorporativo, FiltroCorreo } from '../../services/correo-persona.service';
-
 import { addIcons } from 'ionicons';
-import {
-  add,
-  createOutline,
-  trashOutline,
-  arrowBackOutline,
-  searchOutline,
-} from 'ionicons/icons';
-import { normalizarBusqueda } from '../../services/directorio.service';
+import { add, closeCircle } from 'ionicons/icons';
+import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
+import { filtrarCatalogo, FiltroEstado } from '../../components/lista-catalogo/filtro-catalogo';
 
+/** Lista de usuarios (estándar de catálogos: la fila abre la ficha; eliminar está en la ficha). Requiere conexión. */
 @Component({
   selector: 'app-usuarios-lista',
   templateUrl: './usuarios-lista.page.html',
   styleUrls: ['./usuarios-lista.page.scss'],
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [CommonModule, FormsModule, IonicModule],
+  imports: [CommonModule, FormsModule, IonicModule, ListaVaciaComponent],
 })
-export class UsuariosListaPage implements OnInit {
+export class UsuariosListaPage {
   usuarios: Usuario[] = [];
   usuariosFiltrados: Usuario[] = [];
-  searchTerm: string = '';
-  estadoFilter: 'activo' | 'inactivo' | 'todos' = 'todos';
+  searchTerm = '';
+  estadoFilter: FiltroEstado = 'activo';
   correoFilter: FiltroCorreo = 'todos';
+  /** pendiente: aún entra con la contraseña temporal (o nunca recibió una). */
+  claveFilter: 'todos' | 'pendiente' = 'todos';
   readonly esCorporativo = esCorporativo;
-  isLoading: boolean = false;
+  isLoading = false;
+  error = '';
 
   constructor(
     private usuarioService: UsuarioService,
     private authService: AuthService,
     private router: Router,
-    private alertController: AlertController,
   ) {
-    addIcons({
-      add,
-      createOutline,
-      trashOutline,
-      arrowBackOutline,
-      searchOutline,
-    });
-  }
-
-  ngOnInit() {
-    this.loadUsuarios();
+    addIcons({ add, closeCircle });
   }
 
   ionViewWillEnter() {
     this.loadUsuarios();
   }
 
+  async recargar(ev: any) {
+    await this.loadUsuarios();
+    ev?.target?.complete();
+  }
+
   async loadUsuarios() {
     this.isLoading = true;
+    this.error = '';
     try {
       const response: any = await this.usuarioService.getUsuarios();
       this.usuarios = response.data || response;
-      this.filterUsuarios();
-      this.isLoading = false;
+      this.filtrar();
     } catch (error) {
       console.error('Error cargando usuarios:', error);
+      this.error = 'No se pudieron cargar los usuarios. Revisa tu conexión y desliza hacia abajo para reintentar.';
+    } finally {
       this.isLoading = false;
     }
   }
 
-  filterUsuarios() {
-    const term = normalizarBusqueda(this.searchTerm);
-    this.usuariosFiltrados = this.usuarios.filter((usuario) => {
-      if (this.estadoFilter === 'activo' && !usuario.activo) return false;
-      if (this.estadoFilter === 'inactivo' && usuario.activo) return false;
-      if (!cumpleFiltroCorreo(usuario.email, this.correoFilter)) return false;
-      if (!term) return true;
-      const ficha: any = (usuario as any).personal;
-      return [usuario.name, usuario.email, ficha?.dni].some((c) => normalizarBusqueda(c).includes(term));
+  filtrar() {
+    const candidatos = this.usuarios.filter((u: any) => {
+      if (!cumpleFiltroCorreo(u.email, this.correoFilter)) return false;
+      return this.claveFilter !== 'pendiente' || (!!u.debe_cambiar_clave && !esCorporativo(u.email));
     });
+    this.usuariosFiltrados = filtrarCatalogo(
+      candidatos,
+      this.searchTerm,
+      (u: any) => [u.name, u.email, u.personal?.dni],
+      this.estadoFilter,
+      (u) => !!u.activo,
+    );
+  }
+
+  get hayFiltros(): boolean {
+    return this.estadoFilter !== 'activo' || this.correoFilter !== 'todos' || this.claveFilter !== 'todos';
+  }
+
+  limpiarFiltros() {
+    this.estadoFilter = 'activo';
+    this.correoFilter = 'todos';
+    this.claveFilter = 'todos';
+    this.filtrar();
+  }
+
+  /** Roles en texto («Operador, Personal»): son información, no una excepción. */
+  roles(u: Usuario): string {
+    return (u.roles ?? []).map((r) => r.name).join(', ');
   }
 
   nuevo() {
-    if (!this.authService.hasPermission('users.create')) {
-      this.showAlert('No tienes permisos para crear usuarios');
-      return;
-    }
     this.router.navigate(['/usuarios/nuevo']);
   }
 
-  editar(id: number) {
-    if (!this.authService.hasPermission('users.update')) {
-      this.showAlert('No tienes permisos para editar usuarios');
-      return;
-    }
-    this.router.navigate([`/usuarios/editar/${id}`]);
-  }
-
-  async eliminar(usuario: Usuario) {
-    if (!this.authService.hasPermission('users.delete')) {
-      this.showAlert('No tienes permisos para eliminar usuarios');
-      return;
-    }
-
-    const alert = await this.alertController.create({
-      header: 'Confirmar eliminación',
-      message: `¿Estás seguro de eliminar al usuario ${usuario.name}?`,
-      buttons: [
-        {
-          text: 'Cancelar',
-          role: 'cancel',
-        },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: () => {
-            this.confirmarEliminacion(usuario.id!);
-          },
-        },
-      ],
-    });
-
-    await alert.present();
-  }
-
-  async confirmarEliminacion(id: number) {
-    try {
-      await this.usuarioService.deleteUsuario(id);
-      this.showAlert('Usuario eliminado correctamente');
-      this.loadUsuarios();
-    } catch (error) {
-      console.error('Error eliminando usuario:', error);
-      this.showAlert('Error al eliminar usuario');
-    }
-  }
-
-  async showAlert(message: string) {
-    const alert = await this.alertController.create({
-      header: 'Información',
-      message: message,
-      buttons: ['OK'],
-    });
-    await alert.present();
+  abrir(usuario: Usuario) {
+    this.router.navigate(['/usuarios/editar', usuario.id]);
   }
 
   hasPermission(permission: string): boolean {

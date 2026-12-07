@@ -3,7 +3,7 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/roles"></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Rol' : 'Nuevo Rol' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Rol' : isEditMode ? 'Editar rol' : 'Nuevo rol' }}</ion-title>
   </ion-toolbar>
 </ion-header>
 
@@ -52,6 +52,7 @@
             <p>{{ group.permissions.length }} permisos</p>
           </ion-label>
           <ion-button
+            *ngIf="!soloLectura"
             slot="end"
             fill="clear"
             size="small"
@@ -66,6 +67,7 @@
             <ion-checkbox
               slot="start"
               [checked]="isPermissionSelected(permission.id!)"
+              [disabled]="soloLectura"
               (ionChange)="togglePermission(permission.id!)"
             ></ion-checkbox>
             <ion-label>
@@ -78,13 +80,16 @@
     </ion-accordion-group>
 
     <div class="form-buttons">
-      <ion-button expand="block" type="submit" [disabled]="isLoading">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="isLoading">
         <ion-spinner *ngIf="isLoading" name="crescent"></ion-spinner>
         <span *ngIf="!isLoading">{{ isEditMode ? 'Actualizar' : 'Crear' }}</span>
       </ion-button>
       <ion-button expand="block" fill="outline" (click)="volver()" [disabled]="isLoading">
         Cancelar
       </ion-button>
+<app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar rol"
+        [que]="'el rol «' + rolForm.getRawValue().name + '»'" exito="Rol eliminado"
+        [accion]="eliminarRegistro" volverA="/roles"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

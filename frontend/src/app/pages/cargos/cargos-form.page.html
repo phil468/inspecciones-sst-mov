@@ -3,7 +3,7 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/cargos"></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Cargo' : 'Nuevo Cargo' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Cargo' : isEditMode ? 'Editar cargo' : 'Nuevo cargo' }}</ion-title>
   </ion-toolbar>
 
   <ion-toolbar>
@@ -90,7 +90,7 @@
 
     <!-- Botones de acción -->
     <div class="action-buttons">
-      <ion-button 
+      <ion-button *ngIf="!soloLectura" 
         expand="block" 
         type="submit" 
         [disabled]="cargoForm.invalid || !isOnline"
@@ -108,6 +108,9 @@
         <ion-icon name="close-outline" slot="start"></ion-icon>
         Cancelar
       </ion-button>
+<app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar cargo"
+        [que]="'el cargo «' + cargoForm.getRawValue().name + '»'" exito="Cargo eliminado"
+        [accion]="eliminarRegistro" volverA="/cargos"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

@@ -3,7 +3,7 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/empresas"></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ isEditMode ? 'Editar Empresa' : 'Nueva Empresa' }}</ion-title>
+    <ion-title>{{ soloLectura ? 'Empresa' : isEditMode ? 'Editar empresa' : 'Nueva empresa' }}</ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="cancelar()">
         <ion-icon slot="icon-only" name="close-outline"></ion-icon>
@@ -79,7 +79,7 @@
     </ion-list>
 
     <div class="ion-padding">
-      <ion-button expand="block" type="submit" [disabled]="!isOnline || empresaForm.invalid">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit" [disabled]="!isOnline || empresaForm.invalid">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ isEditMode ? 'Actualizar' : 'Guardar' }}
       </ion-button>
@@ -87,6 +87,9 @@
       <ion-button expand="block" fill="outline" (click)="cancelar()">
         Cancelar
       </ion-button>
+<app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar empresa"
+        [que]="'la empresa «' + empresaForm.getRawValue().name + '»'" exito="Empresa eliminada"
+        [accion]="eliminarRegistro" volverA="/empresas"></app-boton-eliminar>
     </div>
   </form>
 </ion-content>

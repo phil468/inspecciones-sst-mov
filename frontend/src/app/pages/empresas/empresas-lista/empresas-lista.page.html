@@ -1,65 +1,68 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Empresas</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="nuevaEmpresa()" [disabled]="!isOnline">
-        <ion-icon slot="icon-only" name="add-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
   </ion-toolbar>
-  
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterEmpresas()"
-      placeholder="Buscar empresa..."
-      animated
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre, razón social o RUC"
+      debounce="250"
     ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activas</ion-select-option>
+        <ion-select-option value="inactivo">Inactivas</ion-select-option>
+        <ion-select-option value="todos">Todas</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ empresasFiltradas.length }} de {{ empresas.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <div class="connection-status" [class.online]="isOnline" [class.offline]="!isOnline">
-    <ion-icon [name]="isOnline ? 'checkmark-circle-outline' : 'close-circle-outline'"></ion-icon>
-    <span>{{ isOnline ? 'Conectado' : 'Sin conexión' }}</span>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="loading && !empresas.length">
+    <ion-spinner name="crescent"></ion-spinner>
   </div>
 
-  <ion-list *ngIf="empresasFiltradas.length > 0">
-    <ion-item *ngFor="let empresa of empresasFiltradas" [button]="isOnline" (click)="editarEmpresa(empresa)">
-      <ion-label>
+  <ion-list class="lista-catalogo" *ngIf="empresasFiltradas.length > 0">
+    <ion-item *ngFor="let empresa of empresasFiltradas" button detail (click)="abrir(empresa)"
+      [class.fila-inactiva]="!activa(empresa)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ empresa.name }}</h2>
-        <p *ngIf="empresa.razon_social">{{ empresa.razon_social }}</p>
-        <p *ngIf="empresa.ruc">RUC: {{ empresa.ruc }}</p>
-        <p *ngIf="empresa.actividad_economica" class="text-muted">{{ empresa.actividad_economica }}</p>
+        <p *ngIf="empresa.razon_social && empresa.razon_social !== empresa.name">{{ empresa.razon_social }}</p>
+        <p *ngIf="empresa.ruc">RUC {{ empresa.ruc }}</p>
+        <div class="etiquetas" *ngIf="!activa(empresa)">
+          <ion-badge color="danger">Inactiva</ion-badge>
+        </div>
       </ion-label>
-      
-      <ion-badge slot="end" [color]="empresa.activo ? 'success' : 'medium'">
-        {{ empresa.activo ? 'Activo' : 'Inactivo' }}
-      </ion-badge>
-      
-      <ion-buttons slot="end" *ngIf="isOnline">
-        <ion-button (click)="editarEmpresa(empresa); $event.stopPropagation()">
-          <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button color="danger" (click)="eliminarEmpresa(empresa); $event.stopPropagation()">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
     </ion-item>
   </ion-list>
 
-  <div class="empty-state" *ngIf="empresasFiltradas.length === 0">
-    <ion-icon name="business-outline" size="large"></ion-icon>
-    <h3>No hay empresas</h3>
-    <p *ngIf="searchTerm">No se encontraron resultados para "{{ searchTerm }}"</p>
-    <p *ngIf="!searchTerm && isOnline">Crea tu primera empresa para comenzar</p>
-    <p *ngIf="!searchTerm && !isOnline">Sincroniza para ver las empresas disponibles</p>
-    <ion-button *ngIf="isOnline && !searchTerm" (click)="nuevaEmpresa()">
-      <ion-icon slot="start" name="add-outline"></ion-icon>
-      Nueva Empresa
+  <app-lista-vacia *ngIf="!loading && empresasFiltradas.length === 0" icono="home-outline"
+    [titulo]="empresas.length ? 'Sin resultados' : 'No hay empresas'"
+    [texto]="empresas.length ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Aún no hay empresas registradas.'">
+    <ion-button *ngIf="!empresas.length && hasPermission('empresas.create')" (click)="nuevaEmpresa()">
+      <ion-icon slot="start" name="add"></ion-icon>
+      Nueva empresa
     </ion-button>
-  </div>
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('empresas.create')">
+    <ion-fab-button (click)="nuevaEmpresa()" aria-label="Nueva empresa">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
 </ion-content>

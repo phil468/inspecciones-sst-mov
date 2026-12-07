@@ -1,64 +1,56 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/mantenimiento"></ion-back-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
-    <ion-title>Roles y Permisos</ion-title>
-    <ion-buttons slot="end" *ngIf="hasPermission('roles.create')">
-      <ion-button (click)="nuevo()">
-        <ion-icon slot="icon-only" name="add"></ion-icon>
-      </ion-button>
-    </ion-buttons>
+    <ion-title>Roles y permisos</ion-title>
   </ion-toolbar>
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterRoles()"
-      placeholder="Buscar rol..."
-      debounce="300"
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre o descripción"
+      debounce="250"
     ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <span class="contador">{{ rolesFiltrados.length }} de {{ roles.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <ion-refresher slot="fixed" (ionRefresh)="loadRoles()">
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
     <ion-refresher-content></ion-refresher-content>
   </ion-refresher>
 
-  <ion-list *ngIf="!isLoading && rolesFiltrados.length > 0">
-    <ion-item *ngFor="let rol of rolesFiltrados" lines="full">
-      <ion-label>
+  <div class="lista-cargando" *ngIf="isLoading && !roles.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="rolesFiltrados.length > 0">
+    <ion-item *ngFor="let rol of rolesFiltrados" button detail (click)="abrir(rol)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ rol.name }}</h2>
-        <p class="ion-text-wrap">{{ rol.description }}</p>
-        <p *ngIf="rol.permissions && rol.permissions.length > 0">
-          <ion-badge color="medium">
-            {{ rol.permissions.length }} permisos
-          </ion-badge>
-        </p>
+        <p *ngIf="rol.description">{{ rol.description }}</p>
+        <p>{{ rol.permissions?.length || 0 }} {{ rol.permissions?.length === 1 ? 'permiso' : 'permisos' }}</p>
       </ion-label>
-      <ion-buttons slot="end" *ngIf="hasPermission('roles.update') || hasPermission('roles.delete')">
-        <ion-button fill="clear" color="primary" (click)="editar(rol.id!)" *ngIf="hasPermission('roles.update')">
-          <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminar(rol)" *ngIf="hasPermission('roles.delete')">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
     </ion-item>
   </ion-list>
 
-  <div *ngIf="!isLoading && rolesFiltrados.length === 0" class="empty-state">
-    <ion-icon name="shield-outline" class="empty-icon"></ion-icon>
-    <h2>No hay roles</h2>
-    <p>{{ searchTerm ? 'No se encontraron resultados' : 'Agrega el primer rol' }}</p>
-    <ion-button *ngIf="!searchTerm && hasPermission('roles.create')" (click)="nuevo()">
+  <app-lista-vacia *ngIf="!isLoading && rolesFiltrados.length === 0" icono="shield-checkmark-outline"
+    [titulo]="error ? 'Sin conexión' : roles.length ? 'Sin resultados' : 'No hay roles'"
+    [texto]="error || (roles.length ? 'Prueba con otra búsqueda.' : 'Aún no hay roles registrados.')">
+    <ion-button *ngIf="!error && !roles.length && hasPermission('roles.create')" (click)="nuevo()">
       <ion-icon slot="start" name="add"></ion-icon>
-      Nuevo Rol
+      Nuevo rol
     </ion-button>
-  </div>
+  </app-lista-vacia>
 
-  <div *ngIf="isLoading" class="loading-state">
-    <ion-spinner></ion-spinner>
-    <p>Cargando roles...</p>
-  </div>
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('roles.create')">
+    <ion-fab-button (click)="nuevo()" aria-label="Nuevo rol">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
 </ion-content>

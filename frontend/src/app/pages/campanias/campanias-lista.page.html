@@ -1,70 +1,66 @@
 <ion-header>
   <ion-toolbar color="primary">
     <ion-buttons slot="start">
-      <ion-button (click)="goBack()">
-        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
-      </ion-button>
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Campañas</ion-title>
-    <ion-buttons slot="end" *ngIf="hasPermission('campanias.create')">
-      <ion-button (click)="nuevaCampania()">
-        <ion-icon slot="icon-only" name="add"></ion-icon>
-      </ion-button>
-    </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
     <ion-searchbar
       [(ngModel)]="searchTerm"
-      (ionInput)="filterCampanias($event)"
-      placeholder="Buscar campaña"
-      animated>
-    </ion-searchbar>
+      (ionInput)="filtrar()"
+      placeholder="Buscar por nombre o descripción"
+      debounce="250"
+    ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoFilter" [class.activo]="estadoFilter !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activas</ion-select-option>
+        <ion-select-option value="inactivo">Inactivas</ion-select-option>
+        <ion-select-option value="todos">Todas</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ campaniasFiltradas.length }} de {{ campanias.length }}</span>
+    </div>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <ion-refresher slot="fixed" (ionRefresh)="loadCampanias()">
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
     <ion-refresher-content></ion-refresher-content>
   </ion-refresher>
 
-  <ion-list *ngIf="!loading && campaniasFiltradas.length > 0">
-    <ion-item *ngFor="let campania of campaniasFiltradas">
-      <ion-label>
+  <app-aviso-sin-conexion></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="loading && !campanias.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="campaniasFiltradas.length > 0">
+    <ion-item *ngFor="let campania of campaniasFiltradas" button detail (click)="abrir(campania)"
+      [class.fila-inactiva]="!activa(campania)">
+      <ion-label class="ion-text-wrap">
         <h2>{{ campania.nombre }}</h2>
         <p *ngIf="campania.descripcion">{{ campania.descripcion }}</p>
-        <p class="ion-text-wrap">
-          <ion-badge [color]="campania.activo ? 'success' : 'danger'">
-            {{ campania.activo ? 'Activa' : 'Inactiva' }}
-          </ion-badge>
-        </p>
+        <div class="etiquetas" *ngIf="!activa(campania)">
+          <ion-badge color="danger">Inactiva</ion-badge>
+        </div>
       </ion-label>
-      
-      <ion-buttons slot="end" *ngIf="hasPermission('campanias.update') || hasPermission('campanias.delete')">
-        <ion-button fill="clear" color="primary" (click)="editarCampania(campania.id)" *ngIf="hasPermission('campanias.update')">
-          <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-        </ion-button>
-        <ion-button fill="clear" color="danger" (click)="eliminarCampania(campania)" *ngIf="hasPermission('campanias.delete')">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-      </ion-buttons>
     </ion-item>
   </ion-list>
 
-  <div class="empty-state" *ngIf="!loading && campaniasFiltradas.length === 0">
-    <ion-icon name="search-outline" size="large"></ion-icon>
-    <h2>No hay campañas</h2>
-    <p *ngIf="searchTerm">No se encontraron resultados para "{{ searchTerm }}"</p>
-    <p *ngIf="!searchTerm">Aún no hay campañas registradas</p>
-    <ion-button (click)="nuevaCampania()" *ngIf="hasPermission('campanias.create') && !searchTerm">
+  <app-lista-vacia *ngIf="!loading && campaniasFiltradas.length === 0" icono="calendar-outline"
+    [titulo]="campanias.length ? 'Sin resultados' : 'No hay campañas'"
+    [texto]="campanias.length ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Aún no hay campañas registradas.'">
+    <ion-button *ngIf="!campanias.length && hasPermission('campanias.create')" (click)="nuevaCampania()">
       <ion-icon slot="start" name="add"></ion-icon>
-      Nueva Campaña
+      Nueva campaña
     </ion-button>
-  </div>
-
-  <ion-spinner *ngIf="loading" name="crescent" class="center-spinner"></ion-spinner>
+  </app-lista-vacia>
 
   <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="hasPermission('campanias.create')">
-    <ion-fab-button (click)="nuevaCampania()">
+    <ion-fab-button (click)="nuevaCampania()" aria-label="Nueva campaña">
       <ion-icon name="add"></ion-icon>
     </ion-fab-button>
   </ion-fab>

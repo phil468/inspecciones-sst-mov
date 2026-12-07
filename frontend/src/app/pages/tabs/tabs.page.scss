@@ -167,7 +167,7 @@ ion-tab-button {
   
   ion-label {
     margin-top: 2px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.2;
     display: block !important;
     opacity: 1 !important;
@@ -186,6 +186,38 @@ ion-tab-button {
     ion-label {
       font-weight: 600;
     }
+  }
+}
+
+// «Nueva»: acción principal, al centro y destacada (círculo de color).
+ion-tab-button.tab-nueva {
+  .tab-nueva__circulo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    // Dentro de la barra: el botón de pestaña recorta lo que sobresale.
+    // Tamaño fijo: la pestaña (columna flexible) lo aplastaba y se veía ovalado.
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    aspect-ratio: 1 / 1;
+    box-sizing: border-box;
+    margin: 0;
+    border-radius: 50%;
+    background: var(--app-accent, var(--ion-color-primary));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+
+    ion-icon {
+      margin: 0 !important;
+      font-size: 28px !important;
+      color: #fff !important;
+    }
+  }
+
+  &.is-active {
+    box-shadow: none;
   }
 }
 
