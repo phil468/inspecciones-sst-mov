@@ -496,7 +496,7 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
     [HttpPost("personal/{id:long}/traspasar-pendientes")]
     [RequierePermiso("personal.update")]
     public async Task<IActionResult> TraspasarPendientes(long id, [FromBody] JsonElement cuerpo, [FromServices] ILogger<PersonalController> log,
-        CancellationToken ct)
+        [FromServices] INotificador notificador, CancellationToken ct)
     {
         var (e, errores) = Leer(cuerpo);
         var destinoId = e.Entero("a_personal_id");
@@ -512,14 +512,27 @@ public class PersonalController(AppDbContext db) : CatalogoControllerBase(db)
         if (hacia.Cesado == 1)
             return UnprocessableEntity(new { success = false, message = "La persona que recibirá los pendientes está cesada." });
 
-        var n = await PendientesPersonal.TraspasarAsync(Db, HttpContext, desde, hacia, ct);
+        var (n, inspecciones) = await PendientesPersonal.TraspasarAsync(Db, HttpContext, desde, hacia, ct);
         log.LogInformation("Usuario {UserId} pasó {N} hallazgos abiertos del personal {Desde} al {Hacia}", User.UserId(), n, desde.Id, hacia.Id);
+
+        // Aviso al nuevo responsable: un correo «Hallazgos pendientes» por inspección (queda en el
+        // historial de avisos). Si falla, el traspaso ya está hecho: solo se registra.
+        var avisados = 0;
+        foreach (var inspeccionId in inspecciones)
+        {
+            try { avisados += (await notificador.NotificarTraspasoAsync(inspeccionId, hacia.Id, ct)).Enviadas; }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "No se pudo avisar el traspaso de la inspección {InspeccionId} al personal {Hacia}", inspeccionId, hacia.Id);
+            }
+        }
         return Ok(new
         {
             success = true,
             message = n == 0 ? $"{desde.Name} no tiene hallazgos abiertos."
-                : $"Se pasaron {n} hallazgo{(n == 1 ? "" : "s")} abierto{(n == 1 ? "" : "s")} de {desde.Name} a {hacia.Name}.",
-            data = new { traspasados = n },
+                : $"Se pasaron {n} hallazgo{(n == 1 ? "" : "s")} abierto{(n == 1 ? "" : "s")} de {desde.Name} a {hacia.Name}."
+                  + (avisados > 0 ? " Se le avisó por correo." : " No se le pudo avisar por correo (revisa que tenga correo)."),
+            data = new { traspasados = n, avisos = avisados },
         });
     }
 

@@ -1359,7 +1359,18 @@ export class InspeccionFormPage implements OnInit {
     return colorEstado(estado);
   }
 
-  getNombrePersonal(personal: Personal | undefined): string {
+  /**
+   * Correo de una persona para mostrarlo en la inspección. La inspección que llega del servidor trae
+   * al responsable sin su correo, así que se busca en el catálogo de personal del teléfono.
+   */
+  correoDe(personal: Personal | undefined): string {
+    if (!personal) return '';
+    if (personal.correo_empresa) return personal.correo_empresa;
+    const id = (personal as any).id ?? (personal as any).personal_id;
+    return this.personalList.find((p) => p.id === id)?.correo_empresa ?? '';
+  }
+
+    getNombrePersonal(personal: Personal | undefined): string {
     if (!personal) return '';
     return `${personal.nombres} ${personal.apellido_paterno || ''} ${
       personal.apellido_materno || ''

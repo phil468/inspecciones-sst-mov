@@ -27,6 +27,13 @@ public interface INotificador
     /// algún hallazgo con la foto final pendiente o aún sin subir.
     /// </summary>
     Task<ResumenNotificacion> NotificarPersonasAsync(long inspeccionId, IReadOnlyCollection<long> personalIds, CancellationToken ct);
+
+    /// <summary>
+    /// Después de pasarle los pendientes de otra persona: avisa solo al nuevo responsable con el correo
+    /// «Hallazgos pendientes». Como el botón «Enviar notificaciones», solo lo omite si tiene una foto
+    /// final pendiente de revisar (los hallazgos abiertos aún no tienen foto final).
+    /// </summary>
+    Task<ResumenNotificacion> NotificarTraspasoAsync(long inspeccionId, long personalId, CancellationToken ct);
 }
 
 /// <summary>
@@ -45,6 +52,9 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
     public Task<ResumenNotificacion> NotificarPersonasAsync(long inspeccionId, IReadOnlyCollection<long> personalIds, CancellationToken ct) =>
         NotificarAsync(inspeccionId, personalIds, ct);
 
+    public Task<ResumenNotificacion> NotificarTraspasoAsync(long inspeccionId, long personalId, CancellationToken ct) =>
+        NotificarAsync(inspeccionId, [personalId], ct, traspaso: true);
+
     private static string? Corto(string? texto, int max = 255) =>
         string.IsNullOrWhiteSpace(texto) ? null : texto.Length > max ? texto[..max] : texto;
 
@@ -62,7 +72,8 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
         }
     }
 
-    private async Task<ResumenNotificacion> NotificarAsync(long inspeccionId, IReadOnlyCollection<long>? soloPersonas, CancellationToken ct)
+    private async Task<ResumenNotificacion> NotificarAsync(long inspeccionId, IReadOnlyCollection<long>? soloPersonas, CancellationToken ct,
+        bool traspaso = false)
     {
         var resumen = new ResumenNotificacion(0, []);
         var empresa = await db.Inspecciones.Where(i => i.Id == inspeccionId)
@@ -138,7 +149,7 @@ public class Notificador(AppDbContext db, IEnvioPush push, IOptions<OpcionesNoti
 
             try
             {
-                var pendiente = grupo.Resultados.Any(r => soloPersonas is null
+                var pendiente = grupo.Resultados.Any(r => soloPersonas is null || traspaso
                     ? string.Equals(r.FotoFinalEstado, "pendiente", StringComparison.OrdinalIgnoreCase)
                     : string.IsNullOrEmpty(r.FotoFinalEstado) || string.Equals(r.FotoFinalEstado, "pendiente", StringComparison.OrdinalIgnoreCase));
                 if (pendiente)

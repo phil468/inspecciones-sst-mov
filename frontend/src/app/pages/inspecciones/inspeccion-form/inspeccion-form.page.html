@@ -384,7 +384,7 @@
                 <ion-text color="success">{{ getNombrePersonal(resultado.responsable) }}</ion-text>
               </p>
               <p *ngIf="resultado.responsable" class="ion-text-wrap">
-                <ion-text color="medium"><small>{{ resultado.responsable.correo_empresa || 'Sin correo: no recibirá avisos' }}</small></ion-text>
+                <ion-text color="medium"><small>{{ correoDe(resultado.responsable) || 'Sin correo: no recibirá avisos' }}</small></ion-text>
               </p>
               <p *ngIf="!resultado.responsable">
                 <ion-text color="medium">Seleccionar responsable</ion-text>

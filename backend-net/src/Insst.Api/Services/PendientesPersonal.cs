@@ -35,12 +35,13 @@ public static class PendientesPersonal
 
     /// <summary>
     /// Pasa los hallazgos abiertos de una persona a otra. Queda en la auditoría de cada inspección y los
-    /// teléfonos descargan el cambio. Devuelve cuántos hallazgos pasaron.
+    /// teléfonos descargan el cambio. Devuelve cuántos hallazgos pasaron y en qué inspecciones (para avisar).
     /// </summary>
-    public static async Task<int> TraspasarAsync(AppDbContext db, HttpContext? http, Personal desde, Personal hacia, CancellationToken ct)
+    public static async Task<(int Hallazgos, List<long> Inspecciones)> TraspasarAsync(AppDbContext db, HttpContext? http,
+        Personal desde, Personal hacia, CancellationToken ct)
     {
         var hallazgos = await Abiertos(db, desde.Id).ToListAsync(ct);
-        if (hallazgos.Count == 0) return 0;
+        if (hallazgos.Count == 0) return (0, []);
         foreach (var h in hallazgos) h.ResponsableId = hacia.Id;
         var inspecciones = hallazgos.GroupBy(h => h.InspeccionId).ToList();
         foreach (var grupo in inspecciones)
@@ -51,6 +52,6 @@ public static class PendientesPersonal
         }
         await db.SaveChangesAsync(ct);
         foreach (var grupo in inspecciones) await Inspecciones.MarcarCambioAsync(db, grupo.Key, ct);
-        return hallazgos.Count;
+        return (hallazgos.Count, inspecciones.Select(g => g.Key).ToList());
     }
 }

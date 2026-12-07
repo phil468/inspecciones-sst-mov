@@ -241,7 +241,12 @@ public class CuentasUsuarioTests : IClassFixture<ApiNotificacionesFactory>
             Assert.True(await db.Inspecciones.Where(i => i.Id == inspeccion).Select(i => i.Version).SingleAsync() > version);
             Assert.Contains(await db.AuditoriaInspecciones.Where(a => a.InspeccionId == inspeccion).Select(a => a.Detalle).ToListAsync(),
                 d => d != null && d.Contains("traspaso de pendientes"));
+            // Nora recibe el aviso «Hallazgos pendientes» (queda en el historial); a Pablo no se le avisa.
+            Assert.True(await db.NotificationLogs.AnyAsync(l => l.InspeccionId == inspeccion && l.PersonalId == nueva && l.Canal == "email"
+                && l.Estado != "omitted"));
+            Assert.False(await db.NotificationLogs.AnyAsync(l => l.InspeccionId == inspeccion && l.PersonalId == previo));
             // La base es compartida con otras pruebas que cuentan inspecciones.
+            await db.NotificationLogs.Where(l => l.InspeccionId == inspeccion).ExecuteDeleteAsync();
             await db.AuditoriaInspecciones.Where(a => a.InspeccionId == inspeccion).ExecuteDeleteAsync();
             await db.ResultadosInspeccion.IgnoreQueryFilters().Where(r => r.InspeccionId == inspeccion).ExecuteDeleteAsync();
             await db.Inspecciones.IgnoreQueryFilters().Where(i => i.Id == inspeccion).ExecuteDeleteAsync();
