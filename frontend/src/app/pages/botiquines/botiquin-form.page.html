@@ -1,0 +1,103 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-button (click)="volver()" aria-label="Volver">
+        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>{{ soloLectura ? 'Botiquín' : esEdicion ? 'Editar botiquín' : 'Nuevo botiquín' }}</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <form [formGroup]="form" (ngSubmit)="guardar()">
+    <ion-list>
+      <ion-item>
+        <ion-segment formControlName="tipo" aria-label="Tipo de botiquín">
+          <ion-segment-button value="fijo"><ion-label>Fijo</ion-label></ion-segment-button>
+          <ion-segment-button value="portatil"><ion-label>Portátil (vehículo)</ion-label></ion-segment-button>
+        </ion-segment>
+      </ion-item>
+
+      <ion-item>
+        <ion-input label="Código" labelPlacement="floating" formControlName="codigo" maxlength="30"
+          [placeholder]="esPortatil ? 'Ej.: BTMV2614' : 'Ej.: BOT-0005'"
+          helperText="Va impreso en el QR" errorText="Indica el código"></ion-input>
+      </ion-item>
+
+      <ng-container *ngIf="!esPortatil">
+        <ion-item>
+          <ion-select label="Sede" labelPlacement="floating" formControlName="fundo_id" interface="popover"
+            placeholder="Selecciona la sede">
+            <ion-select-option *ngFor="let s of sedes" [value]="s.id">{{ s.nombre }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+        <ion-item>
+          <ion-input label="Ubicación" labelPlacement="floating" formControlName="ubicacion" maxlength="150"
+            placeholder="Ej.: Garita, Almacén central"></ion-input>
+        </ion-item>
+      </ng-container>
+
+      <ng-container *ngIf="esPortatil">
+        <ion-item>
+          <ion-input label="Placa" labelPlacement="floating" formControlName="placa" maxlength="20"
+            placeholder="Ej.: ANQ-880" errorText="Indica la placa"></ion-input>
+        </ion-item>
+        <ion-item>
+          <ion-input label="Tipo de vehículo" labelPlacement="floating" formControlName="tipo_vehiculo" maxlength="60"
+            placeholder="Ej.: Camioneta, Camión, Minivan"></ion-input>
+        </ion-item>
+        <ion-item>
+          <ion-input label="Marca" labelPlacement="floating" formControlName="marca" maxlength="60"
+            placeholder="Ej.: Toyota"></ion-input>
+        </ion-item>
+      </ng-container>
+
+      <ion-item>
+        <ion-textarea label="Observaciones" labelPlacement="floating" formControlName="observaciones" rows="2"
+          maxlength="500" [autoGrow]="true"></ion-textarea>
+      </ion-item>
+
+      <ion-item>
+        <ion-toggle formControlName="activo">Activo</ion-toggle>
+      </ion-item>
+    </ion-list>
+
+    <ion-list *ngIf="botiquin?.ultima_inspeccion as u">
+      <ion-list-header><ion-label>Última inspección</ion-label></ion-list-header>
+      <ion-item lines="none">
+        <ion-label class="ion-text-wrap">
+          {{ meses[u.mes - 1] }} {{ u.anio }} ·
+          <ion-text [color]="u.conforme ? 'success' : 'danger'"><strong>{{ u.conforme ? 'Conforme' : 'No conforme' }}</strong></ion-text>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    <section class="qr" *ngIf="esEdicion && botiquin">
+      <h3>Código QR</h3>
+      <img *ngIf="qrUrl" [src]="qrUrl" [alt]="'QR del botiquín ' + botiquin.codigo" />
+      <p class="qr__codigo">{{ botiquin.codigo }}</p>
+      <p class="qr__url">{{ botiquin.url_qr }}</p>
+      <div class="qr__acciones">
+        <ion-button fill="outline" (click)="descargarQr()">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          Descargar QR
+        </ion-button>
+        <ion-button fill="outline" (click)="hojaImprimible()">
+          <ion-icon slot="start" name="print-outline"></ion-icon>
+          Etiqueta para imprimir
+        </ion-button>
+      </div>
+    </section>
+
+    <div class="button-container">
+      <ion-button *ngIf="!soloLectura" expand="block" type="submit">
+        <ion-icon slot="start" name="save-outline"></ion-icon>
+        {{ esEdicion ? 'Actualizar' : 'Guardar' }}
+      </ion-button>
+      <app-boton-eliminar *ngIf="puedeEliminar" etiqueta="Eliminar botiquín"
+        [que]="'el botiquín «' + form.getRawValue().codigo + '»'" exito="Botiquín eliminado"
+        [accion]="eliminarRegistro" volverA="/botiquines"></app-boton-eliminar>
+    </div>
+  </form>
+</ion-content>

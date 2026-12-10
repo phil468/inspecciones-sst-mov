@@ -82,6 +82,7 @@ builder.Services.AddSingleton<Insst.Api.Services.Directorio.InspectoresPorArea>(
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Insst.Api.Services.Directorio.InspectoresPorArea>());
 builder.Services.AddSingleton<ColaCorreos>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ColaCorreos>());
+builder.Services.AddHostedService<AvisoVencimientos>();
 // Login con Microsoft: el state y la clave de sesión de un solo uso viven en la caché distribuida.
 // En memoria basta con una instancia; con varias, cambiar por AddDistributedSqlServerCache.
 builder.Services.Configure<Insst.Api.Services.Entra.OpcionesMicrosoft>(

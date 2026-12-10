@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { AlertController } from '@ionic/angular/standalone';
+import { BotiquinAccesoService } from '../../services/botiquin-acceso.service';
 import { AuthService } from '../../services/auth.service';
 import { SelectorZonaComponent } from '../../components/selector-zona/selector-zona.component';
 import { addIcons } from 'ionicons';
@@ -30,6 +31,8 @@ import {
   createOutline,
   timeOutline,
   mailOutline,
+  medkitOutline,
+  bandageOutline,
 } from 'ionicons/icons';
 import {
   IonIcon,
@@ -56,9 +59,12 @@ export class TabsPage implements AfterViewInit, OnDestroy {
   constructor(
     private router: Router,
     private authService: AuthService,
+    readonly accesoBotiquines: BotiquinAccesoService,
     private alertController: AlertController,
   ) {
     addIcons({
+      medkitOutline,
+      bandageOutline,
       homeOutline,
       addCircleOutline,
       add,
@@ -83,6 +89,7 @@ export class TabsPage implements AfterViewInit, OnDestroy {
       mailOutline,
     });
     this.loadUserInfo();
+    void this.accesoBotiquines.refrescar();
 
     this.currentUrl = this.router.url;
     this.router.events
@@ -114,6 +121,8 @@ export class TabsPage implements AfterViewInit, OnDestroy {
 
   toggleMenu() {
     this.isMenuOpen = !this.isMenuOpen;
+    // Pudieron habilitarlo (o quitarle el acceso) mientras tenía la app abierta.
+    if (this.isMenuOpen) void this.accesoBotiquines.refrescar();
   }
 
   closeMenu() {

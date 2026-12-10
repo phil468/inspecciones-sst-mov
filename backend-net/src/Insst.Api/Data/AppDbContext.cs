@@ -52,6 +52,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Botiquin> Botiquines => Set<Botiquin>();
     public DbSet<BotiquinInspeccion> BotiquinInspecciones => Set<BotiquinInspeccion>();
     public DbSet<BotiquinInspeccionItem> BotiquinInspeccionItems => Set<BotiquinInspeccionItem>();
+    public DbSet<BotiquinHabilitacion> BotiquinHabilitaciones => Set<BotiquinHabilitacion>();
     public DbSet<BotiquinUso> BotiquinUsos => Set<BotiquinUso>();
     public DbSet<BotiquinUsoItem> BotiquinUsoItems => Set<BotiquinUsoItem>();
 
@@ -141,6 +142,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<BotiquinInspeccion>().HasIndex(x => new { x.BotiquinId, x.Anio, x.Mes }).IsUnique()
             .HasFilter("[deleted_at] IS NULL");
         b.Entity<BotiquinInspeccion>().HasIndex(x => new { x.Anio, x.Mes });
+        b.Entity<BotiquinHabilitacion>().HasIndex(x => new { x.PersonalId, x.Hasta });
         b.Entity<BotiquinUso>().HasIndex(x => new { x.Estado, x.CreatedAt });
         b.Entity<BotiquinUso>().HasIndex(x => new { x.BotiquinId, x.CreatedAt });
         b.Entity<BotiquinUso>().HasIndex(x => new { x.PersonalId, x.CreatedAt });

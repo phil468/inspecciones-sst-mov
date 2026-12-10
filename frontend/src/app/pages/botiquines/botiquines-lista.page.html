@@ -1,0 +1,78 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/mantenimiento" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Botiquines</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="imprimirQr()" title="Imprimir QR" aria-label="Imprimir los QR de la lista">
+        <ion-icon slot="icon-only" name="qr-code-outline"></ion-icon>
+      </ion-button>
+      <ion-button (click)="insumos()" title="Insumos y mínimos" aria-label="Insumos y mínimos">
+        <ion-icon slot="icon-only" name="list-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+  <ion-toolbar color="primary">
+    <ion-searchbar [(ngModel)]="busqueda" (ionInput)="filtrar()" debounce="250"
+      placeholder="Buscar por código, sede o placa"></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="tipo" [class.activo]="tipo !== 'todos'" (ionChange)="filtrar()"
+        aria-label="Tipo" interface="popover">
+        <ion-select-option value="todos">Fijos y portátiles</ion-select-option>
+        <ion-select-option value="fijo">Fijos</ion-select-option>
+        <ion-select-option value="portatil">Portátiles</ion-select-option>
+      </ion-select>
+      <ion-select [(ngModel)]="estado" [class.activo]="estado !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activos</ion-select-option>
+        <ion-select-option value="inactivo">Inactivos</ion-select-option>
+        <ion-select-option value="todos">Todos</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ filtrados.length }} de {{ botiquines.length }}</span>
+    </div>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion texto="Sin conexión: los botiquines se consultan en línea."></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="cargando && !botiquines.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="filtrados.length > 0">
+    <ion-item *ngFor="let b of filtrados" button detail (click)="abrir(b)" [class.fila-inactiva]="!b.activo">
+      <ion-label class="ion-text-wrap">
+        <h2>{{ b.codigo }}</h2>
+        <p>{{ tipos[b.tipo] }}<span *ngIf="b.descripcion"> · {{ b.descripcion }}</span></p>
+        <div class="etiquetas" *ngIf="!b.activo || noConforme(b) || (b.activo && !inspeccionadoEsteMes(b))">
+          <ion-badge color="danger" *ngIf="!b.activo">Inactivo</ion-badge>
+          <ion-badge color="danger" *ngIf="noConforme(b)">No conforme</ion-badge>
+          <ion-badge color="warning" *ngIf="b.activo && !inspeccionadoEsteMes(b)">Sin inspección en {{ nombreMesActual.toLowerCase() }}</ion-badge>
+        </div>
+      </ion-label>
+    </ion-item>
+  </ion-list>
+
+  <app-lista-vacia *ngIf="!cargando && filtrados.length === 0" icono="medkit-outline"
+    [titulo]="botiquines.length ? 'Sin resultados' : 'No hay botiquines'"
+    [texto]="botiquines.length ? 'Prueba con otra búsqueda o cambia los filtros.' : 'Aún no hay botiquines registrados.'">
+    <ion-button *ngIf="!botiquines.length && puede('botiquines.create')" (click)="nuevo()">
+      <ion-icon slot="start" name="add"></ion-icon>
+      Nuevo botiquín
+    </ion-button>
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="puede('botiquines.create')">
+    <ion-fab-button (click)="nuevo()" aria-label="Nuevo botiquín">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
+</ion-content>

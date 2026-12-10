@@ -97,6 +97,41 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
         public string Estado { get; } = estado;
     }
 
+    private static async Task<MimeKit.MimeMessage> MensajeInspeccionAsync(AppDbContext db, Models.NotificationLog registro,
+        JsonObject detalles, OpcionesNotificaciones op, OpcionesCorreo opCorreo, CancellationToken ct)
+    {
+        var datos = detalles.Deserialize<DatosCorreo>(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower })
+            ?? throw new FalloDefinitivo("Faltan los datos del correo");
+
+        var inspeccion = await db.Inspecciones.AsNoTracking().Where(i => i.Id == registro.InspeccionId)
+            .Select(i => new InspeccionCorreo(i.Id, i.Empresa == null ? null : i.Empresa.Name,
+                db.Fundos.Where(f => f.Id == i.FundoId).Select(f => f.Nombre).FirstOrDefault() ?? i.SedeOtro,
+                i.Area == null ? null : i.Area.Name, i.FechaHoraInspeccion, i.TipoInspeccion))
+            .FirstOrDefaultAsync(ct)
+            ?? throw new FalloDefinitivo("La inspección ya no existe o fue eliminada", "omitted");
+
+        var persona = await db.Personal.AsNoTracking().Where(p => p.Id == registro.PersonalId)
+            .Select(p => new { p.CorreoEmpresa, Persona = new PersonaCorreo(p.Nombres, p.ApellidoPaterno) })
+            .FirstOrDefaultAsync(ct);
+        // El destino se decidió al encolar (correo de su usuario o de su ficha); los registros
+        // anteriores a ese cambio usan el correo de la ficha.
+        var destino = !string.IsNullOrWhiteSpace(registro.Correo) ? registro.Correo : persona?.CorreoEmpresa;
+        if (persona is null || string.IsNullOrWhiteSpace(destino))
+            throw new FalloDefinitivo("Personal sin correo configurado");
+
+        var resultados = await db.ResultadosInspeccion.AsNoTracking()
+            .Where(r => datos.ResultadoIds.Contains(r.Id) && r.InspeccionId == inspeccion.Id).OrderBy(r => r.Id)
+            .Select(r => new ResultadoCorreo(r.Estado, r.Descripcion, r.NivelRiesgo, r.AccionTomar,
+                r.Responsable == null ? null : new PersonaCorreo(r.Responsable.Nombres, r.Responsable.ApellidoPaterno),
+                r.FechaLimite, r.FotoFinalEstado, r.FotoFinalComentario))
+            .ToListAsync(ct);
+        if (resultados.Count == 0)
+            throw new FalloDefinitivo("No se encontraron resultados para enviar en notificación", "omitted");
+
+        return PlantillaCorreo.Crear(destino, datos.Tipo, persona.Persona, inspeccion,
+            resultados, datos.Roles, op.FrontendUrl, opCorreo.RemitenteEfectivo, opCorreo.RemitenteNombre);
+    }
+
     private async Task EnviarUnoAsync(IServiceProvider servicios, long id, CancellationToken ct)
     {
         var db = servicios.GetRequiredService<AppDbContext>();
@@ -109,36 +144,10 @@ public class ColaCorreos(IServiceScopeFactory scopes, IOptions<OpcionesNotificac
 
         try
         {
-            var datos = detalles.Deserialize<DatosCorreo>(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower })
-                ?? throw new FalloDefinitivo("Faltan los datos del correo");
-
-            var inspeccion = await db.Inspecciones.AsNoTracking().Where(i => i.Id == registro.InspeccionId)
-                .Select(i => new InspeccionCorreo(i.Id, i.Empresa == null ? null : i.Empresa.Name,
-                    db.Fundos.Where(f => f.Id == i.FundoId).Select(f => f.Nombre).FirstOrDefault() ?? i.SedeOtro,
-                    i.Area == null ? null : i.Area.Name, i.FechaHoraInspeccion, i.TipoInspeccion))
-                .FirstOrDefaultAsync(ct)
-                ?? throw new FalloDefinitivo("La inspección ya no existe o fue eliminada", "omitted");
-
-            var persona = await db.Personal.AsNoTracking().Where(p => p.Id == registro.PersonalId)
-                .Select(p => new { p.CorreoEmpresa, Persona = new PersonaCorreo(p.Nombres, p.ApellidoPaterno) })
-                .FirstOrDefaultAsync(ct);
-            // El destino se decidió al encolar (correo de su usuario o de su ficha); los registros
-            // anteriores a ese cambio usan el correo de la ficha.
-            var destino = !string.IsNullOrWhiteSpace(registro.Correo) ? registro.Correo : persona?.CorreoEmpresa;
-            if (persona is null || string.IsNullOrWhiteSpace(destino))
-                throw new FalloDefinitivo("Personal sin correo configurado");
-
-            var resultados = await db.ResultadosInspeccion.AsNoTracking()
-                .Where(r => datos.ResultadoIds.Contains(r.Id) && r.InspeccionId == inspeccion.Id).OrderBy(r => r.Id)
-                .Select(r => new ResultadoCorreo(r.Estado, r.Descripcion, r.NivelRiesgo, r.AccionTomar,
-                    r.Responsable == null ? null : new PersonaCorreo(r.Responsable.Nombres, r.Responsable.ApellidoPaterno),
-                    r.FechaLimite, r.FotoFinalEstado, r.FotoFinalComentario))
-                .ToListAsync(ct);
-            if (resultados.Count == 0)
-                throw new FalloDefinitivo("No se encontraron resultados para enviar en notificación", "omitted");
-
-            var mensaje = PlantillaCorreo.Crear(destino, datos.Tipo, persona.Persona, inspeccion,
-                resultados, datos.Roles, op.FrontendUrl, opCorreo.RemitenteEfectivo, opCorreo.RemitenteNombre);
+            var mensaje = CorreosBotiquin.EsDeBotiquin((string?)detalles["tipo"])
+                ? await CorreosBotiquin.MensajeAsync(db, registro, detalles, op.FrontendUrl, opCorreo, ct)
+                    ?? throw new FalloDefinitivo("La inspección de botiquín ya no existe", "omitted")
+                : await MensajeInspeccionAsync(db, registro, detalles, op, opCorreo, ct);
             await correo.EnviarAsync(mensaje, ct);
 
             registro.Estado = "sent";

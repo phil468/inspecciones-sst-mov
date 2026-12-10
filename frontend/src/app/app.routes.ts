@@ -99,6 +99,63 @@ export const routes: Routes = [
             (m) => m.FundosFormPage
           ),
       },
+      // Botiquines (SIG-FR-055): catálogo, QR e insumos por tipo.
+      {
+        path: 'botiquines',
+        loadComponent: () =>
+          import('./pages/botiquines/botiquines-lista.page').then((m) => m.BotiquinesListaPage),
+      },
+      {
+        path: 'botiquines/nuevo',
+        loadComponent: () =>
+          import('./pages/botiquines/botiquin-form.page').then((m) => m.BotiquinFormPage),
+      },
+      {
+        path: 'botiquines/editar/:id',
+        loadComponent: () =>
+          import('./pages/botiquines/botiquin-form.page').then((m) => m.BotiquinFormPage),
+      },
+      {
+        path: 'botiquines/insumos',
+        loadComponent: () =>
+          import('./pages/botiquines/insumos-lista.page').then((m) => m.InsumosListaPage),
+      },
+      {
+        path: 'botiquines/insumos/nuevo',
+        loadComponent: () =>
+          import('./pages/botiquines/insumo-form.page').then((m) => m.InsumoFormPage),
+      },
+      {
+        path: 'botiquines/insumos/editar/:id',
+        loadComponent: () =>
+          import('./pages/botiquines/insumo-form.page').then((m) => m.InsumoFormPage),
+      },
+      // Inspección mensual de botiquines.
+      {
+        path: 'inspeccion-botiquines',
+        loadComponent: () =>
+          import('./pages/botiquines/inspeccion-botiquines.page').then((m) => m.InspeccionBotiquinesPage),
+      },
+      {
+        path: 'inspeccion-botiquines/nueva/:id',
+        loadComponent: () =>
+          import('./pages/botiquines/inspeccion-botiquin-form.page').then((m) => m.InspeccionBotiquinFormPage),
+      },
+      {
+        path: 'inspeccion-botiquines/habilitaciones',
+        loadComponent: () =>
+          import('./pages/botiquines/habilitaciones.page').then((m) => m.HabilitacionesPage),
+      },
+      {
+        path: 'inspeccion-botiquines/habilitaciones/nueva',
+        loadComponent: () =>
+          import('./pages/botiquines/habilitacion-form.page').then((m) => m.HabilitacionFormPage),
+      },
+      {
+        path: 'inspeccion-botiquines/:id',
+        loadComponent: () =>
+          import('./pages/botiquines/inspeccion-botiquin-detalle.page').then((m) => m.InspeccionBotiquinDetallePage),
+      },
       {
         path: 'empresas',
         loadComponent: () =>

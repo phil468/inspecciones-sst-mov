@@ -1,0 +1,52 @@
+.button-container {
+  padding: 20px;
+}
+
+ion-list {
+  padding: 16px 0 0;
+}
+
+ion-segment {
+  width: 100%;
+  margin: 8px 0;
+}
+
+.qr {
+  margin: 16px;
+  padding: 16px;
+  text-align: center;
+  border: 1px solid var(--ion-color-step-150, #e4e6eb);
+  border-radius: 12px;
+
+  h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  img {
+    width: 180px;
+    height: 180px;
+    image-rendering: pixelated;
+  }
+
+  &__codigo {
+    margin: 4px 0 0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  &__url {
+    margin: 2px 0 12px;
+    font-size: 12px;
+    color: var(--ion-color-medium-shade, #5f6470);
+    word-break: break-all;
+  }
+
+  &__acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+}

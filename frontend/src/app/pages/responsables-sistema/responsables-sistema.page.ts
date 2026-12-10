@@ -8,6 +8,7 @@ import {
   IonButtons,
   IonCard,
   IonCardContent,
+  IonCheckbox,
   IonContent,
   IonHeader,
   IonIcon,
@@ -31,6 +32,8 @@ interface Destinatario {
   email: string;
   nombre?: string | null;
   activo: boolean;
+  reporte_sistema: boolean;
+  avisos_botiquin: boolean;
 }
 
 /**
@@ -42,7 +45,7 @@ interface Destinatario {
   standalone: true,
   imports: [
     CommonModule, FormsModule, IonHeader, IonToolbar, IonButtons, IonBackButton, IonTitle, IonContent, IonCard,
-    IonCardContent, IonList, IonItem, IonLabel, IonInput, IonButton, IonIcon, IonToggle, IonNote,
+    IonCardContent, IonCheckbox, IonList, IonItem, IonLabel, IonInput, IonButton, IonIcon, IonToggle, IonNote,
   ],
   template: `
     <ion-header>
@@ -55,6 +58,7 @@ interface Destinatario {
       <p class="ayuda">
         Estos correos reciben cada mañana el <b>reporte diario</b> (sincronizaciones de sedes, áreas y cesados del .31
         y la salud de la app) y los <b>avisos</b> cuando algo falla. Si no hay ninguno activo, llegan a los administradores.
+        Marca <b>Avisos de botiquines</b> en quien deba enterarse de los no conformes y los insumos por vencer.
       </p>
 
       <ion-card>
@@ -81,8 +85,14 @@ interface Destinatario {
           <ion-label class="ion-text-wrap">
             <h3>{{ d.email }}</h3>
             <p *ngIf="d.nombre">{{ d.nombre }}</p>
+            <div class="recibe">
+              <ion-checkbox labelPlacement="end" [checked]="d.reporte_sistema"
+                (ionChange)="cambiar(d, 'reporte_sistema', $any($event).detail.checked)">Reporte del sistema</ion-checkbox>
+              <ion-checkbox labelPlacement="end" [checked]="d.avisos_botiquin"
+                (ionChange)="cambiar(d, 'avisos_botiquin', $any($event).detail.checked)">Avisos de botiquines</ion-checkbox>
+            </div>
           </ion-label>
-          <ion-toggle slot="end" [checked]="d.activo" (ionChange)="cambiarActivo(d, $any($event).detail.checked)"
+          <ion-toggle slot="end" [checked]="d.activo" (ionChange)="cambiar(d, 'activo', $any($event).detail.checked)"
             [attr.aria-label]="'Recibe correos: ' + d.email"></ion-toggle>
           <ion-button slot="end" fill="clear" color="danger" (click)="quitar(d)" [attr.aria-label]="'Quitar ' + d.email">
             <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
@@ -94,7 +104,7 @@ interface Destinatario {
       </ion-list>
     </ion-content>
   `,
-  styles: [`.ayuda { color: var(--ion-color-medium); font-size: 14px; } .error { color: var(--ion-color-danger); }`],
+  styles: [`.recibe { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 14px; } .ayuda { color: var(--ion-color-medium); font-size: 14px; } .error { color: var(--ion-color-danger); }`],
 })
 export class ResponsablesSistemaPage implements OnInit {
   lista: Destinatario[] = [];
@@ -149,11 +159,11 @@ export class ResponsablesSistemaPage implements OnInit {
     }
   }
 
-  async cambiarActivo(d: Destinatario, activo: boolean): Promise<void> {
-    if (d.activo === activo) return;
+  async cambiar(d: Destinatario, campo: 'activo' | 'reporte_sistema' | 'avisos_botiquin', valor: boolean): Promise<void> {
+    if (d[campo] === valor) return;
     try {
-      await this.api.put(`/destinatarios-sistema/${d.id}`, { activo });
-      d.activo = activo;
+      await this.api.put(`/destinatarios-sistema/${d.id}`, { [campo]: valor });
+      d[campo] = valor;
     } catch (e: any) {
       await this.avisar(e?.error?.message ?? 'No se pudo actualizar.', 'danger');
       await this.cargar();

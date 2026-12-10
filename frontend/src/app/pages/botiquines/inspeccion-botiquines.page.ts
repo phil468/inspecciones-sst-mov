@@ -1,0 +1,149 @@
+import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Router } from '@angular/router';
+import { IonicModule } from '@ionic/angular';
+import { ToastController } from '@ionic/angular/standalone';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { addIcons } from 'ionicons';
+import { checkmarkCircleOutline, medkitOutline, personAddOutline } from 'ionicons/icons';
+import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
+import { BotiquinAccesoService } from '../../services/botiquin-acceso.service';
+import { NetworkService } from '../../services/network.service';
+import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
+import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
+import { normalizar } from '../../components/lista-catalogo/filtro-catalogo';
+import {
+  Botiquin, fechaCorta, fechaHoraLima, MESES, mesActualLima, ResumenInspeccionBotiquin, TIPOS_BOTIQUIN,
+} from './botiquin.model';
+
+/**
+ * Inspección mensual de botiquines: los pendientes del mes (la fila abre la inspección) y las
+ * inspecciones ya registradas de cualquier mes (la fila abre el detalle).
+ */
+@Component({
+  selector: 'app-inspeccion-botiquines',
+  templateUrl: './inspeccion-botiquines.page.html',
+  standalone: true,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
+})
+export class InspeccionBotiquinesPage {
+  vista: 'pendientes' | 'inspeccionados' = 'pendientes';
+  busqueda = '';
+  cargando = false;
+  botiquines: Botiquin[] = [];
+  inspecciones: ResumenInspeccionBotiquin[] = [];
+  readonly actual = mesActualLima();
+  /** Mes elegido para «Inspeccionados», como «2026-12». */
+  periodo = `${this.actual.anio}-${this.actual.mes}`;
+  readonly periodos: { valor: string; texto: string }[] = [];
+  readonly tipos = TIPOS_BOTIQUIN;
+  readonly meses = MESES;
+  readonly fechaHora = fechaHoraLima;
+
+  constructor(
+    private router: Router,
+    private api: ApiService,
+    private auth: AuthService,
+    readonly acceso: BotiquinAccesoService,
+    private network: NetworkService,
+    private toastCtrl: ToastController,
+  ) {
+    addIcons({ checkmarkCircleOutline, medkitOutline, personAddOutline });
+    for (let i = 0; i < 12; i++) {
+      const f = new Date(Date.UTC(this.actual.anio, this.actual.mes - 1 - i, 1));
+      const anio = f.getUTCFullYear();
+      const mes = f.getUTCMonth() + 1;
+      this.periodos.push({ valor: `${anio}-${mes}`, texto: `${MESES[mes - 1]} ${anio}` });
+    }
+  }
+
+  get nombreMes(): string {
+    return MESES[this.actual.mes - 1];
+  }
+
+  get puedeInspeccionar(): boolean {
+    return this.auth.hasPermission('botiquines.inspeccionar') || this.acceso.habilitado;
+  }
+
+  /** Fecha hasta la que está habilitado quien no tiene el permiso en su rol. */
+  get habilitadoHasta(): string {
+    return this.acceso.habilitado && !this.auth.hasPermission('botiquines.inspeccionar')
+      ? fechaCorta(this.acceso.acceso?.hasta) : '';
+  }
+
+  habilitaciones() {
+    this.router.navigate(['/inspeccion-botiquines/habilitaciones']);
+  }
+
+  async ionViewWillEnter() {
+    void this.acceso.refrescar();
+    await this.cargar();
+  }
+
+  async recargar(ev: any) {
+    await this.cargar();
+    ev?.target?.complete();
+  }
+
+  async cargar() {
+    if (!(await this.network.getCurrentStatus())) return;
+    this.cargando = true;
+    try {
+      const [anio, mes] = this.periodo.split('-');
+      const [b, i] = await Promise.all([
+        this.api.get<any>('botiquines?solo_activos=1'),
+        this.api.get<any>(`botiquin-inspecciones?anio=${anio}&mes=${mes}`),
+      ]);
+      this.botiquines = b?.data ?? [];
+      this.inspecciones = i?.data ?? [];
+    } catch (e: any) {
+      this.toast(e?.message || 'No se pudieron cargar los botiquines', 'danger');
+    } finally {
+      this.cargando = false;
+    }
+  }
+
+  private coincide(campos: unknown[]): boolean {
+    const q = normalizar(this.busqueda);
+    return !q || campos.some((c) => normalizar(c).includes(q));
+  }
+
+  /** Activos sin inspección en el mes actual. */
+  get pendientes(): Botiquin[] {
+    return this.botiquines.filter((b) => {
+      const u = b.ultima_inspeccion;
+      const hecha = !!u && u.anio === this.actual.anio && u.mes === this.actual.mes;
+      return !hecha && this.coincide([b.codigo, b.descripcion, b.placa, b.sede]);
+    });
+  }
+
+  get inspeccionados(): ResumenInspeccionBotiquin[] {
+    return this.inspecciones.filter((i) => this.coincide([i.codigo, i.descripcion, i.inspeccionado_por]));
+  }
+
+  get totalPendientes(): number {
+    return this.botiquines.filter((b) => {
+      const u = b.ultima_inspeccion;
+      return !(u && u.anio === this.actual.anio && u.mes === this.actual.mes);
+    }).length;
+  }
+
+  inspeccionar(b: Botiquin) {
+    if (!this.puedeInspeccionar) {
+      this.toast('No tienes permiso para registrar inspecciones de botiquín', 'warning');
+      return;
+    }
+    this.router.navigate(['/inspeccion-botiquines/nueva', b.id]);
+  }
+
+  abrir(i: ResumenInspeccionBotiquin) {
+    this.router.navigate(['/inspeccion-botiquines', i.id]);
+  }
+
+  private async toast(message: string, color: string) {
+    const t = await this.toastCtrl.create({ message, duration: 3000, position: 'bottom', color });
+    await t.present();
+  }
+}

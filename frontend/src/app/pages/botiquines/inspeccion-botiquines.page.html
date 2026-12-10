@@ -1,0 +1,89 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/home" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Botiquines</ion-title>
+    <ion-buttons slot="end" *ngIf="acceso.acceso?.puede_habilitar">
+      <ion-button (click)="habilitaciones()" title="Habilitar personal" aria-label="Habilitar personal para inspeccionar">
+        <ion-icon slot="icon-only" name="person-add-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+  <ion-toolbar color="primary">
+    <ion-segment [(ngModel)]="vista" aria-label="Vista" color="light">
+      <ion-segment-button value="pendientes">
+        <ion-label>Pendientes ({{ totalPendientes }})</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="inspeccionados">
+        <ion-label>Inspeccionados</ion-label>
+      </ion-segment-button>
+    </ion-segment>
+  </ion-toolbar>
+  <ion-toolbar color="primary">
+    <ion-searchbar [(ngModel)]="busqueda" debounce="200" placeholder="Buscar por código, sede o placa"></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros" *ngIf="vista === 'inspeccionados'">
+    <div class="filtros">
+      <ion-select [(ngModel)]="periodo" [class.activo]="periodo !== periodos[0].valor" (ionChange)="cargar()"
+        aria-label="Mes" interface="popover">
+        <ion-select-option *ngFor="let p of periodos" [value]="p.valor">{{ p.texto }}</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ inspeccionados.length }} de {{ inspecciones.length }}</span>
+    </div>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion texto="Sin conexión: la inspección de botiquines necesita internet."></app-aviso-sin-conexion>
+
+  <ion-note class="ion-padding" style="display: block" *ngIf="habilitadoHasta">
+    Estás habilitado para inspeccionar hasta el {{ habilitadoHasta }}.
+  </ion-note>
+
+  <div class="lista-cargando" *ngIf="cargando && !botiquines.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ng-container *ngIf="vista === 'pendientes'">
+    <ion-list class="lista-catalogo" *ngIf="pendientes.length > 0">
+      <ion-list-header>
+        <ion-label>Inspección de {{ nombreMes.toLowerCase() }}</ion-label>
+      </ion-list-header>
+      <ion-item *ngFor="let b of pendientes" button detail (click)="inspeccionar(b)">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ b.codigo }}</h2>
+          <p>{{ tipos[b.tipo] }}<span *ngIf="b.descripcion"> · {{ b.descripcion }}</span></p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+    <app-lista-vacia *ngIf="!cargando && pendientes.length === 0" icono="checkmark-circle-outline"
+      [titulo]="totalPendientes ? 'Sin resultados' : 'Todo inspeccionado'"
+      [texto]="totalPendientes ? 'Prueba con otra búsqueda.' : 'Todos los botiquines activos ya tienen su inspección de ' + nombreMes.toLowerCase() + '.'">
+    </app-lista-vacia>
+  </ng-container>
+
+  <ng-container *ngIf="vista === 'inspeccionados'">
+    <ion-list class="lista-catalogo" *ngIf="inspeccionados.length > 0">
+      <ion-item *ngFor="let i of inspeccionados" button detail (click)="abrir(i)">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ i.codigo }}</h2>
+          <p>{{ fechaHora(i.fecha_inspeccion) }}<span *ngIf="i.inspeccionado_por"> · {{ i.inspeccionado_por }}</span></p>
+          <div class="etiquetas" *ngIf="!i.conforme">
+            <ion-badge color="danger">No conforme</ion-badge>
+            <ion-badge color="danger" *ngIf="i.vencidos">{{ i.vencidos }} vencido{{ i.vencidos === 1 ? '' : 's' }}</ion-badge>
+            <ion-badge color="warning" *ngIf="i.faltantes">{{ i.faltantes }} bajo el mínimo</ion-badge>
+          </div>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+    <app-lista-vacia *ngIf="!cargando && inspeccionados.length === 0" icono="medkit-outline"
+      [titulo]="inspecciones.length ? 'Sin resultados' : 'Sin inspecciones'"
+      [texto]="inspecciones.length ? 'Prueba con otra búsqueda.' : 'No hay inspecciones registradas en este mes.'">
+    </app-lista-vacia>
+  </ng-container>
+</ion-content>

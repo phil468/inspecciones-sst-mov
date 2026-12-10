@@ -1,0 +1,44 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/inspeccion-botiquines" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Personal habilitado</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion texto="Sin conexión: para habilitar personal necesitas internet."></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="cargando && !lista.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="lista.length > 0">
+    <ion-item *ngFor="let h of lista" button [detail]="false" (click)="quitar(h)">
+      <ion-label class="ion-text-wrap">
+        <h2>{{ h.persona }}</h2>
+        <p>{{ h.codigo ? 'Botiquín ' + h.codigo : 'Todos los botiquines' }} · hasta el {{ fecha(h.hasta) }}</p>
+        <p *ngIf="h.habilitado_por">Habilitado por {{ h.habilitado_por }}</p>
+        <div class="etiquetas" *ngIf="!h.tiene_usuario">
+          <ion-badge color="warning">Sin usuario para ingresar</ion-badge>
+        </div>
+      </ion-label>
+      <ion-icon slot="end" name="close-circle-outline" color="medium" aria-hidden="true"></ion-icon>
+    </ion-item>
+  </ion-list>
+
+  <app-lista-vacia *ngIf="!cargando && lista.length === 0" icono="people-outline" titulo="Nadie habilitado"
+    texto="Habilita a una persona para que inspeccione botiquines este mes, sin cambiar su rol.">
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end">
+    <ion-fab-button (click)="nueva()" aria-label="Habilitar a una persona">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
+</ion-content>

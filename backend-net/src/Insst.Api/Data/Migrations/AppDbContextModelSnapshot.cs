@@ -260,6 +260,60 @@ namespace Insst.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Insst.Api.Models.BotiquinHabilitacion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("BotiquinId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("botiquin_id");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<long>("HabilitadoPorUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("habilitado_por_user_id");
+
+                    b.Property<DateOnly>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<long>("PersonalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("personal_id");
+
+                    b.Property<DateTime?>("RevocadaAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("revocada_at");
+
+                    b.Property<long?>("RevocadaPorUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revocada_por_user_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BotiquinId");
+
+                    b.HasIndex("PersonalId", "Hasta");
+
+                    b.ToTable("botiquin_habilitaciones");
+                });
+
             modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccion", b =>
                 {
                     b.Property<long>("Id")
@@ -749,6 +803,10 @@ namespace Insst.Api.Data.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("activo");
 
+                    b.Property<bool>("AvisosBotiquin")
+                        .HasColumnType("bit")
+                        .HasColumnName("avisos_botiquin");
+
                     b.Property<DateTime?>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
@@ -763,6 +821,10 @@ namespace Insst.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)")
                         .HasColumnName("nombre");
+
+                    b.Property<bool>("ReporteSistema")
+                        .HasColumnType("bit")
+                        .HasColumnName("reporte_sistema");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2")
@@ -2539,6 +2601,24 @@ namespace Insst.Api.Data.Migrations
                     b.Navigation("Area");
 
                     b.Navigation("Fundo");
+                });
+
+            modelBuilder.Entity("Insst.Api.Models.BotiquinHabilitacion", b =>
+                {
+                    b.HasOne("Insst.Api.Models.Botiquin", "Botiquin")
+                        .WithMany()
+                        .HasForeignKey("BotiquinId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Insst.Api.Models.Personal", "Personal")
+                        .WithMany()
+                        .HasForeignKey("PersonalId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Botiquin");
+
+                    b.Navigation("Personal");
                 });
 
             modelBuilder.Entity("Insst.Api.Models.BotiquinInspeccion", b =>

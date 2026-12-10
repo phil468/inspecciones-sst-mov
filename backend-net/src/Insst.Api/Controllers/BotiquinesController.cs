@@ -19,15 +19,18 @@ namespace Insst.Api.Controllers;
 public class BotiquinesController(AppDbContext db, IOptions<OpcionesNotificaciones> avisos) : CatalogoControllerBase(db)
 {
     private const string Ver = "botiquines.view";
+    private AlcanceBotiquines? Alcance => HabilitacionesBotiquin.Alcance(HttpContext);
     private string FrontendUrl => avisos.Value.FrontendUrl;
 
     [HttpGet("botiquines")]
-    [RequierePermiso(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
+    [RequiereBotiquin(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
     public async Task<IActionResult> Lista([FromQuery] string? tipo, CancellationToken ct)
     {
         var q = Db.Botiquines.AsNoTracking().Include(b => b.Fundo).Include(b => b.Area).AsQueryable();
         if (Consulta("solo_activos", false)) q = q.Where(b => b.Activo);
         if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(b => b.Tipo == tipo);
+        // Habilitado temporalmente: solo los botiquines que le asignaron.
+        if (Alcance is { Todos: false } a) q = q.Where(b => a.Ids.Contains(b.Id));
         var lista = await q.OrderBy(b => b.Tipo).ThenBy(b => b.Codigo).ToListAsync(ct);
         var ultimas = await UltimasAsync(lista.Select(b => b.Id).ToList(), ct);
         return Ok(new
@@ -38,23 +41,23 @@ public class BotiquinesController(AppDbContext db, IOptions<OpcionesNotificacion
     }
 
     [HttpGet("botiquines/{id:long}")]
-    [RequierePermiso(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
+    [RequiereBotiquin(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
     public async Task<IActionResult> Detalle(long id, CancellationToken ct)
     {
         var b = await Db.Botiquines.AsNoTracking().Include(x => x.Fundo).Include(x => x.Area)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
-        return b is null ? NoEncontrado("Botiquín no encontrado") : Ok(new { success = true, data = await DtoAsync(b, ct) });
+        return b is null || Alcance?.Incluye(b.Id) == false ? NoEncontrado("Botiquín no encontrado") : Ok(new { success = true, data = await DtoAsync(b, ct) });
     }
 
     /// <summary>Busca por código (lo que trae el QR) para abrir la inspección desde la app.</summary>
     [HttpGet("botiquines/codigo/{codigo}")]
-    [RequierePermiso(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
+    [RequiereBotiquin(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
     public async Task<IActionResult> PorCodigo(string codigo, CancellationToken ct)
     {
         var limpio = Normalizar(codigo);
         var b = await Db.Botiquines.AsNoTracking().Include(x => x.Fundo).Include(x => x.Area)
             .FirstOrDefaultAsync(x => x.Codigo == limpio, ct);
-        return b is null ? NoEncontrado("Botiquín no encontrado") : Ok(new { success = true, data = await DtoAsync(b, ct) });
+        return b is null || Alcance?.Incluye(b.Id) == false ? NoEncontrado("Botiquín no encontrado") : Ok(new { success = true, data = await DtoAsync(b, ct) });
     }
 
     [HttpPost("botiquines")]
@@ -165,7 +168,7 @@ public class BotiquinesController(AppDbContext db, IOptions<OpcionesNotificacion
     // ---------------------------------------------------------------- insumos
 
     [HttpGet("botiquin-insumos")]
-    [RequierePermiso(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
+    [RequiereBotiquin(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
     public async Task<IActionResult> Insumos([FromQuery] string? tipo, CancellationToken ct)
     {
         var q = Db.BotiquinInsumos.AsNoTracking();
@@ -176,7 +179,7 @@ public class BotiquinesController(AppDbContext db, IOptions<OpcionesNotificacion
     }
 
     [HttpGet("botiquin-insumos/{id:long}")]
-    [RequierePermiso(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
+    [RequiereBotiquin(Ver, "botiquines.inspeccionar", "botiquines.create", "botiquines.update", "botiquines.validar")]
     public async Task<IActionResult> Insumo(long id, CancellationToken ct)
     {
         var i = await Db.BotiquinInsumos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);

@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Insst.Api.Controllers;
 
-public record DestinatarioRequest(string? Email, string? Nombre, bool? Activo);
+public record DestinatarioRequest(string? Email, string? Nombre, bool? Activo,
+    bool? ReporteSistema = null, bool? AvisosBotiquin = null);
 
 /// <summary>
 /// Responsables del sistema: correos que reciben el reporte diario y los avisos de salud.
@@ -21,7 +22,8 @@ public class DestinatariosSistemaController(AppDbContext db, ILogger<Destinatari
 {
     private static object Dto(DestinatarioSistema d) => new
     {
-        id = d.Id, email = d.Email, nombre = d.Nombre, activo = d.Activo, created_at = d.CreatedAt is { } c ? Fechas.IsoUtc(c) : null,
+        id = d.Id, email = d.Email, nombre = d.Nombre, activo = d.Activo,
+        reporte_sistema = d.ReporteSistema, avisos_botiquin = d.AvisosBotiquin, created_at = d.CreatedAt is { } c ? Fechas.IsoUtc(c) : null,
     };
 
     [HttpGet]
@@ -72,6 +74,8 @@ public class DestinatariosSistemaController(AppDbContext db, ILogger<Destinatari
         if (email is not null) d.Email = email;
         if (body?.Nombre is not null) d.Nombre = string.IsNullOrWhiteSpace(body.Nombre) ? null : body.Nombre.Trim()[..Math.Min(150, body.Nombre.Trim().Length)];
         if (body?.Activo is { } activo) d.Activo = activo;
+        if (body?.ReporteSistema is { } reporte) d.ReporteSistema = reporte;
+        if (body?.AvisosBotiquin is { } botiquin) d.AvisosBotiquin = botiquin;
         await db.SaveChangesAsync(ct);
         log.LogInformation("Responsables del sistema: {Accion} {Id}", id is null ? "agregado" : "actualizado", d.Id);
         return Ok(new { success = true, message = id is null ? "Correo agregado" : "Correo actualizado", data = Dto(d) });

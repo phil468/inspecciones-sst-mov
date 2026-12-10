@@ -53,6 +53,10 @@ public class DestinatarioSistema : IAuditable
     [MaxLength(250)] public string Email { get; set; } = string.Empty;
     [MaxLength(150)] public string? Nombre { get; set; }
     public bool Activo { get; set; } = true;
+    /// <summary>Recibe el reporte diario y los avisos de salud de la app.</summary>
+    public bool ReporteSistema { get; set; } = true;
+    /// <summary>Recibe los avisos de botiquines (no conforme y vencimientos).</summary>
+    public bool AvisosBotiquin { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }

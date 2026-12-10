@@ -197,4 +197,128 @@ public class BotiquinesTests : IClassFixture<ApiSinLimiteFactory>
         var (_, despues) = await Enviar(HttpMethod.Get, "botiquin-insumos?tipo=portatil", bruno);
         Assert.DoesNotContain(despues.GetProperty("data").EnumerateArray(), i => i.GetProperty("id").GetInt64() == id);
     }
+
+    // ------------------------------------------------------------ inspección mensual
+
+    private static readonly string FotoPng =
+        "data:image/png;base64," + Convert.ToBase64String(Insst.Api.Services.EtiquetasQr.Png("foto de prueba", 4));
+
+    private async Task<(long Id, List<JsonElement> Insumos)> BotiquinPortatil(string token, string codigo)
+    {
+        var (_, json) = await Enviar(HttpMethod.Post, "botiquines", token,
+            new { codigo, tipo = "portatil", placa = codigo + "-P" });
+        var id = json.GetProperty("data").GetProperty("id").GetInt64();
+        var (_, ins) = await Enviar(HttpMethod.Get, "botiquin-insumos?tipo=portatil&solo_activos=1", token);
+        return (id, ins.GetProperty("data").EnumerateArray().ToList());
+    }
+
+    private static object[] ItemsCompletos(List<JsonElement> insumos, Func<JsonElement, (int Cantidad, string? Vence)>? cambio = null)
+    {
+        var vence = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd");
+        return insumos.Select(i =>
+        {
+            var minimo = i.GetProperty("minimo").GetInt32();
+            var controla = i.GetProperty("controla_vencimiento").GetBoolean();
+            var (cantidad, fecha) = cambio?.Invoke(i) ?? (minimo, controla ? vence : null);
+            return (object)new { insumo_id = i.GetProperty("id").GetInt64(), cantidad, fecha_vencimiento = fecha };
+        }).ToArray();
+    }
+
+    [Fact]
+    public async Task Inspeccion_completa_es_conforme_una_por_mes_y_el_reintento_no_duplica()
+    {
+        var bruno = await Login(EmailBruno);
+        var (id, insumos) = await BotiquinPortatil(bruno, "T-INSP-1");
+        var localId = Guid.NewGuid().ToString();
+        var cuerpo = new { local_id = localId, botiquin_id = id, items = ItemsCompletos(insumos), foto = FotoPng, observaciones = "Todo en orden" };
+
+        var (creada, json) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno, cuerpo);
+        Assert.Equal(HttpStatusCode.Created, creada);
+        var data = json.GetProperty("data");
+        Assert.True(data.GetProperty("conforme").GetBoolean());
+        Assert.Equal("Bruno", data.GetProperty("inspeccionado_por").GetString());
+        var inspeccionId = data.GetProperty("id").GetInt64();
+
+        // El mismo envío otra vez (reintento) devuelve lo guardado.
+        var (reintento, jr) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno, cuerpo);
+        Assert.Equal(HttpStatusCode.OK, reintento);
+        Assert.Equal(inspeccionId, jr.GetProperty("data").GetProperty("resumen").GetProperty("id").GetInt64());
+
+        // Otra inspección del mismo botiquín en el mes: conflicto.
+        var (otra, jo) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = ItemsCompletos(insumos), foto = FotoPng });
+        Assert.Equal(HttpStatusCode.Conflict, otra);
+        Assert.Equal(inspeccionId, jo.GetProperty("data").GetProperty("id").GetInt64());
+
+        // La lista de botiquines muestra la última inspección y la foto se puede ver.
+        var (_, ficha) = await Enviar(HttpMethod.Get, $"botiquines/{id}", bruno);
+        Assert.True(ficha.GetProperty("data").GetProperty("ultima_inspeccion").GetProperty("conforme").GetBoolean());
+        using var foto = await Descargar($"botiquin-inspecciones/{inspeccionId}/foto", bruno);
+        Assert.Equal(HttpStatusCode.OK, foto.StatusCode);
+        Assert.Equal("image/png", foto.Content.Headers.ContentType?.MediaType);
+
+        var (_, mes) = await Enviar(HttpMethod.Get, "botiquin-inspecciones", bruno);
+        Assert.Contains(mes.GetProperty("data").EnumerateArray(), i => i.GetProperty("id").GetInt64() == inspeccionId);
+        var (_, detalle) = await Enviar(HttpMethod.Get, $"botiquin-inspecciones/{inspeccionId}", bruno);
+        Assert.Equal(insumos.Count, detalle.GetProperty("data").GetProperty("items").GetArrayLength());
+        Assert.All(detalle.GetProperty("data").GetProperty("items").EnumerateArray(),
+            i => Assert.True(i.GetProperty("fecha_vencimiento").GetString() is null or { Length: 10 }));
+    }
+
+    [Fact]
+    public async Task Un_insumo_vencido_o_bajo_el_minimo_hace_no_conforme()
+    {
+        var bruno = await Login(EmailBruno);
+        var (id1, insumos) = await BotiquinPortatil(bruno, "T-INSP-2");
+        var vencido = DateTime.UtcNow.AddDays(-10).ToString("yyyy-MM-dd");
+        var alcoholId = insumos.First(i => i.GetProperty("nombre").GetString() == "Alcohol").GetProperty("id").GetInt64();
+        var items = ItemsCompletos(insumos, i => i.GetProperty("id").GetInt64() == alcoholId
+            ? (5, vencido)
+            : (i.GetProperty("minimo").GetInt32(), i.GetProperty("controla_vencimiento").GetBoolean() ? DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd") : null));
+        var (s1, j1) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id1, items, foto = FotoPng });
+        Assert.Equal(HttpStatusCode.Created, s1);
+        Assert.False(j1.GetProperty("data").GetProperty("conforme").GetBoolean());
+        Assert.Equal(1, j1.GetProperty("data").GetProperty("vencidos").GetInt32());
+        Assert.Equal(0, j1.GetProperty("data").GetProperty("faltantes").GetInt32());
+
+        var (id2, _) = await BotiquinPortatil(bruno, "T-INSP-3");
+        var gasasId = insumos.First(i => i.GetProperty("nombre").GetString() == "Gasas esterilizadas").GetProperty("id").GetInt64();
+        var items2 = ItemsCompletos(insumos, i => i.GetProperty("id").GetInt64() == gasasId
+            ? (3, DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd"))
+            : (i.GetProperty("minimo").GetInt32(), i.GetProperty("controla_vencimiento").GetBoolean() ? DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd") : null));
+        var (s2, j2) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id2, items = items2, foto = FotoPng });
+        Assert.Equal(HttpStatusCode.Created, s2);
+        Assert.False(j2.GetProperty("data").GetProperty("conforme").GetBoolean());
+        Assert.Equal(1, j2.GetProperty("data").GetProperty("faltantes").GetInt32());
+    }
+
+    [Fact]
+    public async Task La_inspeccion_pide_todos_los_insumos_la_foto_y_los_vencimientos()
+    {
+        var bruno = await Login(EmailBruno);
+        var (id, insumos) = await BotiquinPortatil(bruno, "T-INSP-4");
+
+        var (sinFoto, jf) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = ItemsCompletos(insumos) });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, sinFoto);
+        Assert.True(jf.GetProperty("errors").TryGetProperty("foto", out _));
+
+        var (incompleta, ji) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = ItemsCompletos(insumos).Skip(1).ToArray(), foto = FotoPng });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, incompleta);
+        Assert.Contains(ji.GetProperty("errors").EnumerateObject(), p => p.Name.StartsWith("items."));
+
+        var sinFecha = ItemsCompletos(insumos, i => (i.GetProperty("minimo").GetInt32(), null));
+        var (s3, j3) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = sinFecha, foto = FotoPng });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, s3);
+        Assert.Contains(j3.GetProperty("errors").EnumerateObject(), p => p.Name.EndsWith("fecha_vencimiento"));
+
+        var ana = await Login(BaseDePruebaFixture.EmailActivo);
+        var (prohibido, _) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", ana,
+            new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = ItemsCompletos(insumos), foto = FotoPng });
+        Assert.Equal(HttpStatusCode.Forbidden, prohibido);
+    }
 }

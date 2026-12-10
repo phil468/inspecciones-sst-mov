@@ -145,6 +145,28 @@ public class BotiquinUso : EntidadBase
     public List<BotiquinUsoItem> Items { get; set; } = [];
 }
 
+/// <summary>
+/// Persona habilitada por un tiempo (como máximo hasta fin de mes) para inspeccionar un botiquín,
+/// o todos si BotiquinId es null, sin cambiar su rol.
+/// </summary>
+[Table("botiquin_habilitaciones")]
+public class BotiquinHabilitacion : IAuditable
+{
+    public long Id { get; set; }
+    public long PersonalId { get; set; }
+    public Personal? Personal { get; set; }
+    public long? BotiquinId { get; set; }
+    public Botiquin? Botiquin { get; set; }
+    public DateOnly Desde { get; set; }
+    /// <summary>Último día en que puede inspeccionar (inclusive, día de Lima).</summary>
+    public DateOnly Hasta { get; set; }
+    public long HabilitadoPorUserId { get; set; }
+    public DateTime? RevocadaAt { get; set; }
+    public long? RevocadaPorUserId { get; set; }
+    public DateTime? CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+}
+
 /// <summary>Insumo y cantidad usados en un registro de uso.</summary>
 [Table("botiquin_uso_items")]
 public class BotiquinUsoItem

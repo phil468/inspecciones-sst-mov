@@ -1,0 +1,67 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/inspeccion-botiquines/habilitaciones" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Habilitar personal</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <app-aviso-sin-conexion texto="Sin conexión: para habilitar personal necesitas internet."></app-aviso-sin-conexion>
+
+  <ng-container *ngIf="!persona">
+    <ion-searchbar [(ngModel)]="busqueda" (ionInput)="buscar()" debounce="350"
+      placeholder="Buscar por nombre o DNI"></ion-searchbar>
+    <ion-list class="lista-catalogo" *ngIf="personas.length > 0">
+      <ion-item *ngFor="let p of personas" button detail (click)="elegir(p)">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ p.persona }}</h2>
+          <p *ngIf="p.cargo">{{ p.cargo }}</p>
+          <div class="etiquetas" *ngIf="!p.tiene_usuario">
+            <ion-badge color="warning">Sin usuario para ingresar</ion-badge>
+          </div>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+    <app-lista-vacia *ngIf="!personas.length && !buscando" icono="people-outline"
+      [titulo]="buscado ? 'Sin resultados' : '¿A quién vas a habilitar?'"
+      [texto]="buscado ? 'Prueba con otro nombre.' : 'Escribe al menos 3 letras de su nombre o apellido.'">
+    </app-lista-vacia>
+  </ng-container>
+
+  <ng-container *ngIf="persona">
+    <ion-list>
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          <h2>{{ persona.persona }}</h2>
+          <p *ngIf="persona.cargo">{{ persona.cargo }}</p>
+        </ion-label>
+        <ion-button slot="end" fill="clear" (click)="persona = null">Cambiar</ion-button>
+      </ion-item>
+      <ion-item *ngIf="!persona.tiene_usuario" lines="full">
+        <ion-label class="ion-text-wrap" color="warning">
+          Esta persona no tiene usuario: podrá inspeccionar cuando le den acceso desde Personal.
+        </ion-label>
+      </ion-item>
+      <ion-item>
+        <ion-toggle [(ngModel)]="todos">Todos los botiquines</ion-toggle>
+      </ion-item>
+      <ion-item *ngIf="!todos">
+        <ion-select label="Botiquines" labelPlacement="stacked" [(ngModel)]="elegidos" multiple="true"
+          placeholder="Elige uno o varios" okText="Aceptar" cancelText="Cancelar">
+          <ion-select-option *ngFor="let b of botiquines" [value]="b.id">{{ b.codigo }} · {{ b.descripcion }}</ion-select-option>
+        </ion-select>
+      </ion-item>
+      <ion-item>
+        <ion-input type="date" label="Habilitado hasta" labelPlacement="stacked" [(ngModel)]="hasta" [min]="hoy"
+          [max]="finDeMes" helperText="Como máximo hasta fin de mes; ese día se desactiva solo."></ion-input>
+      </ion-item>
+    </ion-list>
+    <div class="ion-padding">
+      <ion-button expand="block" (click)="guardar()" [disabled]="guardando || (!todos && !elegidos.length)">
+        Habilitar
+      </ion-button>
+    </div>
+  </ng-container>
+</ion-content>

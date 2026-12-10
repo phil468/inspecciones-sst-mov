@@ -1,0 +1,64 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-button (click)="volver()" aria-label="Volver">
+        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>Inspección de botiquín</ion-title>
+  </ion-toolbar>
+  <ion-toolbar *ngIf="resumen" class="cabecera">
+    <div class="cabecera__texto">
+      <strong>{{ resumen.codigo }}</strong> · {{ tipos[resumen.tipo] }}
+      <div class="cabecera__sub">{{ resumen.descripcion }}</div>
+    </div>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <div class="lista-cargando" *ngIf="cargando"><ion-spinner name="crescent"></ion-spinner></div>
+
+  <ng-container *ngIf="resumen">
+    <div class="resultado" [class.resultado--si]="resumen.conforme" [class.resultado--no]="!resumen.conforme">
+      <strong>{{ resumen.conforme ? 'Conforme' : 'No conforme' }}</strong>
+      {{ meses[resumen.mes - 1] }} {{ resumen.anio }} · {{ fechaHora(resumen.fecha_inspeccion) }}
+      <div *ngIf="resumen.inspeccionado_por">Inspeccionado por {{ resumen.inspeccionado_por }}</div>
+    </div>
+
+    <div class="insumo" *ngFor="let i of items"
+      [class]="'insumo insumo--' + (i.vencido ? 'vencido' : !i.cumple ? 'falta' : 'ok')">
+      <div class="insumo__cabecera">
+        <div>
+          <div class="insumo__nombre">{{ i.nombre_insumo }}</div>
+          <div class="insumo__minimo">
+            {{ i.cantidad }} de {{ i.minimo }} {{ i.unidad }}<span *ngIf="i.presentacion"> · {{ i.presentacion }}</span>
+            <span *ngIf="i.fecha_vencimiento"> · vence {{ fecha(i.fecha_vencimiento) }}</span>
+          </div>
+        </div>
+        <ion-badge [color]="i.vencido || !i.cumple ? 'danger' : 'success'">
+          {{ i.vencido ? 'Vencido' : !i.cumple ? 'Falta' : 'Cumple' }}
+        </ion-badge>
+      </div>
+    </div>
+
+    <ion-list>
+      <ion-list-header *ngIf="observaciones"><ion-label>Observaciones</ion-label></ion-list-header>
+      <p class="nota" *ngIf="observaciones">{{ observaciones }}</p>
+
+      <ion-list-header><ion-label>Foto</ion-label></ion-list-header>
+      <div class="foto">
+        <img *ngIf="fotoUrl" [src]="fotoUrl" alt="Foto del botiquín" />
+        <p class="nota" *ngIf="!fotoUrl">Cargando foto...</p>
+        <ion-button *ngIf="mapa" fill="clear" size="small" [href]="mapa" target="_blank" rel="noopener">
+          <ion-icon slot="start" name="location-outline"></ion-icon>
+          Ver ubicación
+        </ion-button>
+      </div>
+
+      <ng-container *ngIf="firma">
+        <ion-list-header><ion-label>Firma</ion-label></ion-list-header>
+        <div class="foto"><img [src]="firma" alt="Firma de quien inspeccionó" style="max-height: 120px" /></div>
+      </ng-container>
+    </ion-list>
+  </ng-container>
+</ion-content>

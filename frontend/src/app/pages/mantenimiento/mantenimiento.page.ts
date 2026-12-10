@@ -17,6 +17,7 @@ import {
   homeOutline,
   personOutline,
   briefcaseOutline,
+  medkitOutline,
 } from 'ionicons/icons';
 
 interface MenuItem {
@@ -57,6 +58,13 @@ export class MantenimientoPage {
       route: '/fundos',
       permission: 'fundos.view',
       description: 'Gestionar sedes',
+    },
+    {
+      title: 'Botiquines',
+      icon: 'medkit-outline',
+      route: '/botiquines',
+      permission: 'botiquines.view',
+      description: 'Botiquines, QR e insumos mínimos',
     },
     // {
     //   title: 'Lotes',
@@ -131,6 +139,7 @@ export class MantenimientoPage {
       homeOutline,
       personOutline,
       briefcaseOutline,
+      medkitOutline,
     });
   }
 

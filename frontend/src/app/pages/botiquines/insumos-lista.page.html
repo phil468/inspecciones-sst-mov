@@ -1,0 +1,61 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/botiquines" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Insumos y mínimos</ion-title>
+  </ion-toolbar>
+  <ion-toolbar color="primary">
+    <ion-segment [(ngModel)]="tipo" (ionChange)="filtrar()" aria-label="Tipo de botiquín" color="light">
+      <ion-segment-button value="fijo"><ion-label>Fijo</ion-label></ion-segment-button>
+      <ion-segment-button value="portatil"><ion-label>Portátil</ion-label></ion-segment-button>
+    </ion-segment>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estado" [class.activo]="estado !== 'activo'" (ionChange)="filtrar()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="activo">Activos</ion-select-option>
+        <ion-select-option value="inactivo">Inactivos</ion-select-option>
+        <ion-select-option value="todos">Todos</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ filtrados.length }} de {{ totalTipo }}</span>
+    </div>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="recargar($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <app-aviso-sin-conexion texto="Sin conexión: los insumos se consultan en línea."></app-aviso-sin-conexion>
+
+  <div class="lista-cargando" *ngIf="cargando && !insumos.length">
+    <ion-spinner name="crescent"></ion-spinner>
+  </div>
+
+  <ion-list class="lista-catalogo" *ngIf="filtrados.length > 0">
+    <ion-item *ngFor="let i of filtrados" button detail (click)="abrir(i)" [class.fila-inactiva]="!i.activo">
+      <ion-label class="ion-text-wrap">
+        <h2>{{ i.nombre }}</h2>
+        <p>Mínimo: {{ textoMinimo(i) }}</p>
+        <div class="etiquetas" *ngIf="!i.activo || !i.controla_vencimiento">
+          <ion-badge color="danger" *ngIf="!i.activo">Inactivo</ion-badge>
+          <ion-badge color="medium" *ngIf="!i.controla_vencimiento">No vence</ion-badge>
+        </div>
+      </ion-label>
+    </ion-item>
+  </ion-list>
+
+  <app-lista-vacia *ngIf="!cargando && filtrados.length === 0" icono="medkit-outline"
+    [titulo]="totalTipo ? 'Sin resultados' : 'No hay insumos'"
+    [texto]="totalTipo ? 'Cambia el filtro.' : 'Aún no hay insumos para este tipo de botiquín.'">
+  </app-lista-vacia>
+
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="puede('botiquines.create')">
+    <ion-fab-button (click)="nuevo()" aria-label="Nuevo insumo">
+      <ion-icon name="add"></ion-icon>
+    </ion-fab-button>
+  </ion-fab>
+</ion-content>

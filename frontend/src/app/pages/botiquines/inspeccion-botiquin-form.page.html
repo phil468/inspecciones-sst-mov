@@ -1,0 +1,110 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-button (click)="volver()" aria-label="Volver">
+        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>Inspección de botiquín</ion-title>
+  </ion-toolbar>
+  <ion-toolbar *ngIf="botiquin" class="cabecera">
+    <div class="cabecera__texto">
+      <strong>{{ botiquin.codigo }}</strong> · {{ tipos[botiquin.tipo] }}
+      <div class="cabecera__sub">{{ botiquin.descripcion }} · {{ mes }}</div>
+    </div>
+    <ion-badge slot="end" [color]="contados === conteos.length ? 'success' : 'medium'">{{ contados }}/{{ conteos.length }}</ion-badge>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <div class="lista-cargando" *ngIf="cargando"><ion-spinner name="crescent"></ion-spinner></div>
+
+  <div class="aviso" *ngIf="yaInspeccionado">
+    Este botiquín ya tiene su inspección de {{ mes.toLowerCase() }}.
+    <ion-button fill="clear" size="small" [routerLink]="['/inspeccion-botiquines', botiquin?.ultima_inspeccion?.id]">Ver</ion-button>
+  </div>
+
+  <ng-container *ngIf="!cargando && botiquin && !yaInspeccionado">
+    <p class="nota">Anota la cantidad de cada insumo. Si hay varias unidades, la fecha de vencimiento más próxima.</p>
+    <div class="atajo">
+      <ion-button fill="outline" size="small" (click)="completarMinimos()" [disabled]="contados === conteos.length">
+        <ion-icon slot="start" name="checkmark-done-outline"></ion-icon>
+        Poner el mínimo en lo no contado
+      </ion-button>
+    </div>
+
+    <div class="insumo" *ngFor="let c of conteos" [class]="'insumo insumo--' + estado(c)">
+      <div class="insumo__cabecera">
+        <div>
+          <div class="insumo__nombre">{{ c.insumo.nombre }}</div>
+          <div class="insumo__minimo">Mínimo {{ textoMinimo(c.insumo) }}</div>
+        </div>
+        <ion-badge [color]="textoEstado[estado(c)].color">{{ textoEstado[estado(c)].texto }}</ion-badge>
+      </div>
+      <div class="insumo__campos">
+        <div class="contador" role="group" [attr.aria-label]="'Cantidad de ' + c.insumo.nombre">
+          <ion-button fill="outline" (click)="cambiar(c, -1)" aria-label="Uno menos"><ion-icon slot="icon-only" name="remove-outline"></ion-icon></ion-button>
+          <input type="number" inputmode="numeric" min="0" step="1" [(ngModel)]="c.cantidad" placeholder="Cant."
+            [attr.aria-label]="'Cantidad de ' + c.insumo.nombre" />
+          <ion-button fill="outline" (click)="cambiar(c, 1)" aria-label="Uno más"><ion-icon slot="icon-only" name="add-outline"></ion-icon></ion-button>
+        </div>
+        <label class="vence" *ngIf="c.insumo.controla_vencimiento">
+          <span>Vence</span>
+          <input type="date" [(ngModel)]="c.vence" [attr.aria-label]="'Vencimiento de ' + c.insumo.nombre"
+            [disabled]="c.cantidad === 0" />
+        </label>
+        <span class="no-vence" *ngIf="!c.insumo.controla_vencimiento">No vence</span>
+      </div>
+    </div>
+
+    <ion-list>
+      <ion-list-header><ion-label>Foto del botiquín (obligatoria)</ion-label></ion-list-header>
+      <div class="foto">
+        <img *ngIf="foto" [src]="foto" alt="Foto del botiquín" />
+        <div class="foto__acciones">
+          <ion-button (click)="tomarFoto('camara')" [fill]="foto ? 'outline' : 'solid'">
+            <ion-icon slot="start" name="camera-outline"></ion-icon>
+            {{ foto ? 'Tomar otra' : 'Tomar foto' }}
+          </ion-button>
+          <ion-button fill="clear" (click)="tomarFoto('galeria')">
+            <ion-icon slot="start" name="images-outline"></ion-icon>
+            Galería
+          </ion-button>
+        </div>
+        <p class="nota" *ngIf="foto && ubicacion">Ubicación registrada.</p>
+      </div>
+
+      <ion-item>
+        <ion-textarea label="Observaciones (opcional)" labelPlacement="floating" [(ngModel)]="observaciones"
+          rows="2" maxlength="1000" [autoGrow]="true"></ion-textarea>
+      </ion-item>
+
+      <ion-list-header><ion-label>Firma de quien inspecciona (opcional)</ion-label></ion-list-header>
+      <div class="firma">
+        <app-signature-pad [initialData]="firma ?? undefined" (signatureChange)="firma = $event ?? null"></app-signature-pad>
+        <app-firma-guardada [personalId]="miPersonalId" [firma]="firma" [nombre]="miNombre" [propia]="true"
+          (usar)="firma = $event"></app-firma-guardada>
+      </div>
+    </ion-list>
+
+    <div class="resultado" [class.resultado--no]="completo && !conforme" [class.resultado--si]="conforme">
+      <ng-container *ngIf="!completo">Faltan {{ conteos.length - contados }} insumo(s) por contar o sin fecha.</ng-container>
+      <ng-container *ngIf="completo && conforme">
+        <strong>Conforme</strong>
+        <div *ngIf="problemas.porVencer.length">Vencen en menos de 2 meses: {{ nombres(problemas.porVencer) }}</div>
+      </ng-container>
+      <ng-container *ngIf="completo && !conforme">
+        <strong>No conforme</strong>
+        <div *ngIf="problemas.vencidos.length">Vencidos: {{ nombres(problemas.vencidos) }}</div>
+        <div *ngIf="problemas.faltan.length">Bajo el mínimo: {{ nombres(problemas.faltan) }}</div>
+      </ng-container>
+    </div>
+
+    <div class="button-container">
+      <ion-button expand="block" (click)="guardar()" [disabled]="guardando">
+        <ion-icon slot="start" name="save-outline"></ion-icon>
+        Registrar inspección
+      </ion-button>
+    </div>
+  </ng-container>
+</ion-content>

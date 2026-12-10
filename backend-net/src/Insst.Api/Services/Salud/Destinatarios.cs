@@ -13,7 +13,7 @@ public static class Destinatarios
 {
     public static async Task<List<string>> ObtenerAsync(AppDbContext db, OpcionesSalud opciones, CancellationToken ct)
     {
-        var responsables = await db.DestinatariosSistema.Where(d => d.Activo).Select(d => d.Email).ToListAsync(ct);
+        var responsables = await db.DestinatariosSistema.Where(d => d.Activo && d.ReporteSistema).Select(d => d.Email).ToListAsync(ct);
         if (responsables.Count > 0) return responsables.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var configurados = opciones.Destinatarios.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
         if (configurados.Count > 0) return configurados;

@@ -148,28 +148,8 @@ public static class PlantillaCorreo
     /// <summary>Escapa &lt; &gt; &amp; y comillas, pero deja las tildes y la ñ legibles.</summary>
     private static readonly HtmlEncoder Codificador = HtmlEncoder.Create(UnicodeRanges.All);
 
-    private static string E(string? texto) => Codificador.Encode(texto ?? string.Empty);
-
-    private static string Nombre(PersonaCorreo p) => $"{p.Nombres} {p.ApellidoPaterno}".Trim();
-
-    public static string Html(string tipo, PersonaCorreo persona, InspeccionCorreo i,
-        IReadOnlyList<ResultadoCorreo> resultados, IReadOnlyList<string> roles, string frontendUrl, string cidLogo)
-    {
-        var felicitaciones = tipo == Felicitaciones;
-        var enlace = $"{frontendUrl.TrimEnd('/')}/mis-inspecciones/{i.Id}";
-        var fecha = FechaLima(i.FechaHora, "dd/MM/yyyy hh:mm tt") ?? "N/A";
-        var hoy = EstadosHallazgo.HoyLima();
-        var html = new StringBuilder();
-
-        html.Append($$"""
-            <!DOCTYPE html>
-            <html lang="es">
-            <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <meta name="color-scheme" content="light">
-            <title>Notificación de Inspección</title>
-            <style>
+    /// <summary>Estilos comunes de los avisos.</summary>
+    private const string Estilos = """
             body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #11182A; background-color: #F5F6F9; margin: 0; padding: 0; }
             .container { max-width: 600px; margin: 20px auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); }
             .brand { background-color: #11182A; padding: 20px; text-align: center; }
@@ -204,6 +184,81 @@ public static class PlantillaCorreo
             .footer a { color: #B34700; text-decoration: none; }
             .cta-section { text-align: center; margin: 30px 0; padding: 20px; background-color: #F5F6F9; border-radius: 8px; }
             .cta-section p { margin-bottom: 15px; color: #5A6172; }
+            """;
+
+    /// <summary>Aviso general con el diseño de los correos de inspección. <paramref name="contenidoHtml"/> ya viene codificado.</summary>
+    public static MimeMessage CrearAviso(string para, string nombre, string asunto, string titulo, string contenidoHtml,
+        string textoBoton, string enlace, OpcionesCorreo correo)
+    {
+        var cuerpo = new BodyBuilder();
+        var logo = cuerpo.LinkedResources.Add("logo-movitecnica.png", Logo.Value, new ContentType("image", "png"));
+        logo.ContentId = MimeUtils.GenerateMessageId();
+        cuerpo.HtmlBody = $$"""
+            <!DOCTYPE html>
+            <html lang="es">
+            <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light">
+            <title>{{E(titulo)}}</title>
+            <style>
+            {{Estilos}}
+            </style>
+            </head>
+            <body>
+            <div class="container">
+            <div class="brand"><img src="cid:{{logo.ContentId}}" alt="Movitécnica" width="220"></div>
+            <div class="header header-pendientes"><div class="header-icon">⚠</div><h1>{{E(titulo)}}</h1></div>
+            <div class="content">
+            <p class="greeting">Hola <strong>{{E(nombre)}}</strong>,</p>
+            {{contenidoHtml}}
+            <div class="cta-section">
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin: auto;">
+            <tr><td style="border-radius: 25px; background-color: #82C633;">
+            <a href="{{E(enlace)}}" style="background-color: #82C633; border-radius: 25px; color: #11182A; display: inline-block; font-family: sans-serif; font-size: 16px; font-weight: bold; line-height: 48px; text-align: center; text-decoration: none; width: 200px; -webkit-text-size-adjust: none;">{{E(textoBoton)}}</a>
+            </td></tr>
+            </table>
+            </div>
+            </div>
+            <div class="footer">
+            <p><strong>Movitécnica</strong> · Movemos la industria</p>
+            <p>Este es un correo automático del Sistema de Inspecciones SST.</p>
+            </div>
+            </div>
+            </body>
+            </html>
+            """;
+        var mensaje = new MimeMessage();
+        mensaje.From.Add(new MailboxAddress(correo.RemitenteNombre, correo.RemitenteEfectivo));
+        mensaje.To.Add(MailboxAddress.Parse(para));
+        mensaje.Subject = asunto;
+        mensaje.Body = cuerpo.ToMessageBody();
+        return mensaje;
+    }
+
+    private static string E(string? texto) => Codificador.Encode(texto ?? string.Empty);
+
+    private static string Nombre(PersonaCorreo p) => $"{p.Nombres} {p.ApellidoPaterno}".Trim();
+
+    public static string Html(string tipo, PersonaCorreo persona, InspeccionCorreo i,
+        IReadOnlyList<ResultadoCorreo> resultados, IReadOnlyList<string> roles, string frontendUrl, string cidLogo)
+    {
+        var felicitaciones = tipo == Felicitaciones;
+        var enlace = $"{frontendUrl.TrimEnd('/')}/mis-inspecciones/{i.Id}";
+        var fecha = FechaLima(i.FechaHora, "dd/MM/yyyy hh:mm tt") ?? "N/A";
+        var hoy = EstadosHallazgo.HoyLima();
+        var html = new StringBuilder();
+
+        html.Append($$"""
+            <!DOCTYPE html>
+            <html lang="es">
+            <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light">
+            <title>Notificación de Inspección</title>
+            <style>
+            {{Estilos}}
             </style>
             </head>
             <body>

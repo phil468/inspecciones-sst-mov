@@ -37,13 +37,19 @@
       <ion-icon name="clipboard-outline"></ion-icon>
       <span>Asignadas</span>
     </div>
+    <div [class.active]="isActive('/inspeccion-botiquines')" class="menu-item"
+      *ngIf="accesoBotiquines.habilitado || hasAnyPermission(['botiquines.inspeccionar', 'botiquines.view', 'botiquines.validar'])"
+      (click)="navigateTo('/inspeccion-botiquines')">
+      <ion-icon name="medkit-outline"></ion-icon>
+      <span>Botiquines</span>
+    </div>
 
     <div [class.active]="isActive('/mi-firma')" class="menu-item" (click)="navigateTo('/mi-firma')">
       <ion-icon name="create-outline"></ion-icon>
       <span>Mi firma</span>
     </div>
 
-    <div class="menu-section" *ngIf="esAdmin || hasAnyPermission(['campanias.view', 'fundos.view', 'empresas.view', 'areas.view', 'personal.view'])">Mantenimiento</div>
+    <div class="menu-section" *ngIf="esAdmin || hasAnyPermission(['campanias.view', 'fundos.view', 'empresas.view', 'areas.view', 'personal.view', 'botiquines.view'])">Mantenimiento</div>
     <div [class.active]="isActive('/campanias')" class="menu-item sub" *ngIf="hasPermission('campanias.view')" (click)="navigateTo('/campanias')">
       <ion-icon name="flask-outline"></ion-icon>
       <span>Campañas</span>
@@ -51,6 +57,10 @@
     <div [class.active]="isActive('/fundos')" class="menu-item sub" *ngIf="hasPermission('fundos.view')" (click)="navigateTo('/fundos')">
       <ion-icon name="business-outline"></ion-icon>
       <span>Sedes</span>
+    </div>
+    <div [class.active]="isActive('/botiquines')" class="menu-item sub" *ngIf="hasPermission('botiquines.view')" (click)="navigateTo('/botiquines')">
+      <ion-icon name="bandage-outline"></ion-icon>
+      <span>Catálogo de botiquines</span>
     </div>
     <div [class.active]="isActive('/empresas')" class="menu-item sub" *ngIf="hasPermission('empresas.view')" (click)="navigateTo('/empresas')">
       <ion-icon name="briefcase-outline"></ion-icon>
