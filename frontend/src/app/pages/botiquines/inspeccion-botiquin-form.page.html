@@ -6,6 +6,11 @@
       </ion-button>
     </ion-buttons>
     <ion-title>Inspección de botiquín</ion-title>
+    <ion-buttons slot="end" *ngIf="!cargando && botiquin && !yaInspeccionado">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
   <ion-toolbar *ngIf="botiquin" class="cabecera">
     <div class="cabecera__texto">
@@ -26,7 +31,7 @@
 
   <ng-container *ngIf="!cargando && botiquin && !yaInspeccionado">
     <p class="nota">Anota la cantidad de cada insumo. Si hay varias unidades, la fecha de vencimiento más próxima.</p>
-    <div class="atajo">
+    <div class="atajo" data-ayuda="minimos">
       <ion-button fill="outline" size="small" (click)="completarMinimos()" [disabled]="contados === conteos.length">
         <ion-icon slot="start" name="checkmark-done-outline"></ion-icon>
         Poner el mínimo en lo no contado
@@ -39,16 +44,16 @@
           <div class="insumo__nombre">{{ c.insumo.nombre }}</div>
           <div class="insumo__minimo">Mínimo {{ textoMinimo(c.insumo) }}</div>
         </div>
-        <ion-badge [color]="textoEstado[estado(c)].color">{{ textoEstado[estado(c)].texto }}</ion-badge>
+        <ion-badge data-ayuda="estado" [color]="textoEstado[estado(c)].color">{{ textoEstado[estado(c)].texto }}</ion-badge>
       </div>
       <div class="insumo__campos">
-        <div class="contador" role="group" [attr.aria-label]="'Cantidad de ' + c.insumo.nombre">
+        <div class="contador" data-ayuda="cantidad" role="group" [attr.aria-label]="'Cantidad de ' + c.insumo.nombre">
           <ion-button fill="outline" (click)="cambiar(c, -1)" aria-label="Uno menos"><ion-icon slot="icon-only" name="remove-outline"></ion-icon></ion-button>
           <input type="number" inputmode="numeric" min="0" step="1" [(ngModel)]="c.cantidad" placeholder="Cant."
             [attr.aria-label]="'Cantidad de ' + c.insumo.nombre" />
           <ion-button fill="outline" (click)="cambiar(c, 1)" aria-label="Uno más"><ion-icon slot="icon-only" name="add-outline"></ion-icon></ion-button>
         </div>
-        <label class="vence" *ngIf="c.insumo.controla_vencimiento">
+        <label class="vence" data-ayuda="vence" *ngIf="c.insumo.controla_vencimiento">
           <span>Vence</span>
           <input type="date" [(ngModel)]="c.vence" [attr.aria-label]="'Vencimiento de ' + c.insumo.nombre"
             [disabled]="c.cantidad === 0" />
@@ -59,7 +64,7 @@
 
     <ion-list>
       <ion-list-header><ion-label>Foto del botiquín (obligatoria)</ion-label></ion-list-header>
-      <div class="foto">
+      <div class="foto" data-ayuda="foto">
         <img *ngIf="foto" [src]="foto" alt="Foto del botiquín" />
         <div class="foto__acciones">
           <ion-button (click)="tomarFoto('camara')" [fill]="foto ? 'outline' : 'solid'">
@@ -80,14 +85,14 @@
       </ion-item>
 
       <ion-list-header><ion-label>Firma de quien inspecciona (opcional)</ion-label></ion-list-header>
-      <div class="firma">
+      <div class="firma" data-ayuda="firma">
         <app-signature-pad [initialData]="firma ?? undefined" (signatureChange)="firma = $event ?? null"></app-signature-pad>
         <app-firma-guardada [personalId]="miPersonalId" [firma]="firma" [nombre]="miNombre" [propia]="true"
           (usar)="firma = $event"></app-firma-guardada>
       </div>
     </ion-list>
 
-    <div class="resultado" [class.resultado--no]="completo && !conforme" [class.resultado--si]="conforme">
+    <div class="resultado" data-ayuda="resultado" [class.resultado--no]="completo && !conforme" [class.resultado--si]="conforme">
       <ng-container *ngIf="!completo">Faltan {{ conteos.length - contados }} insumo(s) por contar o sin fecha.</ng-container>
       <ng-container *ngIf="completo && conforme">
         <strong>Conforme</strong>
@@ -101,7 +106,7 @@
     </div>
 
     <div class="button-container">
-      <ion-button expand="block" (click)="guardar()" [disabled]="guardando">
+      <ion-button data-ayuda="registrar" expand="block" (click)="guardar()" [disabled]="guardando">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         Registrar inspección
       </ion-button>

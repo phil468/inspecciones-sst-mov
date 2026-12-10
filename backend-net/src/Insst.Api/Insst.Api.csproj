@@ -11,6 +11,9 @@
     <!-- Logo del correo de notificación, incrustado en el ensamblado. -->
     <EmbeddedResource Include="Recursos\logo-movitecnica.png" LogicalName="logo-movitecnica.png" />
     <!-- Formato SIG-FR-056 de Movitecnica (inspecciones internas de SST), con su logo. -->
+    <!-- Formato SIG-FR-055 (inspección de botiquín): uno para fijos y otro para movilidades. -->
+    <EmbeddedResource Include="Recursos\sig-fr-055-fijo.xlsx" LogicalName="sig-fr-055-fijo.xlsx" />
+    <EmbeddedResource Include="Recursos\sig-fr-055-portatil.xlsx" LogicalName="sig-fr-055-portatil.xlsx" />
     <EmbeddedResource Include="Recursos\sig-fr-056.xlsx" LogicalName="sig-fr-056.xlsx" />
   </ItemGroup>
 

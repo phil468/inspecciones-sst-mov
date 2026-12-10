@@ -321,4 +321,85 @@ public class BotiquinesTests : IClassFixture<ApiSinLimiteFactory>
             new { local_id = Guid.NewGuid().ToString(), botiquin_id = id, items = ItemsCompletos(insumos), foto = FotoPng });
         Assert.Equal(HttpStatusCode.Forbidden, prohibido);
     }
+
+    [Fact]
+    public async Task El_excel_SIG_FR_055_sale_lleno_por_botiquin_y_por_tipo()
+    {
+        var bruno = await Login(EmailBruno);
+        var (id, insumos) = await BotiquinPortatil(bruno, "T-XLS-1");
+        var gasas = insumos.FindIndex(i => i.GetProperty("nombre").GetString() == "Gasas esterilizadas");
+        var items = ItemsCompletos(insumos, i => i.GetProperty("nombre").GetString() == "Gasas esterilizadas"
+            ? (3, "2030-05-31")
+            : (i.GetProperty("minimo").GetInt32(), i.GetProperty("controla_vencimiento").GetBoolean() ? "2030-01-15" : null));
+        var (creada, _) = await Enviar(HttpMethod.Post, "botiquin-inspecciones", bruno, new
+        {
+            local_id = Guid.NewGuid().ToString(), botiquin_id = id, items, foto = FotoPng, firma = FotoPng, observaciones = "=1+1",
+        });
+        Assert.Equal(HttpStatusCode.Created, creada);
+
+        using var res = await Descargar($"botiquin-inspecciones/excel?botiquinId={id}", bruno);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.StartsWith("SIG-FR-055_T-XLS-1_", res.Content.Headers.ContentDisposition?.FileNameStar);
+        var bytes = await res.Content.ReadAsByteArrayAsync();
+        Guardar("botiquin.xlsx", bytes);
+        using var libro = new ClosedXML.Excel.XLWorkbook(new MemoryStream(bytes));
+        Assert.Equal(["T-XLS-1 ENE-JUN", "T-XLS-1 JUL-DIC", "INSUMOS", "INVENTARIO"], libro.Worksheets.Select(w => w.Name));
+
+        var mes = Insst.Api.Services.EstadosHallazgo.HoyLima().Month;
+        var hoja = libro.Worksheet(mes <= 6 ? 1 : 2);
+        var fila = 11 + 4 * ((mes - 1) % 6);
+        Assert.Equal("T-XLS-1", hoja.Cell("H6").GetString());
+        Assert.Equal("X", hoja.Cell("G6").GetString());
+        Assert.Equal("ALCOHOL", hoja.Cell("D9").GetString());
+        Assert.Equal(3, hoja.Cell(fila, 4 + gasas).GetValue<int>());
+        Assert.Equal("31/05/2030", hoja.Cell(fila + 1, 4 + gasas).GetString());
+        Assert.Equal("Bruno", hoja.Cell(fila + 2, 4).GetString());
+        Assert.Contains(hoja.Column(mes <= 6 ? 15 : 16).CellsUsed(), c => c.GetString() == "NO\n=1+1" && !c.HasFormula);
+        Assert.Equal(2, hoja.Pictures.Count); // logo y firma
+        // El logo conserva el recorte de la plantilla en las dos hojas.
+        using (var doc = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(new MemoryStream(bytes), false))
+            Assert.Equal(2, doc.WorkbookPart!.WorksheetParts.Where(w => w.DrawingsPart is not null)
+                .Sum(w => w.DrawingsPart!.WorksheetDrawing!.Descendants<DocumentFormat.OpenXml.Drawing.SourceRectangle>().Count(r => r.Left != null)));
+
+        using var fijos = await Descargar("botiquin-inspecciones/excel?tipo=fijo&anio=2026&semestre=2", bruno);
+        Assert.Equal(HttpStatusCode.OK, fijos.StatusCode);
+        Guardar("fijos.xlsx", await fijos.Content.ReadAsByteArrayAsync());
+        using var ana = await Descargar("botiquin-inspecciones/excel?tipo=fijo", await Login(BaseDePruebaFixture.EmailActivo));
+        Assert.Equal(HttpStatusCode.Forbidden, ana.StatusCode);
+    }
+
+    [Fact]
+    public async Task El_excel_agrega_columnas_si_hay_mas_insumos_que_en_el_formato()
+    {
+        var bruno = await Login(EmailBruno);
+        var nuevos = new List<long>();
+        foreach (var nombre in new[] { "Extra uno", "Extra dos" })
+        {
+            var (_, j) = await Enviar(HttpMethod.Post, "botiquin-insumos", bruno, new { tipo = "portatil", nombre, minimo = 1, unidad = "und." });
+            nuevos.Add(j.GetProperty("data").GetProperty("id").GetInt64());
+        }
+        try
+        {
+            using var res = await Descargar("botiquin-inspecciones/excel?tipo=portatil&semestre=2", bruno);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            var bytes = await res.Content.ReadAsByteArrayAsync();
+            Guardar("columnas.xlsx", bytes);
+            using var libro = new ClosedXML.Excel.XLWorkbook(new MemoryStream(bytes));
+            var titulos = libro.Worksheet(1).Row(9).CellsUsed().Select(c => c.GetString()).ToList();
+            Assert.Contains("EXTRA UNO", titulos);
+            Assert.Contains("EXTRA DOS", titulos);
+            Assert.StartsWith("¿ES CONFORME?", titulos[^1]);
+        }
+        finally
+        {
+            foreach (var id in nuevos) await Enviar(HttpMethod.Delete, $"botiquin-insumos/{id}", bruno);
+        }
+    }
+
+    /// <summary>Para revisar a ojo el resultado: INSST_GUARDAR_EXCEL=carpeta.</summary>
+    private static void Guardar(string nombre, byte[] bytes)
+    {
+        if (Environment.GetEnvironmentVariable("INSST_GUARDAR_EXCEL") is { Length: > 0 } carpeta)
+            File.WriteAllBytes(Path.Combine(carpeta, nombre), bytes);
+    }
 }

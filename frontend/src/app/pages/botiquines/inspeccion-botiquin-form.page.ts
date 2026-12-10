@@ -1,4 +1,4 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, ElementRef, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { AlertController, LoadingController, ToastController } from '@ionic/angular/standalone';
@@ -8,18 +8,21 @@ import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { v4 as uuidv4 } from 'uuid';
 import { addIcons } from 'ionicons';
 import {
-  addOutline, arrowBackOutline, cameraOutline, checkmarkDoneOutline, imagesOutline, removeOutline, saveOutline,
+  addOutline, arrowBackOutline, cameraOutline, checkmarkDoneOutline, helpCircleOutline, imagesOutline,
+  removeOutline, saveOutline,
 } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ImageService } from '../../services/image.service';
 import { NetworkService } from '../../services/network.service';
+import { RecorridoService } from '../../services/recorrido.service';
 import { SignaturePadComponent } from '../../components/signature-pad/signature-pad.component';
 import { FirmaGuardadaComponent } from '../../components/firma-guardada/firma-guardada.component';
 import {
   Botiquin, BotiquinInsumo, estadoInsumo, EstadoInsumo, hoyLima, mensajeDeError, MESES, mesActualLima,
   TEXTO_ESTADO, textoMinimo, TIPOS_BOTIQUIN,
 } from './botiquin.model';
+import { RECORRIDO_INSPECCION } from './recorridos';
 
 interface Conteo {
   insumo: BotiquinInsumo;
@@ -67,9 +70,12 @@ export class InspeccionBotiquinFormPage implements OnInit {
     private toastCtrl: ToastController,
     private alertCtrl: AlertController,
     private loadingCtrl: LoadingController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
     addIcons({
-      addOutline, arrowBackOutline, cameraOutline, checkmarkDoneOutline, imagesOutline, removeOutline, saveOutline,
+      addOutline, arrowBackOutline, cameraOutline, checkmarkDoneOutline, helpCircleOutline, imagesOutline,
+      removeOutline, saveOutline,
     });
   }
 
@@ -91,12 +97,17 @@ export class InspeccionBotiquinFormPage implements OnInit {
       this.yaInspeccionado = !!u && u.anio === actual.anio && u.mes === actual.mes;
       const ins = await this.api.get<any>(`botiquin-insumos?tipo=${this.botiquin.tipo}&solo_activos=1`);
       this.conteos = (ins?.data ?? []).map((insumo: BotiquinInsumo) => ({ insumo, cantidad: null, vence: null }));
+      if (!this.yaInspeccionado) this.recorrido.ofrecer('botiquines-inspeccion', this.host.nativeElement, RECORRIDO_INSPECCION);
     } catch (e: any) {
       this.toast(e?.message || 'No se pudo cargar el botiquín', 'danger');
       this.volver();
     } finally {
       this.cargando = false;
     }
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-inspeccion', this.host.nativeElement, RECORRIDO_INSPECCION);
   }
 
   estado(c: Conteo): EstadoInsumo {
@@ -179,13 +190,14 @@ export class InspeccionBotiquinFormPage implements OnInit {
       return;
     }
     const resumen = this.conforme
-      ? 'El botiquín queda <strong>conforme</strong>.'
-      : 'El botiquín queda <strong>no conforme</strong>' +
-        (this.problemas.vencidos.length ? `<br>Vencidos: ${this.nombres(this.problemas.vencidos)}` : '') +
-        (this.problemas.faltan.length ? `<br>Bajo el mínimo: ${this.nombres(this.problemas.faltan)}` : '');
+      ? 'El botiquín queda conforme.'
+      : 'El botiquín queda no conforme.' +
+        (this.problemas.vencidos.length ? `\nVencidos: ${this.nombres(this.problemas.vencidos)}` : '') +
+        (this.problemas.faltan.length ? `\nBajo el mínimo: ${this.nombres(this.problemas.faltan)}` : '');
     const alerta = await this.alertCtrl.create({
       header: `Registrar inspección de ${this.mes.toLowerCase()}`,
-      message: `${resumen}<br><br>Una vez registrada no se puede editar.`,
+      cssClass: 'alerta-detalle',
+      message: `${resumen}\n\nUna vez registrada no se puede editar.`,
       buttons: [
         { text: 'Revisar', role: 'cancel' },
         { text: 'Registrar', role: 'confirm' },

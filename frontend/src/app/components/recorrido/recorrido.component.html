@@ -1,0 +1,19 @@
+<div class="velo" [class.velo--total]="!foco"></div>
+<div class="foco" *ngIf="foco" [style.top.px]="foco.top" [style.left.px]="foco.left"
+  [style.width.px]="foco.width" [style.height.px]="foco.height"></div>
+
+<div #tarjeta class="tarjeta" role="dialog" aria-modal="true" aria-labelledby="recorrido-titulo"
+  aria-describedby="recorrido-texto" [class.tarjeta--lista]="listo" [style.top.px]="posicion.top"
+  [style.left.px]="posicion.left">
+  <p class="avance" *ngIf="!ofrecer">Paso {{ indice + 1 }} de {{ pasos.length }}</p>
+  <h2 id="recorrido-titulo">{{ ofrecer ? '¿Te mostramos cómo funciona?' : paso.titulo }}</h2>
+  <p id="recorrido-texto" class="texto" aria-live="polite">{{ ofrecer
+    ? 'Es un recorrido corto. Después puedes verlo cuando quieras con el «?» de arriba.' : paso.texto }}</p>
+  <div class="botones">
+    <button type="button" class="salir" (click)="cerrar.emit()">{{ ofrecer ? 'Ahora no' : 'Salir' }}</button>
+    <button type="button" class="anterior" *ngIf="!ofrecer && indice > 0" (click)="mover(-1)">Anterior</button>
+    <button type="button" class="principal" #principal (click)="ofrecer ? empezar() : mover(1)">
+      {{ ofrecer ? 'Ver' : ultimo ? 'Listo' : 'Siguiente' }}
+    </button>
+  </div>
+</div>

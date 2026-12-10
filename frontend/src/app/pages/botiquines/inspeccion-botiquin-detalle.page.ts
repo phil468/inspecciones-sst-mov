@@ -4,8 +4,9 @@ import { IonicModule } from '@ionic/angular';
 import { ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, locationOutline } from 'ionicons/icons';
+import { arrowBackOutline, downloadOutline, locationOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
 import { DescargaArchivoService } from '../../services/descarga-archivo.service';
 import { fechaHoraLima, MESES, ResumenInspeccionBotiquin, TIPOS_BOTIQUIN } from './botiquin.model';
 
@@ -39,6 +40,7 @@ export class InspeccionBotiquinDetallePage implements OnInit, OnDestroy {
   longitud: number | null = null;
   fotoUrl: string | null = null;
   cargando = true;
+  descargando = false;
   readonly meses = MESES;
   readonly tipos = TIPOS_BOTIQUIN;
   readonly fechaHora = fechaHoraLima;
@@ -47,10 +49,11 @@ export class InspeccionBotiquinDetallePage implements OnInit, OnDestroy {
     private route: ActivatedRoute,
     private router: Router,
     private api: ApiService,
+    private auth: AuthService,
     private descargas: DescargaArchivoService,
     private toastCtrl: ToastController,
   ) {
-    addIcons({ arrowBackOutline, locationOutline });
+    addIcons({ arrowBackOutline, downloadOutline, locationOutline });
   }
 
   async ngOnInit() {
@@ -73,6 +76,25 @@ export class InspeccionBotiquinDetallePage implements OnInit, OnDestroy {
       this.volver();
     } finally {
       this.cargando = false;
+    }
+  }
+
+  get puedeDescargar(): boolean {
+    return ['botiquines.view', 'botiquines.inspeccionar', 'botiquines.validar'].some((p) => this.auth.hasPermission(p));
+  }
+
+  /** Formato SIG-FR-055 del botiquín, con todo el año. */
+  async excel() {
+    const r = this.resumen;
+    if (!r || this.descargando) return;
+    this.descargando = true;
+    try {
+      await this.descargas.descargar(`botiquin-inspecciones/excel?botiquinId=${r.botiquin_id}&anio=${r.anio}`, `SIG-FR-055_${r.codigo}.xlsx`);
+    } catch (e: any) {
+      const t = await this.toastCtrl.create({ message: e?.message || 'No se pudo generar el Excel', duration: 3000, color: 'danger' });
+      await t.present();
+    } finally {
+      this.descargando = false;
     }
   }
 

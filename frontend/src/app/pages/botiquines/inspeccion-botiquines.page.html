@@ -4,27 +4,34 @@
       <ion-back-button defaultHref="/home" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Botiquines</ion-title>
-    <ion-buttons slot="end" *ngIf="acceso.acceso?.puede_habilitar">
-      <ion-button (click)="habilitaciones()" title="Habilitar personal" aria-label="Habilitar personal para inspeccionar">
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="excel" *ngIf="puedeDescargar" (click)="elegirExcel()" title="Descargar Excel SIG-FR-055"
+        aria-label="Descargar el Excel SIG-FR-055">
+        <ion-icon slot="icon-only" name="download-outline"></ion-icon>
+      </ion-button>
+      <ion-button data-ayuda="habilitar" *ngIf="acceso.acceso?.puede_habilitar" (click)="habilitaciones()" title="Habilitar personal" aria-label="Habilitar personal para inspeccionar">
         <ion-icon slot="icon-only" name="person-add-outline"></ion-icon>
+      </ion-button>
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
     <ion-segment [(ngModel)]="vista" aria-label="Vista">
-      <ion-segment-button value="pendientes">
+      <ion-segment-button value="pendientes" data-ayuda="pendientes">
         <ion-label>Pendientes ({{ totalPendientes }})</ion-label>
       </ion-segment-button>
-      <ion-segment-button value="inspeccionados">
+      <ion-segment-button value="inspeccionados" data-ayuda="inspeccionados">
         <ion-label>Inspeccionados</ion-label>
       </ion-segment-button>
-      <ion-segment-button value="usos" *ngIf="puedeVerUsos">
+      <ion-segment-button value="usos" data-ayuda="usos" *ngIf="puedeVerUsos">
         <ion-label>Usos{{ usosPendientes ? ' (' + usosPendientes + ')' : '' }}</ion-label>
       </ion-segment-button>
     </ion-segment>
   </ion-toolbar>
   <ion-toolbar color="primary">
-    <ion-searchbar [(ngModel)]="busqueda" debounce="200" placeholder="Buscar por código, sede o placa"></ion-searchbar>
+    <ion-searchbar data-ayuda="buscar" [(ngModel)]="busqueda" debounce="200" placeholder="Buscar por código, sede o placa"></ion-searchbar>
   </ion-toolbar>
   <ion-toolbar class="barra-filtros" *ngIf="vista === 'inspeccionados'">
     <div class="filtros">
@@ -69,7 +76,7 @@
       <ion-list-header>
         <ion-label>Inspección de {{ nombreMes.toLowerCase() }}</ion-label>
       </ion-list-header>
-      <ion-item *ngFor="let b of pendientes" button detail (click)="inspeccionar(b)">
+      <ion-item *ngFor="let b of pendientes" [attr.data-ayuda]="puedeInspeccionar ? 'botiquin' : null" button detail (click)="inspeccionar(b)">
         <ion-label class="ion-text-wrap">
           <h2>{{ b.codigo }}</h2>
           <p>{{ tipos[b.tipo] }}<span *ngIf="b.descripcion"> · {{ b.descripcion }}</span></p>

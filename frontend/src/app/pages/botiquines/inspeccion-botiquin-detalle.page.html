@@ -6,6 +6,12 @@
       </ion-button>
     </ion-buttons>
     <ion-title>Inspección de botiquín</ion-title>
+    <ion-buttons slot="end" *ngIf="resumen && puedeDescargar">
+      <ion-button (click)="excel()" [disabled]="descargando" title="Excel SIG-FR-055 de este botiquín"
+        aria-label="Descargar el Excel SIG-FR-055 de este botiquín">
+        <ion-icon slot="icon-only" name="download-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
   <ion-toolbar *ngIf="resumen" class="cabecera">
     <div class="cabecera__texto">

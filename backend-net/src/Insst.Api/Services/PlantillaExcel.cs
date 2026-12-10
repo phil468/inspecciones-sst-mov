@@ -194,7 +194,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
 
         // 5) Imágenes al final, ya en su fila definitiva.
         foreach (var imagen in imagenes)
-            await InsertarAsync(hoja, imagen, i.Id, ct);
+            await InsertarImagenAsync(hoja, imagen.Rango, imagen.Valor, fotos, log, $"inspección {i.Id}", ct);
 
         using var salida = new MemoryStream();
         libro.SaveAs(salida);
@@ -302,18 +302,20 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         rango.Style.Alignment.WrapText = true;
     }
 
-    private async Task InsertarAsync(IXLWorksheet hoja, Imagen imagen, long inspeccionId, CancellationToken ct)
+    /// <summary>Inserta la imagen (ruta o data URL) centrada y a escala en el rango. Si no se puede, se omite.</summary>
+    internal static async Task InsertarImagenAsync(IXLWorksheet hoja, string celdas, string? valor, FotoStorage fotos, ILogger log,
+        string origen, CancellationToken ct)
     {
-        var bytes = await fotos.LeerImagenAsync(imagen.Valor, ct);
+        var bytes = await fotos.LeerImagenAsync(valor, ct);
         if (bytes is null)
         {
-            if (!string.IsNullOrWhiteSpace(imagen.Valor))
-                log.LogWarning("Plantilla {Id}: imagen no disponible para {Rango}", inspeccionId, imagen.Rango);
+            if (!string.IsNullOrWhiteSpace(valor))
+                log.LogWarning("Plantilla {Id}: imagen no disponible para {Rango}", origen, celdas);
             return;
         }
         try
         {
-            var rango = hoja.Range(imagen.Rango);
+            var rango = hoja.Range(celdas);
             var ancho = rango.Columns().Sum(c => AnchoEnPixeles(c.WorksheetColumn().Width)) - 2 * Margen;
             var alto = rango.Rows().Sum(f => f.WorksheetRow().Height) * 96 / 72 - 2 * Margen;
             using var flujo = new MemoryStream(bytes);
@@ -331,7 +333,7 @@ public class PlantillaExcel(AppDbContext db, FotoStorage fotos, ILogger<Plantill
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
         {
             // Por ejemplo WebP, que Excel no admite.
-            log.LogWarning("Plantilla {Id}: no se pudo insertar la imagen de {Rango}: {Error}", inspeccionId, imagen.Rango, e.Message);
+            log.LogWarning("Plantilla {Id}: no se pudo insertar la imagen de {Rango}: {Error}", origen, celdas, e.Message);
         }
     }
 

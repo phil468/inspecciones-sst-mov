@@ -4,9 +4,14 @@
       <ion-back-button defaultHref="/botiquines" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Insumos y mínimos</ion-title>
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
-    <ion-segment [(ngModel)]="tipo" (ionChange)="filtrar()" aria-label="Tipo de botiquín">
+    <ion-segment data-ayuda="tipo" [(ngModel)]="tipo" (ionChange)="filtrar()" aria-label="Tipo de botiquín">
       <ion-segment-button value="fijo"><ion-label>Fijo</ion-label></ion-segment-button>
       <ion-segment-button value="portatil"><ion-label>Portátil</ion-label></ion-segment-button>
     </ion-segment>
@@ -36,7 +41,7 @@
   </div>
 
   <ion-list class="lista-catalogo" *ngIf="filtrados.length > 0">
-    <ion-item *ngFor="let i of filtrados" button detail (click)="abrir(i)" [class.fila-inactiva]="!i.activo">
+    <ion-item *ngFor="let i of filtrados" data-ayuda="insumo" button detail (click)="abrir(i)" [class.fila-inactiva]="!i.activo">
       <ion-label class="ion-text-wrap">
         <h2>{{ i.nombre }}</h2>
         <p>Mínimo: {{ textoMinimo(i) }}</p>
@@ -54,7 +59,7 @@
   </app-lista-vacia>
 
   <ion-fab slot="fixed" vertical="bottom" horizontal="end" *ngIf="puede('botiquines.create')">
-    <ion-fab-button (click)="nuevo()" aria-label="Nuevo insumo">
+    <ion-fab-button data-ayuda="nuevo" (click)="nuevo()" aria-label="Nuevo insumo">
       <ion-icon name="add"></ion-icon>
     </ion-fab-button>
   </ion-fab>

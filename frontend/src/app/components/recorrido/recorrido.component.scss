@@ -1,0 +1,85 @@
+// Por encima de los avisos de Ionic (20000 en adelante).
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 30000;
+}
+
+.velo {
+  position: absolute;
+  inset: 0;
+
+  &--total { background: rgba(0, 0, 0, 0.65); }
+}
+
+.foco {
+  position: absolute;
+  border: 2px solid var(--ion-color-secondary);
+  border-radius: 10px;
+  // La sombra oscurece todo menos el elemento resaltado.
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.tarjeta {
+  position: absolute;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--ion-color-medium);
+  border-radius: 12px;
+  background: var(--ion-background-color, #fff);
+  color: var(--ion-text-color, #11182a);
+  visibility: hidden;
+
+  &--lista { visibility: visible; }
+
+  h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+
+.avance {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--ion-color-medium);
+}
+
+.texto {
+  margin: 0 0 14px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.botones {
+  display: flex;
+  gap: 8px;
+
+  button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 15px;
+    background: transparent;
+    color: var(--ion-text-color, #11182a);
+    cursor: pointer;
+
+    &:focus-visible { outline: 2px solid var(--ion-color-primary); outline-offset: 2px; }
+  }
+
+  .salir {
+    margin-right: auto;
+    padding-left: 0;
+  }
+
+  .principal {
+    font-weight: 600;
+    background: var(--ion-color-secondary);
+    color: var(--ion-color-secondary-contrast);
+  }
+}

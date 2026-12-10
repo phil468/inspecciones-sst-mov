@@ -6,27 +6,32 @@
       </ion-button>
     </ion-buttons>
     <ion-title>{{ soloLectura ? 'Botiquín' : esEdicion ? 'Editar botiquín' : 'Nuevo botiquín' }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
   <form [formGroup]="form" (ngSubmit)="guardar()">
     <ion-list>
-      <ion-item>
+      <ion-item data-ayuda="tipo">
         <ion-segment formControlName="tipo" aria-label="Tipo de botiquín">
           <ion-segment-button value="fijo"><ion-label>Fijo</ion-label></ion-segment-button>
           <ion-segment-button value="portatil"><ion-label>Portátil (vehículo)</ion-label></ion-segment-button>
         </ion-segment>
       </ion-item>
 
-      <ion-item>
+      <ion-item data-ayuda="codigo">
         <ion-input label="Código" labelPlacement="floating" formControlName="codigo" maxlength="30"
           [placeholder]="esPortatil ? 'Ej.: BTMV2614' : 'Ej.: BOT-0005'"
           helperText="Va impreso en el QR" errorText="Indica el código"></ion-input>
       </ion-item>
 
       <ng-container *ngIf="!esPortatil">
-        <ion-item>
+        <ion-item data-ayuda="sede">
           <ion-select label="Sede" labelPlacement="floating" formControlName="fundo_id" interface="popover"
             placeholder="Selecciona la sede">
             <ion-select-option *ngFor="let s of sedes" [value]="s.id">{{ s.nombre }}</ion-select-option>
@@ -39,7 +44,7 @@
       </ng-container>
 
       <ng-container *ngIf="esPortatil">
-        <ion-item>
+        <ion-item data-ayuda="placa">
           <ion-input label="Placa" labelPlacement="floating" formControlName="placa" maxlength="20"
             placeholder="Ej.: ANQ-880" errorText="Indica la placa"></ion-input>
         </ion-item>
@@ -58,7 +63,7 @@
           maxlength="500" [autoGrow]="true"></ion-textarea>
       </ion-item>
 
-      <ion-item>
+      <ion-item data-ayuda="activo">
         <ion-toggle formControlName="activo">Activo</ion-toggle>
       </ion-item>
     </ion-list>
@@ -78,7 +83,7 @@
       <img *ngIf="qrUrl" [src]="qrUrl" [alt]="'QR del botiquín ' + botiquin.codigo" />
       <p class="qr__codigo">{{ botiquin.codigo }}</p>
       <p class="qr__url">{{ botiquin.url_qr }}</p>
-      <div class="qr__acciones">
+      <div class="qr__acciones" data-ayuda="etiqueta">
         <ion-button fill="outline" (click)="descargarQr()">
           <ion-icon slot="start" name="download-outline"></ion-icon>
           Descargar QR
@@ -91,7 +96,7 @@
     </section>
 
     <div class="button-container">
-      <ion-button *ngIf="!soloLectura" expand="block" type="submit">
+      <ion-button data-ayuda="guardar" *ngIf="!soloLectura" expand="block" type="submit">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ esEdicion ? 'Actualizar' : 'Guardar' }}
       </ion-button>

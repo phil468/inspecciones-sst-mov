@@ -46,6 +46,7 @@ builder.Services.AddSingleton<LimiteLogin>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<Insst.Api.Services.FotoStorage>();
 builder.Services.AddScoped<Insst.Api.Services.PlantillaExcel>();
+builder.Services.AddScoped<Insst.Api.Services.ExcelBotiquines>();
 // Avisos: el notificador encola los correos en notification_logs y ColaCorreos los envía.
 builder.Services.Configure<OpcionesCorreo>(builder.Configuration.GetSection(OpcionesCorreo.Seccion));
 builder.Services.Configure<OpcionesNotificaciones>(builder.Configuration.GetSection(OpcionesNotificaciones.Seccion));

@@ -1,16 +1,18 @@
-import { Component, OnDestroy, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { ToastController, LoadingController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, downloadOutline, printOutline, saveOutline } from 'ionicons/icons';
+import { arrowBackOutline, downloadOutline, helpCircleOutline, printOutline, saveOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { RecorridoService } from '../../services/recorrido.service';
 import { DescargaArchivoService } from '../../services/descarga-archivo.service';
 import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
 import { Botiquin, mensajeDeError, MESES } from './botiquin.model';
+import { RECORRIDO_FICHA_BOTIQUIN } from './recorridos';
 
 /**
  * Ficha de un botiquín. Fijo: sede y ubicación. Portátil: placa, tipo de vehículo y marca.
@@ -43,8 +45,14 @@ export class BotiquinFormPage implements OnInit, OnDestroy {
     private descargas: DescargaArchivoService,
     private toastCtrl: ToastController,
     private loadingCtrl: LoadingController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ arrowBackOutline, downloadOutline, printOutline, saveOutline });
+    addIcons({ arrowBackOutline, downloadOutline, helpCircleOutline, printOutline, saveOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-ficha', this.host.nativeElement, RECORRIDO_FICHA_BOTIQUIN);
   }
 
   get esEdicion(): boolean {

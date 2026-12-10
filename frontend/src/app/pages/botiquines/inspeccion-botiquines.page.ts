@@ -1,15 +1,17 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
-import { ToastController } from '@ionic/angular/standalone';
+import { ActionSheetController, LoadingController, ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { addIcons } from 'ionicons';
-import { checkmarkCircleOutline, medkitOutline, personAddOutline } from 'ionicons/icons';
+import { checkmarkCircleOutline, downloadOutline, helpCircleOutline, medkitOutline, personAddOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { BotiquinAccesoService } from '../../services/botiquin-acceso.service';
+import { DescargaArchivoService } from '../../services/descarga-archivo.service';
 import { NetworkService } from '../../services/network.service';
+import { RecorridoService } from '../../services/recorrido.service';
 import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
 import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
 import { normalizar } from '../../components/lista-catalogo/filtro-catalogo';
@@ -17,6 +19,7 @@ import {
   Botiquin, ESTADOS_USO, EstadoUso, fechaCorta, fechaHoraLima, MESES, mesActualLima, ResumenInspeccionBotiquin,
   TIPOS_BOTIQUIN, UsoBotiquin,
 } from './botiquin.model';
+import { RECORRIDO_LISTA } from './recorridos';
 
 /**
  * Inspección mensual de botiquines: los pendientes del mes (la fila abre la inspección) y las
@@ -55,8 +58,13 @@ export class InspeccionBotiquinesPage {
     readonly acceso: BotiquinAccesoService,
     private network: NetworkService,
     private toastCtrl: ToastController,
+    private hojas: ActionSheetController,
+    private loadingCtrl: LoadingController,
+    private descargas: DescargaArchivoService,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ checkmarkCircleOutline, medkitOutline, personAddOutline });
+    addIcons({ checkmarkCircleOutline, downloadOutline, helpCircleOutline, medkitOutline, personAddOutline });
     for (let i = 0; i < 12; i++) {
       const f = new Date(Date.UTC(this.actual.anio, this.actual.mes - 1 - i, 1));
       const anio = f.getUTCFullYear();
@@ -81,6 +89,40 @@ export class InspeccionBotiquinesPage {
 
   get puedeVerUsos(): boolean {
     return this.auth.hasPermission('botiquines.validar') || this.auth.hasPermission('botiquines.view');
+  }
+
+  get puedeDescargar(): boolean {
+    return ['botiquines.view', 'botiquines.inspeccionar', 'botiquines.validar'].some((p) => this.auth.hasPermission(p));
+  }
+
+  /** Excel SIG-FR-055 del semestre actual o del anterior. */
+  async elegirExcel() {
+    const semestre = this.actual.mes <= 6 ? 1 : 2;
+    const anterior = semestre === 2 ? { anio: this.actual.anio, semestre: 1 } : { anio: this.actual.anio - 1, semestre: 2 };
+    const opcion = (tipo: 'fijo' | 'portatil', p: { anio: number; semestre: number }) => ({
+      text: `${tipo === 'fijo' ? 'Fijos' : 'Movilidades'} · ${p.semestre === 1 ? 'enero–junio' : 'julio–diciembre'} ${p.anio}`,
+      handler: () => void this.bajarExcel(`tipo=${tipo}&anio=${p.anio}&semestre=${p.semestre}`),
+    });
+    const actual = { anio: this.actual.anio, semestre };
+    const buttons = [opcion('fijo', actual), opcion('portatil', actual), opcion('fijo', anterior), opcion('portatil', anterior)];
+    const hoja = await this.hojas.create({
+      header: 'Descargar Excel SIG-FR-055',
+      cssClass: 'hoja-acciones',
+      buttons: [...buttons, { text: 'Cancelar', role: 'cancel' }],
+    });
+    await hoja.present();
+  }
+
+  private async bajarExcel(consulta: string) {
+    const cargando = await this.loadingCtrl.create({ message: 'Generando el Excel...' });
+    await cargando.present();
+    try {
+      await this.descargas.descargar(`botiquin-inspecciones/excel?${consulta}`, 'SIG-FR-055.xlsx');
+    } catch (e: any) {
+      this.toast(e?.message || 'No se pudo generar el Excel', 'danger');
+    } finally {
+      await cargando.dismiss();
+    }
   }
 
   async cargarUsos() {
@@ -111,8 +153,14 @@ export class InspeccionBotiquinesPage {
   }
 
   async ionViewWillEnter() {
-    void this.acceso.refrescar();
+    const acceso = this.acceso.refrescar();
     await this.cargar();
+    await acceso;
+    this.recorrido.ofrecer('botiquines-lista', this.host.nativeElement, RECORRIDO_LISTA);
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-lista', this.host.nativeElement, RECORRIDO_LISTA);
   }
 
   async recargar(ev: any) {

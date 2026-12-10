@@ -1,15 +1,17 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, ElementRef, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { ToastController, LoadingController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, saveOutline } from 'ionicons/icons';
+import { arrowBackOutline, helpCircleOutline, saveOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { RecorridoService } from '../../services/recorrido.service';
 import { BotonEliminarComponent } from '../../components/lista-catalogo/boton-eliminar.component';
 import { mensajeDeError, textoMinimo, TIPOS_BOTIQUIN } from './botiquin.model';
+import { RECORRIDO_FICHA_INSUMO } from './recorridos';
 
 /**
  * Ficha de un insumo. Cambiar el mínimo afecta a las inspecciones nuevas; las ya registradas
@@ -38,8 +40,14 @@ export class InsumoFormPage implements OnInit {
     private auth: AuthService,
     private toastCtrl: ToastController,
     private loadingCtrl: LoadingController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ arrowBackOutline, saveOutline });
+    addIcons({ arrowBackOutline, helpCircleOutline, saveOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-insumo', this.host.nativeElement, RECORRIDO_FICHA_INSUMO);
   }
 
   get esEdicion(): boolean {

@@ -6,6 +6,11 @@
       </ion-button>
     </ion-buttons>
     <ion-title>{{ soloLectura ? 'Insumo' : esEdicion ? 'Editar insumo' : 'Nuevo insumo' }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
@@ -22,11 +27,11 @@
         <ion-input label="Insumo" labelPlacement="floating" formControlName="nombre" maxlength="150"
           placeholder="Ej.: Gasas esterilizadas" errorText="Indica el nombre"></ion-input>
       </ion-item>
-      <ion-item>
+      <ion-item data-ayuda="minimo">
         <ion-input label="Cantidad mínima" labelPlacement="floating" type="number" inputmode="numeric" min="0"
           step="1" formControlName="minimo" errorText="Entre 0 y 10000"></ion-input>
       </ion-item>
-      <ion-item>
+      <ion-item data-ayuda="unidad">
         <ion-input label="Unidad" labelPlacement="floating" formControlName="unidad" maxlength="20"
           placeholder="und., pqts., par" errorText="Indica la unidad"></ion-input>
       </ion-item>
@@ -35,19 +40,19 @@
           maxlength="100" placeholder="Ej.: 10 cm x 10 cm, 120 ml"
           [helperText]="vistaPrevia ? 'En el formato: ' + vistaPrevia : ''"></ion-input>
       </ion-item>
-      <ion-item>
+      <ion-item data-ayuda="vencimiento">
         <ion-toggle formControlName="controla_vencimiento">
           Se anota fecha de vencimiento
           <p class="ion-text-wrap"><ion-text color="medium"><small>Desactívalo para lo que no vence, como la tijera o la pinza.</small></ion-text></p>
         </ion-toggle>
       </ion-item>
-      <ion-item>
+      <ion-item data-ayuda="activo">
         <ion-toggle formControlName="activo">Activo</ion-toggle>
       </ion-item>
     </ion-list>
 
     <div class="button-container">
-      <ion-button *ngIf="!soloLectura" expand="block" type="submit">
+      <ion-button data-ayuda="guardar" *ngIf="!soloLectura" expand="block" type="submit">
         <ion-icon slot="start" name="save-outline"></ion-icon>
         {{ esEdicion ? 'Actualizar' : 'Guardar' }}
       </ion-button>

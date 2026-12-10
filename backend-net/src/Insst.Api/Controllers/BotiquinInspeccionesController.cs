@@ -49,6 +49,27 @@ public class BotiquinInspeccionesController(AppDbContext db, FotoStorage fotos, 
         return Ok(new { success = true, data = lista.Select(i => Resumen(i)) });
     }
 
+    /// <summary>
+    /// Formato SIG-FR-055 en Excel: tipo (fijo o portatil) o botiquinId, anio (por defecto el actual) y
+    /// semestre (1 o 2; sin él, los dos).
+    /// </summary>
+    [HttpGet("excel")]
+    [RequierePermiso("botiquines.view", Inspeccionar, "botiquines.validar")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(InspeccionesController.LimitePlantilla)]
+    public async Task<IActionResult> Excel([FromQuery] string? tipo, [FromQuery] long? botiquinId, [FromQuery] int? anio,
+        [FromQuery] int? semestre, [FromServices] ExcelBotiquines excel, CancellationToken ct)
+    {
+        if (botiquinId is { } b) tipo = await db.Botiquines.Where(x => x.Id == b).Select(x => x.Tipo).FirstOrDefaultAsync(ct);
+        else if (tipo is null || !ValoresBotiquin.Tipos.Contains(tipo))
+            return UnprocessableEntity(new { success = false, message = "El tipo debe ser fijo o portatil." });
+        if (semestre is not (null or 1 or 2) || anio is < 2020 or > 2100)
+            return UnprocessableEntity(new { success = false, message = "El año o el semestre no son válidos." });
+        var archivo = tipo is null ? null
+            : await excel.GenerarAsync(tipo, anio ?? EstadosHallazgo.HoyLima(Reloj).Year, semestre, botiquinId, ct);
+        if (archivo is null) return NotFound(new { success = false, message = "No hay botiquines para el reporte" });
+        return File(archivo.Value.Contenido, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", archivo.Value.Nombre);
+    }
+
     [HttpGet("{id:long}")]
     [RequiereBotiquin("botiquines.view", Inspeccionar, "botiquines.validar")]
     public async Task<IActionResult> Detalle(long id, CancellationToken ct)
