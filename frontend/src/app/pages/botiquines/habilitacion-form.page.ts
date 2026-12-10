@@ -8,6 +8,8 @@ import { peopleOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
 import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
+import { CampoMultipleComponent } from '../../components/campo-multiple/campo-multiple.component';
+import { OpcionBuscable } from '../../components/campo-buscable/campo-buscable.component';
 import { Botiquin, hoyLima, mensajeDeError } from './botiquin.model';
 
 interface PersonaBuscada {
@@ -23,7 +25,7 @@ interface PersonaBuscada {
   templateUrl: './habilitacion-form.page.html',
   standalone: true,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
+  imports: [IonicModule, CommonModule, FormsModule, CampoMultipleComponent, ListaVaciaComponent, AvisoSinConexionComponent],
 })
 export class HabilitacionFormPage implements OnInit {
   busqueda = '';
@@ -31,7 +33,7 @@ export class HabilitacionFormPage implements OnInit {
   buscado = false;
   personas: PersonaBuscada[] = [];
   persona: PersonaBuscada | null = null;
-  botiquines: Botiquin[] = [];
+  opciones: OpcionBuscable[] = [];
   todos = true;
   elegidos: number[] = [];
   guardando = false;
@@ -50,7 +52,7 @@ export class HabilitacionFormPage implements OnInit {
   async ngOnInit() {
     try {
       const r = await this.api.get<any>('botiquines?solo_activos=1');
-      this.botiquines = r?.data ?? [];
+      this.opciones = (r?.data ?? []).map((b: Botiquin) => ({ valor: b.id, texto: `${b.codigo} · ${b.descripcion}` }));
     } catch (e: any) {
       this.toast(e?.message || 'No se pudieron cargar los botiquines', 'danger');
     }

@@ -36,6 +36,12 @@ import SignaturePad from 'signature_pad';
         border-radius: 8px;
         overflow: hidden;
         background: #fff;
+        /* Siempre es blanca: sus botones usan los colores del modo claro también en el oscuro. */
+        --ion-color-primary: #11182a;
+        --ion-color-primary-rgb: 17, 24, 42;
+        --ion-color-danger: #c9262f;
+        --ion-color-danger-rgb: 201, 38, 47;
+        --ion-color-light: #d7d8da;
       }
       .signature-canvas {
         width: 100%;

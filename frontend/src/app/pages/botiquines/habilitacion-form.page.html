@@ -47,12 +47,7 @@
       <ion-item>
         <ion-toggle [(ngModel)]="todos">Todos los botiquines</ion-toggle>
       </ion-item>
-      <ion-item *ngIf="!todos">
-        <ion-select label="Botiquines" labelPlacement="stacked" [(ngModel)]="elegidos" multiple="true"
-          placeholder="Elige uno o varios" okText="Aceptar" cancelText="Cancelar">
-          <ion-select-option *ngFor="let b of botiquines" [value]="b.id">{{ b.codigo }} · {{ b.descripcion }}</ion-select-option>
-        </ion-select>
-      </ion-item>
+      <app-campo-multiple *ngIf="!todos" label="Botiquines" [opciones]="opciones" [(ngModel)]="elegidos"></app-campo-multiple>
       <ion-item>
         <ion-input type="date" label="Habilitado hasta" labelPlacement="stacked" [(ngModel)]="hasta" [min]="hoy"
           [max]="finDeMes" helperText="Como máximo hasta fin de mes; ese día se desactiva solo."></ion-input>

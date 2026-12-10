@@ -134,6 +134,18 @@ builder.Services.AddRateLimiter(o =>
                 PermitLimit = builder.Configuration.GetValue("Notificaciones:LimitePorMinuto", 10),
                 Window = TimeSpan.FromMinutes(1),
             }));
+    // Formulario público de botiquines (QR), por IP y por minuto: consultar, comprobar el DNI y registrar.
+    void LimitePublico(string politica, string clave, int porMinuto) => o.AddPolicy(politica, http =>
+        System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+            _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue(clave, porMinuto),
+                Window = TimeSpan.FromMinutes(1),
+            }));
+    LimitePublico(Insst.Api.Controllers.BotiquinPublicoController.LimiteConsulta, "Botiquines:LimiteConsulta", 60);
+    LimitePublico(Insst.Api.Controllers.BotiquinPublicoController.LimiteDni, "Botiquines:LimiteDni", 10);
+    LimitePublico(Insst.Api.Controllers.BotiquinPublicoController.LimiteRegistro, "Botiquines:LimiteRegistro", 5);
 });
 
 builder.Services

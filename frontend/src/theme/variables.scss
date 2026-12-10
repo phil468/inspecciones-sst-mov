@@ -174,6 +174,8 @@ $dark-text: #e8ecf4;
       $step: $i * 50;
       $weight: $i * 5%;
       --ion-background-color-step-#{$step}: #{color.mix($dark-text, $dark-background, $weight)};
+      // Nombre anterior (Ionic 7), que aún usan algunas pantallas con un gris claro por defecto.
+      --ion-color-step-#{$step}: #{color.mix($dark-text, $dark-background, $weight)};
       --ion-text-color-step-#{$step}: #{color.mix($dark-background, $dark-text, $weight)};
     }
 
@@ -237,6 +239,29 @@ ion-fab-button.ion-color-primary {
   --ion-color-primary-contrast-rgb: var(--ion-color-secondary-contrast-rgb);
   --ion-color-primary-shade: var(--ion-color-secondary-shade);
   --ion-color-primary-tint: var(--ion-color-secondary-tint);
+}
+
+// Pestañas dentro de una barra azul: la no elegida usaba el color de texto normal (azul sobre azul).
+ion-toolbar.ion-color-primary ion-segment-button {
+  --color: rgba(255, 255, 255, 0.8);
+  --color-hover: #ffffff;
+  --color-checked: #ffffff;
+  --indicator-color: var(--ion-color-secondary);
+  --padding-start: 8px;
+  --padding-end: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 15px;
+
+  &:not(.segment-button-checked)::part(native) {
+    color: rgba(255, 255, 255, 0.8);
+  }
+}
+
+// El texto de ejemplo de los buscadores (60 %) no llegaba a 4.5:1.
+ion-searchbar.md,
+ion-searchbar.ios {
+  --placeholder-opacity: 0.75;
 }
 
 ion-header {

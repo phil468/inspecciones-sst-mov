@@ -127,6 +127,31 @@ export function fechaHoraLima(iso: string): string {
   }).format(f);
 }
 
+export type EstadoUso = 'pendiente' | 'validado' | 'rechazado';
+
+export const ESTADOS_USO: Record<EstadoUso, { texto: string; color: string }> = {
+  pendiente: { texto: 'Por validar', color: 'warning' },
+  validado: { texto: 'Validado', color: 'success' },
+  rechazado: { texto: 'Rechazado', color: 'danger' },
+};
+
+/** Uso de insumos registrado desde el QR. */
+export interface UsoBotiquin {
+  id: number;
+  botiquin_id: number;
+  codigo: string | null;
+  botiquin_descripcion: string | null;
+  persona: string;
+  cargo: string | null;
+  descripcion: string;
+  estado: EstadoUso;
+  created_at: string;
+  validado_at: string | null;
+  validado_por: string | null;
+  motivo_rechazo: string | null;
+  items: { nombre_insumo: string; cantidad: number }[];
+}
+
 export interface ResumenInspeccionBotiquin {
   id: number;
   local_id: string;

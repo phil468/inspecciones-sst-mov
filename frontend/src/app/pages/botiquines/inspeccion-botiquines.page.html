@@ -11,12 +11,15 @@
     </ion-buttons>
   </ion-toolbar>
   <ion-toolbar color="primary">
-    <ion-segment [(ngModel)]="vista" aria-label="Vista" color="light">
+    <ion-segment [(ngModel)]="vista" aria-label="Vista">
       <ion-segment-button value="pendientes">
         <ion-label>Pendientes ({{ totalPendientes }})</ion-label>
       </ion-segment-button>
       <ion-segment-button value="inspeccionados">
         <ion-label>Inspeccionados</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="usos" *ngIf="puedeVerUsos">
+        <ion-label>Usos{{ usosPendientes ? ' (' + usosPendientes + ')' : '' }}</ion-label>
       </ion-segment-button>
     </ion-segment>
   </ion-toolbar>
@@ -30,6 +33,18 @@
         <ion-select-option *ngFor="let p of periodos" [value]="p.valor">{{ p.texto }}</ion-select-option>
       </ion-select>
       <span class="contador">{{ inspeccionados.length }} de {{ inspecciones.length }}</span>
+    </div>
+  </ion-toolbar>
+  <ion-toolbar class="barra-filtros" *ngIf="vista === 'usos'">
+    <div class="filtros">
+      <ion-select [(ngModel)]="estadoUso" [class.activo]="estadoUso !== 'pendiente'" (ionChange)="cargarUsos()"
+        aria-label="Estado" interface="popover">
+        <ion-select-option value="pendiente">Por validar</ion-select-option>
+        <ion-select-option value="validado">Validados</ion-select-option>
+        <ion-select-option value="rechazado">Rechazados</ion-select-option>
+        <ion-select-option value="todos">Todos</ion-select-option>
+      </ion-select>
+      <span class="contador">{{ usosFiltrados.length }} de {{ usos.length }}</span>
     </div>
   </ion-toolbar>
 </ion-header>
@@ -84,6 +99,25 @@
     <app-lista-vacia *ngIf="!cargando && inspeccionados.length === 0" icono="medkit-outline"
       [titulo]="inspecciones.length ? 'Sin resultados' : 'Sin inspecciones'"
       [texto]="inspecciones.length ? 'Prueba con otra búsqueda.' : 'No hay inspecciones registradas en este mes.'">
+    </app-lista-vacia>
+  </ng-container>
+
+  <ng-container *ngIf="vista === 'usos'">
+    <ion-list class="lista-catalogo" *ngIf="usosFiltrados.length > 0">
+      <ion-item *ngFor="let u of usosFiltrados" button detail (click)="abrirUso(u)">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ u.codigo }} · {{ u.persona }}</h2>
+          <p>{{ textoItems(u) }}</p>
+          <p>{{ fechaHora(u.created_at) }}</p>
+          <div class="etiquetas" *ngIf="estadoUso === 'todos'">
+            <ion-badge [color]="estadosUso[u.estado].color">{{ estadosUso[u.estado].texto }}</ion-badge>
+          </div>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+    <app-lista-vacia *ngIf="!cargando && usosFiltrados.length === 0" icono="medkit-outline"
+      [titulo]="usos.length ? 'Sin resultados' : 'Sin usos'"
+      [texto]="usos.length ? 'Prueba con otra búsqueda.' : estadoUso === 'pendiente' ? 'No hay usos de botiquín por validar.' : 'No hay usos registrados con este estado.'">
     </app-lista-vacia>
   </ng-container>
 </ion-content>

@@ -14,7 +14,8 @@ import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia
 import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
 import { normalizar } from '../../components/lista-catalogo/filtro-catalogo';
 import {
-  Botiquin, fechaCorta, fechaHoraLima, MESES, mesActualLima, ResumenInspeccionBotiquin, TIPOS_BOTIQUIN,
+  Botiquin, ESTADOS_USO, EstadoUso, fechaCorta, fechaHoraLima, MESES, mesActualLima, ResumenInspeccionBotiquin,
+  TIPOS_BOTIQUIN, UsoBotiquin,
 } from './botiquin.model';
 
 /**
@@ -29,11 +30,16 @@ import {
   imports: [IonicModule, CommonModule, FormsModule, ListaVaciaComponent, AvisoSinConexionComponent],
 })
 export class InspeccionBotiquinesPage {
-  vista: 'pendientes' | 'inspeccionados' = 'pendientes';
+  vista: 'pendientes' | 'inspeccionados' | 'usos' = 'pendientes';
   busqueda = '';
   cargando = false;
   botiquines: Botiquin[] = [];
   inspecciones: ResumenInspeccionBotiquin[] = [];
+  /** Usos registrados desde el QR. */
+  usos: UsoBotiquin[] = [];
+  usosPendientes = 0;
+  estadoUso: EstadoUso | 'todos' = 'pendiente';
+  readonly estadosUso = ESTADOS_USO;
   readonly actual = mesActualLima();
   /** Mes elegido para «Inspeccionados», como «2026-12». */
   periodo = `${this.actual.anio}-${this.actual.mes}`;
@@ -73,6 +79,33 @@ export class InspeccionBotiquinesPage {
       ? fechaCorta(this.acceso.acceso?.hasta) : '';
   }
 
+  get puedeVerUsos(): boolean {
+    return this.auth.hasPermission('botiquines.validar') || this.auth.hasPermission('botiquines.view');
+  }
+
+  async cargarUsos() {
+    if (!this.puedeVerUsos) return;
+    try {
+      const r = await this.api.get<any>(`botiquin-usos?estado=${this.estadoUso === 'todos' ? '' : this.estadoUso}`);
+      this.usos = r?.data ?? [];
+      this.usosPendientes = r?.pendientes ?? 0;
+    } catch (e: any) {
+      this.toast(e?.message || 'No se pudieron cargar los usos', 'danger');
+    }
+  }
+
+  get usosFiltrados(): UsoBotiquin[] {
+    return this.usos.filter((u) => this.coincide([u.codigo, u.botiquin_descripcion, u.persona]));
+  }
+
+  textoItems(u: UsoBotiquin): string {
+    return u.items.map((i) => `${i.cantidad} ${i.nombre_insumo}`).join(', ');
+  }
+
+  abrirUso(u: UsoBotiquin) {
+    this.router.navigate(['/inspeccion-botiquines/usos', u.id]);
+  }
+
   habilitaciones() {
     this.router.navigate(['/inspeccion-botiquines/habilitaciones']);
   }
@@ -95,6 +128,7 @@ export class InspeccionBotiquinesPage {
       const [b, i] = await Promise.all([
         this.api.get<any>('botiquines?solo_activos=1'),
         this.api.get<any>(`botiquin-inspecciones?anio=${anio}&mes=${mes}`),
+        this.cargarUsos(),
       ]);
       this.botiquines = b?.data ?? [];
       this.inspecciones = i?.data ?? [];

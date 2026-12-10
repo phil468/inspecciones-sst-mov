@@ -13,6 +13,12 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./pages/login/login.page').then((m) => m.LoginPage),
   },
+  // Formulario público: lo abre el QR de cada botiquín, sin iniciar sesión.
+  {
+    path: 'botiquin/:codigo',
+    loadComponent: () =>
+      import('./pages/botiquin-publico/botiquin-publico.page').then((m) => m.BotiquinPublicoPage),
+  },
   {
     path: 'cambiar-clave',
     loadComponent: () =>
@@ -150,6 +156,11 @@ export const routes: Routes = [
         path: 'inspeccion-botiquines/habilitaciones/nueva',
         loadComponent: () =>
           import('./pages/botiquines/habilitacion-form.page').then((m) => m.HabilitacionFormPage),
+      },
+      {
+        path: 'inspeccion-botiquines/usos/:id',
+        loadComponent: () =>
+          import('./pages/botiquines/uso-botiquin-detalle.page').then((m) => m.UsoBotiquinDetallePage),
       },
       {
         path: 'inspeccion-botiquines/:id',

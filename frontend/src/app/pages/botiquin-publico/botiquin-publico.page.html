@@ -1,0 +1,83 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-title>Uso de botiquín</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <main class="formulario">
+    <div class="centro" *ngIf="paso === 'cargando'"><ion-spinner name="crescent"></ion-spinner></div>
+
+    <div class="centro" *ngIf="paso === 'error'" role="alert">
+      <ion-icon name="medkit-outline" color="medium" aria-hidden="true"></ion-icon>
+      <h1>No se pudo abrir</h1>
+      <p>{{ error }}</p>
+      <ion-button (click)="cargar()">Reintentar</ion-button>
+    </div>
+
+    <ng-container *ngIf="botiquin && paso !== 'cargando' && paso !== 'error'">
+      <section class="botiquin">
+        <ion-icon name="medkit-outline" aria-hidden="true"></ion-icon>
+        <div>
+          <h1>{{ botiquin.codigo }}</h1>
+          <p>{{ botiquin.descripcion }}</p>
+        </div>
+      </section>
+
+      <ion-button *ngIf="puedeInspeccionar && paso === 'dni'" expand="block" fill="outline"
+        [routerLink]="['/inspeccion-botiquines/nueva', botiquin.id]">Inspeccionar este botiquín</ion-button>
+
+      <form *ngIf="paso === 'dni'" (ngSubmit)="buscarPersona()">
+        <p>Registra lo que usaste del botiquín. Empieza con tu documento.</p>
+        <ion-input name="dni" [(ngModel)]="dni" label="DNI o carné de extranjería" labelPlacement="stacked" fill="outline"
+          maxlength="12" autocomplete="off" placeholder="Ejemplo: 12345678"></ion-input>
+        <p class="error" *ngIf="error" role="alert">{{ error }}</p>
+        <ion-button expand="block" type="submit" [disabled]="!dniValido || ocupado">Continuar</ion-button>
+      </form>
+
+      <section *ngIf="paso === 'confirmar'">
+        <h2>¿Eres {{ nombre }}?</h2>
+        <ion-button expand="block" (click)="paso = 'uso'">Sí, soy yo</ion-button>
+        <ion-button expand="block" fill="outline" (click)="noSoyYo()">No, corregir el DNI</ion-button>
+      </section>
+
+      <section *ngIf="paso === 'uso'">
+        <h2>¿Qué usaste?</h2>
+        <ion-searchbar class="buscador" [(ngModel)]="busqueda" debounce="150" placeholder="Buscar insumo"></ion-searchbar>
+        <div class="insumo" *ngFor="let i of visibles" [class.insumo--usado]="i.cantidad > 0">
+          <div>
+            <strong>{{ i.nombre }}</strong>
+            <p>{{ i.presentacion || i.unidad }}</p>
+          </div>
+          <div class="contador" role="group" [attr.aria-label]="'Cantidad de ' + i.nombre">
+            <ion-button fill="outline" (click)="cambiar(i, -1)" [disabled]="i.cantidad === 0" aria-label="Uno menos">
+              <ion-icon slot="icon-only" name="remove-outline"></ion-icon>
+            </ion-button>
+            <span aria-live="polite">{{ i.cantidad }}</span>
+            <ion-button fill="outline" (click)="cambiar(i, 1)" aria-label="Uno más">
+              <ion-icon slot="icon-only" name="add-outline"></ion-icon>
+            </ion-button>
+          </div>
+        </div>
+        <p *ngIf="!visibles.length">Ningún insumo coincide con «{{ busqueda }}».</p>
+
+        <h2>¿Para qué lo usaste?</h2>
+        <ion-textarea [(ngModel)]="descripcion" aria-label="Para qué lo usaste" fill="outline" rows="3" maxlength="1000"
+          [autoGrow]="true" placeholder="Ejemplo: corte leve en la mano al descargar"></ion-textarea>
+
+        <p class="error" *ngIf="error" role="alert">{{ error }}</p>
+        <ion-button expand="block" (click)="enviar()" [disabled]="!completo || ocupado">
+          {{ ocupado ? 'Enviando…' : 'Registrar uso' }}
+        </ion-button>
+        <p class="ayuda" *ngIf="!completo">Elige al menos un insumo y cuenta para qué lo usaste.</p>
+      </section>
+
+      <section class="centro" *ngIf="paso === 'listo'" role="status">
+        <ion-icon name="checkmark-circle-outline" color="success" aria-hidden="true"></ion-icon>
+        <h2>Uso registrado</h2>
+        <p>Gracias, {{ nombre }}. SST lo revisará.</p>
+        <ion-button fill="outline" (click)="otro()">Registrar otro uso</ion-button>
+      </section>
+    </ng-container>
+  </main>
+</ion-content>

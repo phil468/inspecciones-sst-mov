@@ -28,7 +28,7 @@
   margin: 16px;
   padding: 12px 16px;
   border-radius: 10px;
-  background: var(--ion-color-warning-tint, #ffe9b3);
+  background: rgba(var(--ion-color-warning-rgb), 0.15);
 }
 
 .insumo {
@@ -90,6 +90,7 @@
   }
 
   input {
+    &::placeholder { color: var(--ion-color-medium); opacity: 1; }
     width: 64px;
     height: 44px;
     text-align: center;
