@@ -1,4 +1,6 @@
-import { ApplicationRef, ComponentRef, createComponent, EnvironmentInjector, Injectable } from '@angular/core';
+import { ApplicationRef, ComponentRef, createComponent, EnvironmentInjector, Injectable, NgZone } from '@angular/core';
+import { App } from '@capacitor/app';
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
 import { NavigationStart, Router } from '@angular/router';
 import { Platform } from '@ionic/angular/standalone';
 import { Subscription } from 'rxjs';
@@ -11,6 +13,7 @@ export class RecorridoService {
   private actual: ComponentRef<RecorridoComponent> | null = null;
   private subs: Subscription | null = null;
   private focoPrevio: HTMLElement | null = null;
+  private atrasAndroid: Promise<PluginListenerHandle> | null = null;
 
   constructor(
     private app: ApplicationRef,
@@ -18,6 +21,7 @@ export class RecorridoService {
     private auth: AuthService,
     private platform: Platform,
     private router: Router,
+    private zone: NgZone,
   ) {}
 
   iniciar(clave: string, raiz: HTMLElement, pasos: PasoRecorrido[]) {
@@ -48,6 +52,12 @@ export class RecorridoService {
     this.subs = ref.instance.cerrar.subscribe(() => this.cerrar());
     this.subs.add(this.router.events.subscribe((e) => e instanceof NavigationStart && this.cerrar()));
     this.subs.add(this.platform.backButton.subscribeWithPriority(300, () => this.cerrar()));
+    // En la app, Platform.backButton depende de ion-app, que en producción no se registra: sin esto
+    // el botón atrás de Android volvía a la página anterior. Mientras haya un oyente, Capacitor no
+    // navega; se quita al cerrar y el botón vuelve a funcionar como siempre.
+    if (Capacitor.isNativePlatform()) {
+      this.atrasAndroid = App.addListener('backButton', () => this.zone.run(() => this.cerrar()));
+    }
     this.actual = ref;
     document.body.appendChild(ref.location.nativeElement);
     this.app.attachView(ref.hostView);
@@ -56,6 +66,8 @@ export class RecorridoService {
 
   private cerrar() {
     this.subs?.unsubscribe();
+    this.atrasAndroid?.then((h) => h.remove());
+    this.atrasAndroid = null;
     this.actual?.destroy();
     this.subs = this.actual = null;
     this.focoPrevio?.focus?.({ preventScroll: true });
