@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, ElementRef, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -23,9 +23,11 @@ import {
   ToastController,
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { addOutline, mailOutline, trashOutline } from 'ionicons/icons';
+import { addOutline, mailOutline, trashOutline, helpCircleOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { NetworkService } from '../../services/network.service';
+import { RecorridoService } from '../../services/recorrido.service';
+import { RECORRIDO_RESPONSABLES } from './recorrido';
 
 interface Destinatario {
   id: number;
@@ -52,6 +54,11 @@ interface Destinatario {
       <ion-toolbar color="primary">
         <ion-buttons slot="start"><ion-back-button defaultHref="/home"></ion-back-button></ion-buttons>
         <ion-title>Responsables del sistema</ion-title>
+        <ion-buttons slot="end">
+          <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+            <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
       </ion-toolbar>
     </ion-header>
     <ion-content class="ion-padding">
@@ -61,7 +68,7 @@ interface Destinatario {
         Marca <b>Avisos de botiquines</b> en quien deba enterarse de los no conformes y los insumos por vencer.
       </p>
 
-      <ion-card>
+      <ion-card data-ayuda="agregar">
         <ion-card-content>
           <ion-item>
             <ion-input label="Correo" labelPlacement="stacked" type="email" placeholder="nombre@movitecnica.com.pe"
@@ -86,13 +93,13 @@ interface Destinatario {
             <h3>{{ d.email }}</h3>
             <p *ngIf="d.nombre">{{ d.nombre }}</p>
             <div class="recibe">
-              <ion-checkbox labelPlacement="end" [checked]="d.reporte_sistema"
+              <ion-checkbox data-ayuda="reporte" labelPlacement="end" [checked]="d.reporte_sistema"
                 (ionChange)="cambiar(d, 'reporte_sistema', $any($event).detail.checked)">Reporte del sistema</ion-checkbox>
-              <ion-checkbox labelPlacement="end" [checked]="d.avisos_botiquin"
+              <ion-checkbox data-ayuda="botiquines" labelPlacement="end" [checked]="d.avisos_botiquin"
                 (ionChange)="cambiar(d, 'avisos_botiquin', $any($event).detail.checked)">Avisos de botiquines</ion-checkbox>
             </div>
           </ion-label>
-          <ion-toggle slot="end" [checked]="d.activo" (ionChange)="cambiar(d, 'activo', $any($event).detail.checked)"
+          <ion-toggle data-ayuda="activo" slot="end" [checked]="d.activo" (ionChange)="cambiar(d, 'activo', $any($event).detail.checked)"
             [attr.aria-label]="'Recibe correos: ' + d.email"></ion-toggle>
           <ion-button slot="end" fill="clear" color="danger" (click)="quitar(d)" [attr.aria-label]="'Quitar ' + d.email">
             <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
@@ -119,8 +126,14 @@ export class ResponsablesSistemaPage implements OnInit {
     private network: NetworkService,
     private alert: AlertController,
     private toast: ToastController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ addOutline, mailOutline, trashOutline });
+    addIcons({ helpCircleOutline, addOutline, mailOutline, trashOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('responsables-sistema', this.host.nativeElement, RECORRIDO_RESPONSABLES);
   }
 
   ngOnInit(): void {

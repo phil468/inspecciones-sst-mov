@@ -1,14 +1,16 @@
-import { Component, OnDestroy, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, downloadOutline, locationOutline } from 'ionicons/icons';
+import { arrowBackOutline, downloadOutline, locationOutline, helpCircleOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { DescargaArchivoService } from '../../services/descarga-archivo.service';
 import { fechaHoraLima, MESES, ResumenInspeccionBotiquin, TIPOS_BOTIQUIN } from './botiquin.model';
+import { RecorridoService } from '../../services/recorrido.service';
+import { RECORRIDO_INSPECCION_DETALLE } from './recorridos';
 
 interface ItemInspeccion {
   id: number;
@@ -52,8 +54,14 @@ export class InspeccionBotiquinDetallePage implements OnInit, OnDestroy {
     private auth: AuthService,
     private descargas: DescargaArchivoService,
     private toastCtrl: ToastController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ arrowBackOutline, downloadOutline, locationOutline });
+    addIcons({ helpCircleOutline, arrowBackOutline, downloadOutline, locationOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-inspeccion-detalle', this.host.nativeElement, RECORRIDO_INSPECCION_DETALLE);
   }
 
   async ngOnInit() {

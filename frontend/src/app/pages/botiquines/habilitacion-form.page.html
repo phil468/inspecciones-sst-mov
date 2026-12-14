@@ -4,6 +4,11 @@
       <ion-back-button defaultHref="/inspeccion-botiquines/habilitaciones" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Habilitar personal</ion-title>
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
@@ -11,7 +16,7 @@
   <app-aviso-sin-conexion texto="Sin conexión: para habilitar personal necesitas internet."></app-aviso-sin-conexion>
 
   <ng-container *ngIf="!persona">
-    <ion-searchbar [(ngModel)]="busqueda" (ionInput)="buscar()" debounce="350"
+    <ion-searchbar data-ayuda="buscar" [(ngModel)]="busqueda" (ionInput)="buscar()" debounce="350"
       placeholder="Buscar por nombre o DNI"></ion-searchbar>
     <ion-list class="lista-catalogo" *ngIf="personas.length > 0">
       <ion-item *ngFor="let p of personas" button detail (click)="elegir(p)">
@@ -39,22 +44,22 @@
         </ion-label>
         <ion-button slot="end" fill="clear" (click)="persona = null">Cambiar</ion-button>
       </ion-item>
-      <ion-item *ngIf="!persona.tiene_usuario" lines="full">
+      <ion-item data-ayuda="sin-usuario" *ngIf="!persona.tiene_usuario" lines="full">
         <ion-label class="ion-text-wrap" color="warning">
           Esta persona no tiene usuario: podrá inspeccionar cuando le den acceso desde Personal.
         </ion-label>
       </ion-item>
-      <ion-item>
+      <ion-item data-ayuda="botiquines">
         <ion-toggle [(ngModel)]="todos">Todos los botiquines</ion-toggle>
       </ion-item>
       <app-campo-multiple *ngIf="!todos" label="Botiquines" [opciones]="opciones" [(ngModel)]="elegidos"></app-campo-multiple>
-      <ion-item>
+      <ion-item data-ayuda="hasta">
         <ion-input type="date" label="Habilitado hasta" labelPlacement="stacked" [(ngModel)]="hasta" [min]="hoy"
           [max]="finDeMes" helperText="Como máximo hasta fin de mes; ese día se desactiva solo."></ion-input>
       </ion-item>
     </ion-list>
     <div class="ion-padding">
-      <ion-button expand="block" (click)="guardar()" [disabled]="guardando || (!todos && !elegidos.length)">
+      <ion-button data-ayuda="habilitar" expand="block" (click)="guardar()" [disabled]="guardando || (!todos && !elegidos.length)">
         Habilitar
       </ion-button>
     </div>

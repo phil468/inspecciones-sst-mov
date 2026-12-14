@@ -1,15 +1,17 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, ElementRef, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
 import { AlertController, ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { addIcons } from 'ionicons';
-import { add, closeCircleOutline, peopleOutline } from 'ionicons/icons';
+import { add, closeCircleOutline, peopleOutline, helpCircleOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { NetworkService } from '../../services/network.service';
 import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
 import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
 import { fechaCorta } from './botiquin.model';
+import { RecorridoService } from '../../services/recorrido.service';
+import { RECORRIDO_HABILITACIONES } from './recorridos';
 
 interface Habilitacion {
   id: number;
@@ -39,8 +41,14 @@ export class HabilitacionesPage {
     private network: NetworkService,
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
   ) {
-    addIcons({ add, closeCircleOutline, peopleOutline });
+    addIcons({ helpCircleOutline, add, closeCircleOutline, peopleOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-habilitaciones', this.host.nativeElement, RECORRIDO_HABILITACIONES);
   }
 
   async ionViewWillEnter() {

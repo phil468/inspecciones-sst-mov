@@ -1,4 +1,4 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, OnInit } from '@angular/core';
+import { Component, ElementRef, CUSTOM_ELEMENTS_SCHEMA, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { IonicModule, NavController } from '@ionic/angular';
 import { AlertController, ToastController } from '@ionic/angular/standalone';
@@ -6,6 +6,10 @@ import { CommonModule } from '@angular/common';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ESTADOS_USO, fechaHoraLima, mensajeDeError, UsoBotiquin } from './botiquin.model';
+import { addIcons } from 'ionicons';
+import { helpCircleOutline } from 'ionicons/icons';
+import { RecorridoService } from '../../services/recorrido.service';
+import { RECORRIDO_USO } from './recorridos';
 
 /** Un uso registrado desde el QR: la inspectora lo valida o lo rechaza con un motivo. */
 @Component({
@@ -18,6 +22,11 @@ import { ESTADOS_USO, fechaHoraLima, mensajeDeError, UsoBotiquin } from './botiq
       <ion-toolbar color="primary">
         <ion-buttons slot="start"><ion-back-button defaultHref="/inspeccion-botiquines" text=""></ion-back-button></ion-buttons>
         <ion-title>Uso de botiquín</ion-title>
+        <ion-buttons slot="end" *ngIf="uso">
+          <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+            <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
       </ion-toolbar>
     </ion-header>
     <ion-content>
@@ -31,14 +40,14 @@ import { ESTADOS_USO, fechaHoraLima, mensajeDeError, UsoBotiquin } from './botiq
             </ion-label>
             <ion-badge slot="end" [color]="estados[u.estado].color">{{ estados[u.estado].texto }}</ion-badge>
           </ion-item>
-          <ion-item>
+          <ion-item data-ayuda="persona">
             <ion-label class="ion-text-wrap">
               <p>Registrado por</p>
               <h2>{{ u.persona }}</h2>
               <p>{{ u.cargo ? u.cargo + ' · ' : '' }}{{ fechaHora(u.created_at) }}</p>
             </ion-label>
           </ion-item>
-          <ion-item>
+          <ion-item data-ayuda="motivo">
             <ion-label class="ion-text-wrap"><p>Para qué se usó</p><h2>{{ u.descripcion }}</h2></ion-label>
           </ion-item>
           <ion-list-header><ion-label>Insumos usados</ion-label></ion-list-header>
@@ -53,7 +62,7 @@ import { ESTADOS_USO, fechaHoraLima, mensajeDeError, UsoBotiquin } from './botiq
             </ion-label>
           </ion-item>
         </ion-list>
-        <div class="ion-padding" *ngIf="u.estado === 'pendiente' && puedeValidar">
+        <div class="ion-padding" data-ayuda="resolver" *ngIf="u.estado === 'pendiente' && puedeValidar">
           <ion-button expand="block" (click)="validar()" [disabled]="guardando">Validar</ion-button>
           <ion-button expand="block" fill="outline" color="danger" (click)="rechazar()" [disabled]="guardando">Rechazar</ion-button>
         </div>
@@ -76,7 +85,15 @@ export class UsoBotiquinDetallePage implements OnInit {
     private nav: NavController,
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
-  ) {}
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
+  ) {
+    addIcons({ helpCircleOutline });
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-uso', this.host.nativeElement, RECORRIDO_USO);
+  }
 
   get puedeValidar(): boolean {
     return this.auth.hasPermission('botiquines.validar');

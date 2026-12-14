@@ -4,6 +4,11 @@
       <ion-back-button defaultHref="/inspeccion-botiquines" text=""></ion-back-button>
     </ion-buttons>
     <ion-title>Personal habilitado</ion-title>
+    <ion-buttons slot="end">
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
@@ -19,7 +24,7 @@
   </div>
 
   <ion-list class="lista-catalogo" *ngIf="lista.length > 0">
-    <ion-item *ngFor="let h of lista" button [detail]="false" (click)="quitar(h)">
+    <ion-item *ngFor="let h of lista" data-ayuda="persona" button [detail]="false" (click)="quitar(h)">
       <ion-label class="ion-text-wrap">
         <h2>{{ h.persona }}</h2>
         <p>{{ h.codigo ? 'Botiquín ' + h.codigo : 'Todos los botiquines' }} · hasta el {{ fecha(h.hasta) }}</p>
@@ -37,7 +42,7 @@
   </app-lista-vacia>
 
   <ion-fab slot="fixed" vertical="bottom" horizontal="end">
-    <ion-fab-button (click)="nueva()" aria-label="Habilitar a una persona">
+    <ion-fab-button data-ayuda="nuevo" (click)="nueva()" aria-label="Habilitar a una persona">
       <ion-icon name="add"></ion-icon>
     </ion-fab-button>
   </ion-fab>

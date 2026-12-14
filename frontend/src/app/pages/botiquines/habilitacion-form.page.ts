@@ -1,16 +1,18 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, OnInit } from '@angular/core';
+import { Component, ElementRef, CUSTOM_ELEMENTS_SCHEMA, OnInit } from '@angular/core';
 import { IonicModule, NavController } from '@ionic/angular';
 import { ToastController } from '@ionic/angular/standalone';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { addIcons } from 'ionicons';
-import { peopleOutline } from 'ionicons/icons';
+import { peopleOutline, helpCircleOutline } from 'ionicons/icons';
 import { ApiService } from '../../services/api.service';
 import { ListaVaciaComponent } from '../../components/lista-catalogo/lista-vacia.component';
 import { AvisoSinConexionComponent } from '../../components/lista-catalogo/aviso-sin-conexion.component';
 import { CampoMultipleComponent } from '../../components/campo-multiple/campo-multiple.component';
 import { OpcionBuscable } from '../../components/campo-buscable/campo-buscable.component';
 import { Botiquin, hoyLima, mensajeDeError } from './botiquin.model';
+import { RecorridoService } from '../../services/recorrido.service';
+import { RECORRIDO_HABILITAR } from './recorridos';
 
 interface PersonaBuscada {
   id: number;
@@ -42,11 +44,21 @@ export class HabilitacionFormPage implements OnInit {
   hasta: string;
   private turno = 0;
 
-  constructor(private api: ApiService, private nav: NavController, private toastCtrl: ToastController) {
-    addIcons({ peopleOutline });
+  constructor(
+    private api: ApiService,
+    private nav: NavController,
+    private toastCtrl: ToastController,
+    private recorrido: RecorridoService,
+    private host: ElementRef<HTMLElement>,
+  ) {
+    addIcons({ helpCircleOutline, peopleOutline });
     const [a, m] = this.hoy.split('-').map(Number);
     this.finDeMes = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
     this.hasta = this.finDeMes;
+  }
+
+  ayuda() {
+    this.recorrido.iniciar('botiquines-habilitar', this.host.nativeElement, RECORRIDO_HABILITAR);
   }
 
   async ngOnInit() {

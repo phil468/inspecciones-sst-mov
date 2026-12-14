@@ -5,7 +5,7 @@
 <div #tarjeta class="tarjeta" role="dialog" aria-modal="true" aria-labelledby="recorrido-titulo"
   aria-describedby="recorrido-texto" [class.tarjeta--lista]="listo" [style.top.px]="posicion.top"
   [style.left.px]="posicion.left">
-  <p class="avance" *ngIf="!ofrecer">Paso {{ indice + 1 }} de {{ pasos.length }}</p>
+  <p class="avance" *ngIf="!ofrecer && pasos.length > 1">Paso {{ indice + 1 }} de {{ pasos.length }}</p>
   <h2 id="recorrido-titulo">{{ ofrecer ? '¿Te mostramos cómo funciona?' : paso.titulo }}</h2>
   <p id="recorrido-texto" class="texto" aria-live="polite">{{ ofrecer
     ? 'Es un recorrido corto. Después puedes verlo cuando quieras con el «?» de arriba.' : paso.texto }}</p>

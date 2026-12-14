@@ -6,10 +6,13 @@
       </ion-button>
     </ion-buttons>
     <ion-title>Inspección de botiquín</ion-title>
-    <ion-buttons slot="end" *ngIf="resumen && puedeDescargar">
-      <ion-button (click)="excel()" [disabled]="descargando" title="Excel SIG-FR-055 de este botiquín"
+    <ion-buttons slot="end" *ngIf="resumen">
+      <ion-button data-ayuda="excel" *ngIf="puedeDescargar" (click)="excel()" [disabled]="descargando" title="Excel SIG-FR-055 de este botiquín"
         aria-label="Descargar el Excel SIG-FR-055 de este botiquín">
         <ion-icon slot="icon-only" name="download-outline"></ion-icon>
+      </ion-button>
+      <ion-button data-ayuda="ayuda" (click)="ayuda()" title="Cómo funciona" aria-label="Ver cómo funciona esta pantalla">
+        <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
   </ion-toolbar>
@@ -25,13 +28,13 @@
   <div class="lista-cargando" *ngIf="cargando"><ion-spinner name="crescent"></ion-spinner></div>
 
   <ng-container *ngIf="resumen">
-    <div class="resultado" [class.resultado--si]="resumen.conforme" [class.resultado--no]="!resumen.conforme">
+    <div class="resultado" data-ayuda="resultado" [class.resultado--si]="resumen.conforme" [class.resultado--no]="!resumen.conforme">
       <strong>{{ resumen.conforme ? 'Conforme' : 'No conforme' }}</strong>
       {{ meses[resumen.mes - 1] }} {{ resumen.anio }} · {{ fechaHora(resumen.fecha_inspeccion) }}
       <div *ngIf="resumen.inspeccionado_por">Inspeccionado por {{ resumen.inspeccionado_por }}</div>
     </div>
 
-    <div class="insumo" *ngFor="let i of items"
+    <div class="insumo" data-ayuda="insumo" *ngFor="let i of items"
       [class]="'insumo insumo--' + (i.vencido ? 'vencido' : !i.cumple ? 'falta' : 'ok')">
       <div class="insumo__cabecera">
         <div>
@@ -52,7 +55,7 @@
       <p class="nota" *ngIf="observaciones">{{ observaciones }}</p>
 
       <ion-list-header><ion-label>Foto</ion-label></ion-list-header>
-      <div class="foto">
+      <div class="foto" data-ayuda="foto">
         <img *ngIf="fotoUrl" [src]="fotoUrl" alt="Foto del botiquín" />
         <p class="nota" *ngIf="!fotoUrl">Cargando foto...</p>
         <ion-button *ngIf="mapa" fill="clear" size="small" [href]="mapa" target="_blank" rel="noopener">

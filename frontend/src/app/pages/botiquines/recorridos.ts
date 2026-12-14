@@ -170,3 +170,71 @@ export const RECORRIDO_FICHA_INSUMO: PasoRecorrido[] = [
     texto: 'Los cambios se aplican recién al tocar este botón.',
   },
 ];
+
+export const RECORRIDO_INSPECCION_DETALLE: PasoRecorrido[] = [
+  {
+    selector: '[data-ayuda="resultado"]', titulo: 'Resultado',
+    texto: 'Si el botiquín quedó conforme, cuándo se inspeccionó y quién lo hizo.',
+  },
+  {
+    selector: '[data-ayuda="insumo"]', titulo: 'Insumos',
+    texto: 'Cuánto había de cada uno y cuándo vence. «Falta» o «Vencido» es lo que hay que reponer.',
+  },
+  {
+    selector: '[data-ayuda="foto"]', titulo: 'Foto',
+    texto: 'La que se tomó al inspeccionar. Si el celular dio su ubicación, puedes abrirla en el mapa.',
+  },
+  {
+    selector: '[data-ayuda="excel"]', titulo: 'Excel SIG-FR-055',
+    texto: 'Descarga el formato de este botiquín con todo el año.',
+  },
+];
+
+export const RECORRIDO_USO: PasoRecorrido[] = [
+  {
+    selector: '[data-ayuda="persona"]', titulo: 'Quién lo usó',
+    texto: 'La persona que lo registró con el código QR, y cuándo.',
+  },
+  {
+    selector: '[data-ayuda="motivo"]', titulo: 'Para qué',
+    texto: 'Lo que escribió la persona. Más abajo está qué insumos usó y cuántos.',
+  },
+  {
+    selector: '[data-ayuda="resolver"]', titulo: 'Valida o rechaza',
+    texto: 'Para rechazar debes escribir el motivo. La decisión no se puede cambiar después.',
+  },
+];
+
+export const RECORRIDO_HABILITACIONES: PasoRecorrido[] = [
+  {
+    selector: '[data-ayuda="persona"]', titulo: 'Personal habilitado',
+    texto: 'Qué botiquines puede inspeccionar cada persona y hasta cuándo. Toca una si quieres quitarle el permiso.',
+  },
+  {
+    selector: '[data-ayuda="nuevo"]', titulo: 'Habilita a alguien',
+    texto: 'Toca «+» para que otra persona inspeccione por un tiempo, sin cambiar su rol.',
+  },
+];
+
+export const RECORRIDO_HABILITAR: PasoRecorrido[] = [
+  {
+    selector: '[data-ayuda="buscar"]', titulo: 'Busca a la persona',
+    texto: 'Escribe al menos 3 letras de su nombre, o su DNI. Al elegirla podrás indicar los botiquines y la fecha.',
+  },
+  {
+    selector: '[data-ayuda="sin-usuario"]', titulo: 'Sin usuario',
+    texto: 'Puedes habilitarla, pero no podrá ingresar hasta que le den acceso desde Personal.',
+  },
+  {
+    selector: '[data-ayuda="botiquines"]', titulo: 'Qué botiquines',
+    texto: 'Déjalo activado para todos, o desactívalo y elige solo algunos.',
+  },
+  {
+    selector: '[data-ayuda="hasta"]', titulo: 'Hasta cuándo',
+    texto: 'Como máximo hasta fin de mes. Después de esa fecha, el permiso se quita solo.',
+  },
+  {
+    selector: '[data-ayuda="habilitar"]', titulo: 'Habilita',
+    texto: 'La persona podrá inspeccionar desde este momento.',
+  },
+];
