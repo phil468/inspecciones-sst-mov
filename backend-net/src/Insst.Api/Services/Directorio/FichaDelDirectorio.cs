@@ -42,6 +42,37 @@ public static class FichaDelDirectorio
     }
 
     /// <summary>
+    /// Registra en la app (o restaura, si se había borrado o cesado) a una persona vigente del directorio,
+    /// con los datos que usa Nuevo Personal: nombre, DNI, correo corporativo, cargo, área y sede (los
+    /// catálogos que falten se crean). Si ya está registrada por su documento, se actualiza esa ficha.
+    /// </summary>
+    public static async Task<Personal> RegistrarAsync(AppDbContext db, CatalogosDelDirectorio catalogos,
+        OpcionesDirectorio opciones, FilaDirectorio fila, CancellationToken ct)
+    {
+        var clave = TextoBusqueda.ClaveDocumento(fila.Documento);
+        var existentes = await db.Personal.IgnoreQueryFilters().Where(p => p.Dni != null && p.Dni.EndsWith(clave)).ToListAsync(ct);
+        var existente = existentes.Where(p => TextoBusqueda.ClaveDocumento(p.Dni) == clave)
+            .OrderBy(p => p.DeletedAt != null).FirstOrDefault();
+
+        var empresaId = existente?.EmpresaId ?? await EmpresaPorDefectoAsync(db, ct);
+        var r = await catalogos.ResolverAsync(empresaId, fila.Sede, fila.Puesto, fila.Area, crear: true, _ => true, ct);
+        var personal = existente ?? new Personal();
+        Llenar(personal, fila, empresaId, r, opciones);
+        if (existente is null) db.Personal.Add(personal);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException) when (existente is null)
+        {
+            // Otra petición la registró al mismo tiempo (el DNI es único): se usa ese registro.
+            db.Entry(personal).State = EntityState.Detached;
+            return await db.Personal.AsNoTracking().FirstAsync(p => p.Dni == fila.Documento, ct);
+        }
+        return personal;
+    }
+
+    /// <summary>
     /// Empresa para el personal que entra solo desde el directorio: la única activa o, si hay varias,
     /// la de Movitécnica. Null si no se puede decidir.
     /// </summary>

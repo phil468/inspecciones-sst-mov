@@ -3,10 +3,12 @@ using Insst.Api.Data;
 using Insst.Api.Dtos;
 using Insst.Api.Models;
 using Insst.Api.Services;
+using Insst.Api.Services.Directorio;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Insst.Api.Controllers;
 
@@ -18,7 +20,8 @@ namespace Insst.Api.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("api/v1/publico/botiquines/{codigo}")]
-public class BotiquinPublicoController(AppDbContext db, ILogger<BotiquinPublicoController> log) : ControllerBase
+public class BotiquinPublicoController(AppDbContext db, DirectorioPersonal directorio, CatalogosDelDirectorio catalogos,
+    IOptions<OpcionesDirectorio> opcionesDirectorio, ILogger<BotiquinPublicoController> log) : ControllerBase
 {
     public const string LimiteConsulta = "botiquin-publico-consulta";
     public const string LimiteDni = "botiquin-publico-dni";
@@ -36,21 +39,56 @@ public class BotiquinPublicoController(AppDbContext db, ILogger<BotiquinPublicoC
             .FirstOrDefaultAsync(b => b.Codigo == limpio && b.Activo, ct);
     }
 
-    private async Task<Personal?> PersonaAsync(string? dni, CancellationToken ct)
+    /// <summary>
+    /// Quien llena el formulario: primero el personal registrado en la app y, si no está, el directorio
+    /// de toda la empresa (base general del .31). Lo encontrado en el directorio se registra en la app
+    /// recién al guardar el uso (<see cref="RegistrarDelDirectorioAsync"/>).
+    /// </summary>
+    private async Task<(Personal? Local, FilaDirectorio? Directorio)> PersonaAsync(string? dni, CancellationToken ct)
     {
         dni = dni?.Trim();
-        if (dni is null || dni.Length is < 8 or > 12 || !dni.All(char.IsAsciiLetterOrDigit)) return null;
-        return await db.Personal.AsNoTracking().Where(p => p.Dni == dni && p.Cesado == 0 && p.Estado == 1)
-            .OrderBy(p => p.Id).FirstOrDefaultAsync(ct);
+        if (dni is null || dni.Length is < 8 or > 12 || !dni.All(char.IsAsciiLetterOrDigit)) return (null, null);
+        var clave = TextoBusqueda.ClaveDocumento(dni);
+        if (clave.Length == 0) return (null, null);
+
+        // Se compara sin ceros a la izquierda: "00469781" y "469781" son el mismo documento.
+        var candidatos = await db.Personal.AsNoTracking()
+            .Where(p => p.Dni != null && p.Dni.EndsWith(clave) && p.Cesado == 0 && p.Estado == 1).ToListAsync(ct);
+        var local = candidatos.Where(p => TextoBusqueda.ClaveDocumento(p.Dni) == clave).OrderBy(p => p.Id).FirstOrDefault();
+        if (local is not null) return (local, null);
+
+        if (!directorio.Configurado) return (null, null);
+        var datos = await directorio.ObtenerAsync(ct);
+        return (null, datos.Vigentes.FirstOrDefault(f => TextoBusqueda.ClaveDocumento(f.Documento) == clave));
+    }
+
+    /// <summary>
+    /// Registra en la app (o restaura, si se había borrado o cesado) a la persona del directorio, con los
+    /// mismos datos que usa Nuevo Personal: nombre, DNI, correo corporativo, cargo, área y sede.
+    /// </summary>
+    private async Task<Personal> RegistrarDelDirectorioAsync(FilaDirectorio fila, CancellationToken ct)
+    {
+        var personal = await FichaDelDirectorio.RegistrarAsync(db, catalogos, opcionesDirectorio.Value, fila, ct);
+        log.LogInformation("Personal {PersonalId} registrado desde el directorio al usar un botiquín", personal.Id);
+        return personal;
     }
 
     /// <summary>«Juan P.»: lo justo para que la persona confirme que es ella.</summary>
-    private static string NombreCorto(Personal p)
+    private static string NombreCorto(string? nombres, string? apellidoPaterno)
     {
-        var nombre = (string.IsNullOrWhiteSpace(p.Nombres) ? p.Name : p.Nombres)?.Trim().Split(' ')[0] ?? "";
-        var apellido = p.ApellidoPaterno?.Trim();
+        var nombre = nombres?.Trim().Split(' ')[0] ?? "";
+        var apellido = apellidoPaterno?.Trim();
         return string.IsNullOrEmpty(apellido) ? nombre : $"{nombre} {apellido[0]}.";
     }
+
+    private static string NombreCorto(Personal p) =>
+        NombreCorto(string.IsNullOrWhiteSpace(p.Nombres) ? p.Name : p.Nombres, p.ApellidoPaterno);
+
+    private ObjectResult DirectorioNoDisponible() => StatusCode(StatusCodes.Status503ServiceUnavailable, new
+    {
+        success = false,
+        message = "No pudimos comprobar el DNI en este momento. Inténtalo en unos minutos o avisa a SST.",
+    });
 
     private NotFoundObjectResult NoEncontrado(string message) => NotFound(new { success = false, message });
 
@@ -73,8 +111,16 @@ public class BotiquinPublicoController(AppDbContext db, ILogger<BotiquinPublicoC
     {
         var dni = new Entrada(cuerpo, "", []).Texto("dni", max: 12);
         if (await BuscarAsync(codigo, ct) is null) return NoEncontrado("Este botiquín no existe o ya no está en uso.");
-        var p = await PersonaAsync(dni, ct);
-        return p is null ? NoEncontrado(DniNoEncontrado) : Ok(new { success = true, data = new { nombre = NombreCorto(p) } });
+        (Personal? Local, FilaDirectorio? Directorio) p;
+        try { p = await PersonaAsync(dni, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "No se pudo leer el directorio de personal para el formulario de botiquín");
+            return DirectorioNoDisponible();
+        }
+        var nombre = p.Local is { } l ? NombreCorto(l)
+            : p.Directorio is { } f ? NombreCorto(f.Nombres, f.ApellidoPaterno) : null;
+        return nombre is null ? NoEncontrado(DniNoEncontrado) : Ok(new { success = true, data = new { nombre } });
     }
 
     /// <summary>Registra el uso: dni, items [{insumo_id, cantidad}] y descripcion. Queda pendiente de validar.</summary>
@@ -109,7 +155,15 @@ public class BotiquinPublicoController(AppDbContext db, ILogger<BotiquinPublicoC
         if (errores.Count > 0)
             return UnprocessableEntity(new { success = false, errors = errores.ToDictionary(x => x.Key.TrimStart('.'), x => x.Value) });
 
-        var persona = await PersonaAsync(dni, ct);
+        (Personal? Local, FilaDirectorio? Directorio) encontrada;
+        try { encontrada = await PersonaAsync(dni, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "No se pudo leer el directorio de personal para el formulario de botiquín");
+            return DirectorioNoDisponible();
+        }
+        var persona = encontrada.Local
+            ?? (encontrada.Directorio is { } fila ? await RegistrarDelDirectorioAsync(fila, ct) : null);
         if (persona is null) return NoEncontrado(DniNoEncontrado);
 
         var ahora = DateTime.UtcNow;

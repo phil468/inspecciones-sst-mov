@@ -5,6 +5,7 @@ using System.Text.Json;
 using Insst.Api.Data;
 using Insst.Api.Models;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Insst.Api.Tests;
@@ -146,5 +147,169 @@ public class BotiquinUsosTests : IClassFixture<ApiBotiquinPublicoFactory>
         for (var i = 0; i < 20 && ultimo != HttpStatusCode.TooManyRequests; i++)
             ultimo = (await cliente.PostAsJsonAsync("/api/v1/publico/botiquines/T-USO-1/persona", new { dni = $"999999{i:00}" })).StatusCode;
         Assert.Equal(HttpStatusCode.TooManyRequests, ultimo);
+    }
+}
+
+/// <summary>Directorio con una persona que aún no está registrada en la app (solo para estas pruebas).</summary>
+public class ApiBotiquinDirectorioFactory : ApiBotiquinPublicoFactory
+{
+    public const string DniDirectorio = "07272727";
+
+    private sealed class Fuente : Insst.Api.Services.Directorio.IFuenteDirectorio
+    {
+        public bool Configurada => true;
+        public Task<IReadOnlyList<Insst.Api.Services.Directorio.FilaDirectorio>> LeerAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Insst.Api.Services.Directorio.FilaDirectorio>>(
+            [
+                new("90", DniDirectorio, "Huamán", "Soto", "Lucía Elena", "Operaria de campo", "Sede Botiquín", "Cosecha", "VIGENTE", null, null, null),
+                new("91", "07373737", "Ccori", "Vega", "Mario", "Operario", "Sede Botiquín", "Cosecha", "CESADO", null, null, new DateOnly(2026, 11, 1)),
+                new("92", "07474747", "Ticona", "Flores", "Rubén", "Almacenero", "Sede Botiquín", "Almacén", "VIGENTE", null, null, null),
+            ]);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Directorio:MinutosEntreCesados", "0");
+        builder.UseSetting("Directorio:HorasEntreImportaciones", "0");
+        builder.ConfigureTestServices(s => s.AddSingleton<Insst.Api.Services.Directorio.IFuenteDirectorio>(new Fuente()));
+    }
+}
+
+/// <summary>El formulario del QR también reconoce al personal de toda la empresa (directorio del .31).</summary>
+[Collection("api")]
+public class BotiquinUsoDirectorioTests(ApiBotiquinDirectorioFactory factory) : IClassFixture<ApiBotiquinDirectorioFactory>
+{
+    private readonly HttpClient _client = factory.CreateClient();
+
+    private async Task<long> Botiquin()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (!db.Botiquines.Any(b => b.Codigo == "T-USO-DIR"))
+        {
+            db.Botiquines.Add(new Botiquin { Codigo = "T-USO-DIR", Tipo = "portatil", Placa = "USO-DIR" });
+            db.SaveChanges();
+        }
+        var r = await _client.GetFromJsonAsync<JsonElement>("/api/v1/publico/botiquines/T-USO-DIR");
+        return r.GetProperty("data").GetProperty("insumos")[0].GetProperty("id").GetInt64();
+    }
+
+    [Fact]
+    public async Task Persona_del_directorio_sin_registro_en_la_app_puede_registrar_el_uso()
+    {
+        var insumo = await Botiquin();
+        var persona = await _client.PostAsJsonAsync("/api/v1/publico/botiquines/T-USO-DIR/persona", new { dni = ApiBotiquinDirectorioFactory.DniDirectorio });
+        Assert.Equal(HttpStatusCode.OK, persona.StatusCode);
+        var texto = await persona.Content.ReadAsStringAsync();
+        Assert.Contains("Lucía H.", texto);
+        Assert.DoesNotContain("Soto", texto);
+
+        // Consultar el DNI no la registra: solo al guardar el uso.
+        using (var scope = factory.Services.CreateScope())
+            Assert.False(scope.ServiceProvider.GetRequiredService<AppDbContext>().Personal.Any(p => p.Dni == ApiBotiquinDirectorioFactory.DniDirectorio));
+
+        var uso = new { dni = ApiBotiquinDirectorioFactory.DniDirectorio, descripcion = "Raspón en el brazo", items = new[] { new { insumo_id = insumo, cantidad = 1 } } };
+        Assert.Equal(HttpStatusCode.Created, (await _client.PostAsJsonAsync("/api/v1/publico/botiquines/T-USO-DIR/usos", uso)).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var p = Assert.Single(db.Personal.Where(x => x.Dni == ApiBotiquinDirectorioFactory.DniDirectorio).ToList());
+            Assert.Equal("Lucía Elena", p.Nombres);
+            Assert.Equal(0, p.Cesado);
+            Assert.True(db.BotiquinUsos.Any(u => u.PersonalId == p.Id && u.Descripcion == "Raspón en el brazo"));
+        }
+
+        // Un segundo uso de la misma persona no la duplica.
+        var otro = new { dni = ApiBotiquinDirectorioFactory.DniDirectorio, descripcion = "Dolor de cabeza", items = new[] { new { insumo_id = insumo, cantidad = 1 } } };
+        Assert.Equal(HttpStatusCode.Created, (await _client.PostAsJsonAsync("/api/v1/publico/botiquines/T-USO-DIR/usos", otro)).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+            Assert.Equal(1, scope.ServiceProvider.GetRequiredService<AppDbContext>().Personal.Count(x => x.Dni == ApiBotiquinDirectorioFactory.DniDirectorio));
+    }
+
+    [Fact]
+    public async Task Cesado_en_el_directorio_no_puede_registrar()
+    {
+        await Botiquin();
+        var r = await _client.PostAsJsonAsync("/api/v1/publico/botiquines/T-USO-DIR/persona", new { dni = "07373737" });
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+}
+
+/// <summary>Habilitar a alguien del directorio de la empresa que aún no está en el personal de la app.</summary>
+[Collection("api")]
+public class BotiquinHabilitacionDirectorioTests(ApiBotiquinDirectorioFactory factory) : IClassFixture<ApiBotiquinDirectorioFactory>
+{
+    private const string EmailGestora = "gestora.directorio@prueba.test";
+    private const string DniNuevo = "07474747";
+    private readonly HttpClient _client = factory.CreateClient();
+
+    private async Task<string> Gestora()
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (!db.Users.Any(u => u.Email == EmailGestora))
+            {
+                var supervisor = db.Roles.FirstOrDefault(r => r.Name == "Supervisor") ?? new Role { Name = "Supervisor" };
+                var permisos = db.Permissions.Where(p => p.Name.StartsWith("botiquines.")).ToList();
+                db.Users.Add(new User
+                {
+                    Name = "Gestora", Email = EmailGestora, Password = BaseDePruebaFixture.HashLaravel,
+                    UserRoles = [new UserRole { Role = supervisor },
+                        new UserRole { Role = new Role { Name = "Botiquines Gestora", RolePermissions = permisos.Select(p => new RolePermission { Permission = p }).ToList() } }],
+                });
+                db.SaveChanges();
+            }
+        }
+        var res = await _client.PostAsJsonAsync("/api/v1/auth/login", new { email = EmailGestora, password = BaseDePruebaFixture.Password });
+        return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("token").GetString()!;
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Json)> Enviar(HttpMethod metodo, string url, string token, object? cuerpo = null)
+    {
+        using var req = new HttpRequestMessage(metodo, "/api/v1/" + url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (cuerpo is not null) req.Content = JsonContent.Create(cuerpo);
+        var res = await _client.SendAsync(req);
+        var texto = await res.Content.ReadAsStringAsync();
+        return (res.StatusCode, texto.Length == 0 ? default : JsonDocument.Parse(texto).RootElement.Clone());
+    }
+
+    [Fact]
+    public async Task Busca_en_el_directorio_y_registra_a_la_persona_al_habilitarla()
+    {
+        var token = await Gestora();
+        var (_, json) = await Enviar(HttpMethod.Get, "botiquin-habilitaciones/personas?buscar=ticona", token);
+        var fila = Assert.Single(json.GetProperty("data").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, fila.GetProperty("id").ValueKind);
+        Assert.True(fila.GetProperty("del_directorio").GetBoolean());
+        Assert.Equal(DniNuevo, fila.GetProperty("documento").GetString());
+        Assert.Equal("Almacenero", fila.GetProperty("cargo").GetString());
+
+        var (creada, r) = await Enviar(HttpMethod.Post, "botiquin-habilitaciones", token, new { documento = DniNuevo });
+        Assert.Equal(HttpStatusCode.Created, creada);
+        Assert.False(r.GetProperty("data").GetProperty("tiene_usuario").GetBoolean());
+
+        long personalId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var p = Assert.Single(db.Personal.Where(x => x.Dni == DniNuevo).ToList());
+            personalId = p.Id;
+            Assert.True(db.BotiquinHabilitaciones.Any(h => h.PersonalId == p.Id && h.RevocadaAt == null));
+        }
+
+        // Ya registrada: sale una sola vez, con su ficha de la app y sin documento.
+        (_, json) = await Enviar(HttpMethod.Get, "botiquin-habilitaciones/personas?buscar=ticona", token);
+        fila = Assert.Single(json.GetProperty("data").EnumerateArray());
+        Assert.Equal(personalId, fila.GetProperty("id").GetInt64());
+        Assert.False(fila.GetProperty("del_directorio").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, fila.GetProperty("documento").ValueKind);
+
+        // Un documento que no está vigente en el directorio no se habilita.
+        var (rechazada, _) = await Enviar(HttpMethod.Post, "botiquin-habilitaciones", token, new { documento = "07373737" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rechazada);
     }
 }

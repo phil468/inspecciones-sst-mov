@@ -4,7 +4,7 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${nombreApp}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
@@ -12,7 +12,7 @@
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivity"
-            android:label="@string/title_activity_main"
+            android:label="${nombreApp}"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
             android:exported="true">
@@ -23,12 +23,13 @@
             </intent-filter>
 
             <!-- Regreso del ingreso con Microsoft: el servidor vuelve a
-                 pe.movitecnica.inspeccionessst://auth/callback?session=… (o ://login?error=…). -->
+                 pe.movitecnica.inspeccionessst://auth/callback?session=… (o ://login?error=…).
+                 La app de pruebas usa pe.movitecnica.inspeccionessst.pruebas (ver build.gradle). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="pe.movitecnica.inspeccionessst" />
+                <data android:scheme="${esquemaApp}" />
             </intent-filter>
 
         </activity>

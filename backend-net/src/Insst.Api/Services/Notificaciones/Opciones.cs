@@ -19,6 +19,12 @@ public class OpcionesCorreo
     /// <summary>Envío por Microsoft Graph (sección "Correo:Graph"). Si está configurado, se usa en lugar de SMTP.</summary>
     public OpcionesGraph Graph { get; set; } = new();
 
+    /// <summary>
+    /// Solo fuera de producción (clave "Entorno"): si tiene direcciones, todos los correos van solo a
+    /// ellas, para que un aviso de prueba nunca le llegue a quien no corresponde.
+    /// </summary>
+    public string[] SoloPara { get; set; } = [];
+
     public bool Configurado => !string.IsNullOrWhiteSpace(Host);
 
     /// <summary>Con Graph, el remitente es el buzón desde el que envía la app.</summary>

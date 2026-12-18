@@ -1,3 +1,6 @@
+<div class="cinta-entorno" *ngIf="entorno.nombre" role="status">
+  Entorno de {{ entorno.nombre | lowercase }} · los datos no son reales
+</div>
 <ion-app>
   <ion-router-outlet id="main-content"></ion-router-outlet>
 </ion-app>

@@ -54,10 +54,15 @@ builder.Services.Configure<OpcionesNotificaciones>(builder.Configuration.GetSect
 builder.Services.AddHttpClient<Insst.Api.Services.Entra.TokensMicrosoft>(c => c.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<EnvioCorreoGraph>(c => c.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddScoped<EnvioCorreoSmtp>();
+// Fuera de producción ("Entorno": "Pruebas") los correos se marcan y pueden ir solo a "Correo:SoloPara".
 builder.Services.AddScoped<IEnvioCorreo>(sp =>
-    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesCorreo>>().Value.Graph.Configurado
+{
+    var opciones = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesCorreo>>();
+    IEnvioCorreo real = opciones.Value.Graph.Configurado
         ? sp.GetRequiredService<EnvioCorreoGraph>()
-        : sp.GetRequiredService<EnvioCorreoSmtp>());
+        : sp.GetRequiredService<EnvioCorreoSmtp>();
+    return new EnvioCorreoEntorno(real, sp.GetRequiredService<IConfiguration>(), opciones);
+});
 // Salud: revisa las credenciales (vencimiento y validez) y avisa a los administradores.
 builder.Services.Configure<Insst.Api.Services.Salud.OpcionesSalud>(
     builder.Configuration.GetSection(Insst.Api.Services.Salud.OpcionesSalud.Seccion));

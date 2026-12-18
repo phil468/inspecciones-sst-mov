@@ -10,13 +10,18 @@ import { AvisosEnVivoService } from './services/avisos-en-vivo.service';
 import { ActualizacionAppService } from './services/actualizacion-app.service';
 import { FirmaGuardadaService } from './services/firma-guardada.service';
 import { NetworkService } from './services/network.service';
+import { EntornoService } from './services/entorno.service';
+import { environment } from '../environments/environment';
 import { Router } from '@angular/router';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 
-/** Enlace propio de la app: el servidor vuelve aquí al terminar el ingreso con Microsoft. */
-const ENLACE_APP = 'pe.movitecnica.inspeccionessst://';
+/**
+ * Enlace propio de la app: el servidor vuelve aquí al terminar el ingreso con Microsoft. La app de
+ * pruebas tiene el suyo (environment.esquemaApp) para no abrir la de producción.
+ */
+const ENLACE_APP = ((environment as { esquemaApp?: string }).esquemaApp ?? 'pe.movitecnica.inspeccionessst') + '://';
 
 @Component({
   selector: 'app-root',
@@ -38,7 +43,10 @@ export class AppComponent implements OnInit {
     private network: NetworkService,
     private router: Router,
     private zone: NgZone,
+    readonly entorno: EntornoService,
   ) {
+    // Antes que nada: la cinta «Entorno de pruebas» debe verse desde el login.
+    void this.entorno.cargar();
     this.escucharRegresoMicrosoft();
   }
 

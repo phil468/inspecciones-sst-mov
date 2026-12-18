@@ -128,3 +128,53 @@ app-inspector-selection-modal .grupo-nota {
   text-transform: none;
   font-weight: 400;
 }
+
+// Cinta «Entorno de pruebas» (solo cuando el servidor dice "Entorno": "Pruebas"). ion-app no trae
+// estilos propios en producción: aquí se vuelve un bloque fijo que empieza debajo de la cinta.
+// Alto total de la cinta (texto + barra de estado del celular). Se calcula en body, con el
+// margen seguro real: dentro de ion-app ese margen se anula y daría un alto menor.
+body.con-cinta-entorno {
+  --alto-cinta-entorno: calc(22px + var(--ion-safe-area-top, env(safe-area-inset-top, 0px)));
+}
+
+// Debajo del recorrido (30000), que oscurece toda la pantalla, y encima de lo demás.
+.cinta-entorno {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 29000;
+  padding-top: var(--ion-safe-area-top, env(safe-area-inset-top, 0px));
+  height: var(--alto-cinta-entorno, 22px);
+  box-sizing: border-box;
+  background: #f59e0b;
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+body.con-cinta-entorno ion-app {
+  display: block;
+  position: fixed;
+  top: var(--alto-cinta-entorno);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  --ion-safe-area-top: 0px;
+}
+
+// El menú lateral se mueve a body (fuera de ion-app): también empieza bajo la cinta.
+body.con-cinta-entorno .side-menu,
+body.con-cinta-entorno .menu-backdrop {
+  top: var(--alto-cinta-entorno);
+  height: auto;
+  bottom: 0;
+}
+
+body.con-cinta-entorno .side-menu .menu-header {
+  padding-top: 16px;
+}

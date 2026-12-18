@@ -39,6 +39,7 @@ public class MicrosoftController(
     IDistributedCache cache,
     IClienteMicrosoft cliente,
     IOptions<OpcionesMicrosoft> opciones,
+    IConfiguration config,
     ILogger<MicrosoftController> log) : ControllerBase
 {
     public const string LimiteMicrosoft = "microsoft";
@@ -51,8 +52,12 @@ public class MicrosoftController(
     /// <summary>
     /// Enlace propio de la app Android (registrado en su AndroidManifest): al terminar el ingreso desde
     /// la app, Microsoft vuelve a la app y no a la web. Es fijo: el cliente no elige el destino.
+    /// La app de pruebas usa el suyo (pe.movitecnica.inspeccionessst.pruebas://) para no abrir la de producción.
     /// </summary>
     public const string EnlaceApp = "pe.movitecnica.inspeccionessst://";
+
+    public static string EnlaceAppDe(string? entorno) =>
+        entorno is null ? EnlaceApp : $"pe.movitecnica.inspeccionessst.{entorno.ToLowerInvariant()}://";
 
     /// <param name="Android">El ingreso empezó en la app Android: se vuelve a ella con <see cref="EnlaceApp"/>.</param>
     private record DatosState(string Verificador, string Nonce, string? ReturnUrl, bool Android = false);
@@ -253,7 +258,8 @@ public class MicrosoftController(
     }
 
     /// <summary>A dónde se vuelve: la app Android o la web (siempre termina en "/").</summary>
-    private string Origen(bool android) => android ? EnlaceApp : _o.FrontendUrl.TrimEnd('/') + "/";
+    private string Origen(bool android) =>
+        android ? EnlaceAppDe(Services.Notificaciones.EntornoApp.Nombre(config)) : _o.FrontendUrl.TrimEnd('/') + "/";
 
     private RedirectResult VolverConError(string codigo, bool android = false) =>
         Redirect($"{Origen(android)}login?error={codigo}");

@@ -6,11 +6,20 @@ def keystoreProps = new Properties()
 def keystoreArchivo = rootProject.file('keystore.properties')
 if (keystoreArchivo.exists()) keystoreArchivo.withInputStream { keystoreProps.load(it) }
 
+// Entorno: vacío = producción. build-android.ps1 -Entorno Pruebas pasa -PinsstEntorno=pruebas y sale
+// otra app (otro identificador, nombre y enlace), que se instala junto a la de producción.
+def entornoApp = (project.findProperty('insstEntorno') ?: '').toString().trim().toLowerCase()
+def idApp = entornoApp ? "pe.movitecnica.inspeccionessst.${entornoApp}" : 'pe.movitecnica.inspeccionessst'
+
 android {
     namespace "pe.movitecnica.inspeccionessst"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "pe.movitecnica.inspeccionessst"
+        applicationId idApp
+        manifestPlaceholders = [
+            esquemaApp: idApp,
+            nombreApp : entornoApp ? "SST ${entornoApp.capitalize()}" : '@string/app_name',
+        ]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // build-android.ps1 los calcula (versionCode sube con cada commit) para que la app avise de

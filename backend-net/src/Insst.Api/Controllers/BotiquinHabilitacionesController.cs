@@ -5,9 +5,11 @@ using Insst.Api.Auth;
 using Insst.Api.Data;
 using Insst.Api.Models;
 using Insst.Api.Services;
+using Insst.Api.Services.Directorio;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Insst.Api.Controllers;
 
@@ -19,8 +21,12 @@ namespace Insst.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/botiquin-habilitaciones")]
-public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinHabilitacionesController> log) : ControllerBase
+public class BotiquinHabilitacionesController(AppDbContext db, DirectorioPersonal directorio, CatalogosDelDirectorio catalogos,
+    IOptions<OpcionesDirectorio> opcionesDirectorio, ILogger<BotiquinHabilitacionesController> log) : ControllerBase
 {
+    private const string DirectorioNoDisponible =
+        "El directorio de personal no está disponible en este momento. Inténtalo en unos minutos.";
+
     private DateOnly Hoy => EstadosHallazgo.HoyLima(HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);
 
     private static bool EsGestor(ClaimsPrincipal u) =>
@@ -68,7 +74,14 @@ public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinH
         return Ok(new { success = true, data });
     }
 
-    /// <summary>Busca personal vigente para habilitar (solo nombre y cargo, sin DNI ni correo).</summary>
+    /// <summary>Persona en la búsqueda: del personal de la app (con id) o del directorio de la empresa (con documento).</summary>
+    public record PersonaParaHabilitar(long? id, string? documento, string persona, string? cargo, bool tiene_usuario, bool del_directorio);
+
+    /// <summary>
+    /// Busca personal vigente para habilitar: primero el registrado en la app y, debajo, el de toda la
+    /// empresa (directorio del .31) que aún no está registrado. Del personal de la app no se envía DNI ni
+    /// correo; del directorio se envía el documento, que es lo que identifica a la persona al habilitarla.
+    /// </summary>
     [HttpGet("personas")]
     public async Task<IActionResult> Personas([FromQuery] string? buscar, CancellationToken ct)
     {
@@ -79,7 +92,7 @@ public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinH
         foreach (var palabra in palabras)
             q = q.Where(p => p.Nombres!.Contains(palabra) || p.ApellidoPaterno!.Contains(palabra)
                 || p.ApellidoMaterno!.Contains(palabra) || p.Dni == palabra);
-        var data = await q.OrderBy(p => p.ApellidoPaterno).ThenBy(p => p.Nombres).Take(20)
+        var locales = await q.OrderBy(p => p.ApellidoPaterno).ThenBy(p => p.Nombres).Take(20)
             .Select(p => new
             {
                 p.Id,
@@ -87,7 +100,52 @@ public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinH
                 Cargo = p.Cargo == null ? null : p.Cargo.Name,
                 TieneUsuario = db.Users.Any(u => u.PersonalId == p.Id && u.Activo),
             }).ToListAsync(ct);
-        return Ok(new { success = true, data });
+        var data = locales.Select(p => new PersonaParaHabilitar(p.Id, null, p.Persona, p.Cargo, p.TieneUsuario, false)).ToList();
+
+        var directorioNoDisponible = false;
+        if (directorio.Configurado && data.Count < 20)
+        {
+            try
+            {
+                var datos = await directorio.ObtenerAsync(ct);
+                var candidatos = DirectorioPersonal.Buscar(datos, buscar, 20).ToList();
+                // Quien ya está vigente en la app sale con su ficha (y no se repite); quien fue cesado o
+                // borrado sale del directorio y se restaura al habilitarlo. Se compara con y sin ceros a
+                // la izquierda ("00469781" y "469781").
+                var posibles = candidatos.SelectMany(f => new[] { f.Documento, TextoBusqueda.ClaveDocumento(f.Documento) })
+                    .Where(d => d.Length > 0).Distinct().ToList();
+                var registrados = posibles.Count == 0 ? [] : await db.Personal.AsNoTracking()
+                    .Where(p => p.Dni != null && p.Cesado == 0 && p.Estado == 1 && posibles.Contains(p.Dni))
+                    .Select(p => new
+                    {
+                        p.Id,
+                        p.Dni,
+                        Persona = ((p.Nombres ?? "") + " " + (p.ApellidoPaterno ?? "") + " " + (p.ApellidoMaterno ?? "")).Trim(),
+                        Cargo = p.Cargo == null ? null : p.Cargo.Name,
+                        TieneUsuario = db.Users.Any(u => u.PersonalId == p.Id && u.Activo),
+                    }).ToListAsync(ct);
+                var porClave = registrados.GroupBy(p => TextoBusqueda.ClaveDocumento(p.Dni)).ToDictionary(g => g.Key, g => g.First());
+                var yaListados = data.Select(p => p.id).ToHashSet();
+                foreach (var f in candidatos)
+                {
+                    if (data.Count >= 20) break;
+                    if (porClave.TryGetValue(TextoBusqueda.ClaveDocumento(f.Documento), out var local))
+                    {
+                        if (yaListados.Add(local.Id)) data.Add(new PersonaParaHabilitar(local.Id, null, local.Persona, local.Cargo, local.TieneUsuario, false));
+                        continue;
+                    }
+                    data.Add(new PersonaParaHabilitar(null, f.Documento,
+                        string.Join(' ', new[] { f.Nombres, f.ApellidoPaterno, f.ApellidoMaterno }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                        f.Puesto, false, true));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "No se pudo leer el directorio de personal para habilitar botiquines");
+                directorioNoDisponible = true;
+            }
+        }
+        return Ok(new { success = true, data, directorio_no_disponible = directorioNoDisponible });
     }
 
     /// <summary>personal_id, hasta (AAAA-MM-DD, por defecto fin de mes) y botiquin_ids (vacío = todos).</summary>
@@ -100,9 +158,34 @@ public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinH
         var hoy = Hoy;
         var finDeMes = new DateOnly(hoy.Year, hoy.Month, DateTime.DaysInMonth(hoy.Year, hoy.Month));
 
-        var personalId = e.Entero("personal_id", requerido: true);
-        if (personalId is { } pid && !await db.Personal.AnyAsync(p => p.Id == pid && p.Cesado == 0, ct))
-            e.Error("personal_id", "La persona no existe o está cesada.");
+        // personal_id (ya está en la app) o documento (persona del directorio que se registra al habilitarla).
+        var personalId = e.Entero("personal_id");
+        var documento = personalId is null ? e.Texto("documento", max: 30) : null;
+        FilaDirectorio? delDirectorio = null;
+        if (personalId is { } pid)
+        {
+            if (!await db.Personal.AnyAsync(p => p.Id == pid && p.Cesado == 0, ct))
+                e.Error("personal_id", "La persona no existe o está cesada.");
+        }
+        else if (documento is null)
+            e.Error("personal_id", "Elige a la persona.");
+        else
+        {
+            if (!directorio.Configurado)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { success = false, message = DirectorioNoDisponible });
+            try
+            {
+                var clave = TextoBusqueda.ClaveDocumento(documento);
+                delDirectorio = (await directorio.ObtenerAsync(ct)).Vigentes
+                    .FirstOrDefault(f => clave.Length > 0 && TextoBusqueda.ClaveDocumento(f.Documento) == clave);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "No se pudo leer el directorio de personal para habilitar botiquines");
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { success = false, message = DirectorioNoDisponible });
+            }
+            if (delDirectorio is null) e.Error("documento", "La persona no está en el directorio o ya no está vigente.");
+        }
 
         var hasta = finDeMes;
         if (e.Texto("hasta") is { } texto)
@@ -132,6 +215,13 @@ public class BotiquinHabilitacionesController(AppDbContext db, ILogger<BotiquinH
         if (errores.Count > 0)
             return UnprocessableEntity(new { success = false, errors = errores.ToDictionary(x => x.Key.TrimStart('.'), x => x.Value) });
         if (ids.Count == 0) ids.Add(null);
+
+        if (delDirectorio is not null)
+        {
+            var nueva = await FichaDelDirectorio.RegistrarAsync(db, catalogos, opcionesDirectorio.Value, delDirectorio, ct);
+            personalId = nueva.Id;
+            log.LogInformation("Personal {PersonalId} registrado desde el directorio para habilitarlo en botiquines", nueva.Id);
+        }
 
         // Si ya estaba habilitada para lo mismo, se cambia la fecha en vez de duplicar.
         var vigentes = await db.BotiquinHabilitaciones

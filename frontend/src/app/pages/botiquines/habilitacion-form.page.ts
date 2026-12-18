@@ -15,7 +15,10 @@ import { RecorridoService } from '../../services/recorrido.service';
 import { RECORRIDO_HABILITAR } from './recorridos';
 
 interface PersonaBuscada {
-  id: number;
+  /** Null si viene del directorio de la empresa y aún no está en el personal de la app. */
+  id: number | null;
+  documento?: string | null;
+  del_directorio?: boolean;
   persona: string;
   cargo: string | null;
   tiene_usuario: boolean;
@@ -34,6 +37,7 @@ export class HabilitacionFormPage implements OnInit {
   buscando = false;
   buscado = false;
   personas: PersonaBuscada[] = [];
+  directorioNoDisponible = false;
   persona: PersonaBuscada | null = null;
   opciones: OpcionBuscable[] = [];
   todos = true;
@@ -84,6 +88,7 @@ export class HabilitacionFormPage implements OnInit {
       const r = await this.api.get<any>(`botiquin-habilitaciones/personas?buscar=${encodeURIComponent(texto)}`);
       if (turno !== this.turno) return; // ya se escribió otra cosa
       this.personas = r?.data ?? [];
+      this.directorioNoDisponible = !!r?.directorio_no_disponible;
       this.buscado = true;
     } catch (e: any) {
       if (turno === this.turno) this.toast(e?.message || 'No se pudo buscar', 'danger');
@@ -101,7 +106,8 @@ export class HabilitacionFormPage implements OnInit {
     this.guardando = true;
     try {
       const r = await this.api.post<any>('botiquin-habilitaciones', {
-        personal_id: this.persona.id,
+        // Quien viene del directorio se identifica por su documento: se registra en Personal al habilitarlo.
+        ...(this.persona.id != null ? { personal_id: this.persona.id } : { documento: this.persona.documento }),
         hasta: this.hasta,
         botiquin_ids: this.todos ? [] : this.elegidos,
       });

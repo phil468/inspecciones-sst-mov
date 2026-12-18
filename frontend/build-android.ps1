@@ -18,7 +18,10 @@ param(
     # Copia el APK y su version.json a la carpeta «descargas» del servidor: la web ofrece la
     # descarga y las apps instaladas avisan que hay una versión nueva.
     [switch]$Publicar,
-    [string]$DestinoDescargas = '\\192.168.200.71\wwwroot\app_sst_sig\descargas'
+    # Pruebas: app aparte (SST Pruebas) contra sstpruebas.movitecnica.pe, publicada en su propio sitio.
+    [ValidateSet('Produccion', 'Pruebas')]
+    [string]$Entorno = 'Produccion',
+    [string]$DestinoDescargas = ''
 )
 
 # "Continue": npx, gradle y adb escriben avisos en stderr; en PowerShell 5.1, con "Stop", eso corta
@@ -31,6 +34,12 @@ Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host ""
 
 $ProjectRoot = $PSScriptRoot
+$esPruebas = $Entorno -eq 'Pruebas'
+$sitioWeb = if ($esPruebas) { 'https://sstpruebas.movitecnica.pe' } else { 'https://sst.movitecnica.pe' }
+if (-not $DestinoDescargas) {
+    $DestinoDescargas = if ($esPruebas) { '\\192.168.200.71\wwwroot\app_sst_pruebas\descargas' }
+                        else { '\\192.168.200.71\wwwroot\app_sst_sig\descargas' }
+}
 $AndroidDir = "$ProjectRoot\android"
 
 Set-Location $ProjectRoot
@@ -73,10 +82,14 @@ $versionName = "$($partes[0]).$($partes[1]).$commits"
 $versionCode = $commits
 Write-Host "  Versión: $versionName (código $versionCode)" -ForegroundColor Gray
 $propiedades = @("-PinsstVersionCode=$versionCode", "-PinsstVersionName=$versionName")
+if ($esPruebas) {
+    $propiedades += '-PinsstEntorno=pruebas'
+    Write-Host "  Entorno: PRUEBAS (app «SST Pruebas», API $sitioWeb)" -ForegroundColor Magenta
+}
 
-# 1. Build del frontend (API en https://sst.movitecnica.pe, ver environment.android.ts)
+# 1. Build del frontend (API de producción o de pruebas: environment.android.ts / environment.android-pruebas.ts)
 Write-Host "[1/4] Compilando frontend..." -ForegroundColor Yellow
-npx ng build --configuration android
+npx ng build --configuration $(if ($esPruebas) { 'android-pruebas' } else { 'android' })
 if ($LASTEXITCODE -ne 0) {
     Write-Host "✗ Error al compilar frontend" -ForegroundColor Red
     exit 1
@@ -181,7 +194,7 @@ if (Test-Path $apkGenerado) {
         # Primero el APK y al final version.json: nadie recibe el aviso antes de que el archivo esté.
         Copy-Item -Force (Join-Path $distApk 'inspecciones-sst.apk') $DestinoDescargas
         Copy-Item -Force (Join-Path $distApk 'version.json') $DestinoDescargas
-        Write-Host "✓ Publicado: https://sst.movitecnica.pe/descargas/inspecciones-sst.apk" -ForegroundColor Green
+        Write-Host "✓ Publicado: $sitioWeb/descargas/inspecciones-sst.apk" -ForegroundColor Green
     }
 }
 

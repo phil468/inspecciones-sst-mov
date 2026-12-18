@@ -29,10 +29,15 @@
   .\backend-net\deploy\deploy.ps1 -SoloPreparar          # compila y deja el paquete, sin copiar
   .\backend-net\deploy\deploy.ps1 -SinCompilarApp        # reutiliza frontend\www-iis (si falta memoria para compilar)
   .\backend-net\deploy\deploy.ps1 -ScriptBaseDatos       # solo genera el script SQL de tablas
+  .\backend-net\deploy\deploy.ps1 -Entorno Pruebas       # sitio de pruebas (sstpruebas.movitecnica.pe)
 #>
 param(
     [ValidateSet('Servicio', 'IIS')]
     [string]$Modo = 'IIS',
+    # Pruebas: otro sitio de IIS (app_sst_pruebas), otra base y la cinta «Entorno de pruebas».
+    # Cambia los valores por defecto de Destino, NombreServicio, UrlPublica y UrlInterna.
+    [ValidateSet('Produccion', 'Pruebas')]
+    [string]$Entorno = 'Produccion',
     [string]$Servidor = '192.168.200.71',
     [string]$Destino = '\\192.168.200.71\wwwroot\app_sst_sig',
     [string]$NombreServicio = 'InsstSst',
@@ -47,6 +52,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$esPruebas = $Entorno -eq 'Pruebas'
+if ($esPruebas) {
+    if (-not $PSBoundParameters.ContainsKey('Destino')) { $Destino = '\\192.168.200.71\wwwroot\app_sst_pruebas' }
+    if (-not $PSBoundParameters.ContainsKey('NombreServicio')) { $NombreServicio = 'InsstSstPruebas' }
+    if (-not $PSBoundParameters.ContainsKey('UrlPublica')) { $UrlPublica = 'https://sstpruebas.movitecnica.pe' }
+    # Pruebas no tiene puerto interno (el 8007 lo usa otro sistema): solo el dominio.
+    if (-not $PSBoundParameters.ContainsKey('UrlInterna')) { $UrlInterna = $UrlPublica }
+}
+# Configuración de producción: la de pruebas se arma a partir de ella la primera vez.
+$configProduccion = '\\192.168.200.71\wwwroot\app_sst_sig\appsettings.Production.json'
 $raiz = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backend = Join-Path $raiz 'backend-net'
 $frontend = Join-Path $raiz 'frontend'
@@ -177,6 +192,43 @@ if ($esServicio) {
 }
 
 $rutaConfig = Join-Path $Destino $configServidor
+if ($esPruebas -and -not (Test-Path $rutaConfig)) {
+    Paso "Primera vez en pruebas: crear $configServidor a partir del de producción"
+    if (-not (Test-Path $configProduccion)) { throw "No se puede leer $configProduccion para copiar la configuración." }
+    $config = Get-Content -Raw -Encoding UTF8 $configProduccion | ConvertFrom-Json
+    $baseSql = Read-Host '   Base de datos de pruebas [MVT_SST_PRUEBAS]'; if (-not $baseSql) { $baseSql = 'MVT_SST_PRUEBAS' }
+    $usuarioSql = Read-Host '   Usuario SQL de pruebas [MVT_SST_PRUEBAS_USER]'; if (-not $usuarioSql) { $usuarioSql = 'MVT_SST_PRUEBAS_USER' }
+    $claveSegura = Read-Host '   Clave de ese usuario (no se muestra)' -AsSecureString
+    $puntero = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($claveSegura)
+    try { $claveSql = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($puntero) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($puntero) }
+    if (-not $claveSql) { throw 'La clave no puede estar vacía.' }
+    if ($claveSql -match ';') { throw 'La clave no puede contener ";" (rompe la cadena de conexión). Cámbiala en SQL Server.' }
+    $soloPara = Read-Host '   Correos que recibirán TODOS los avisos de pruebas (separados por coma)'
+    $listaCorreos = @($soloPara -split '[,; ]+' | Where-Object { $_ -match '^[^@\s]+@[^@\s]+$' })
+    if ($listaCorreos.Count -eq 0) { throw 'Escribe al menos un correo: en pruebas los avisos no deben llegarle a otras personas.' }
+
+    $servidorSql = if ("$($config.ConnectionStrings.Default)" -match '(?i)Server=([^;]+)') { $Matches[1] } else { '192.168.200.95' }
+    $config.ConnectionStrings.Default = "Server=$servidorSql;Database=$baseSql;User Id=$usuarioSql;Password=$claveSql;Encrypt=True;TrustServerCertificate=True"
+    $claveSql = $null
+    $dominio = ([Uri]$UrlPublica).Host
+    $config | Add-Member -Force -NotePropertyName Entorno -NotePropertyValue 'Pruebas'
+    $config | Add-Member -Force -NotePropertyName DominioHttps -NotePropertyValue $dominio
+    if (-not $config.Storage) { $config | Add-Member -Force -NotePropertyName Storage -NotePropertyValue ([pscustomobject]@{}) }
+    $config.Storage | Add-Member -Force -NotePropertyName FotosRoot -NotePropertyValue 'C:\apps\sst_pruebas_datos\fotos'
+    if (-not $config.Notificaciones) { $config | Add-Member -Force -NotePropertyName Notificaciones -NotePropertyValue ([pscustomobject]@{}) }
+    $config.Notificaciones | Add-Member -Force -NotePropertyName FrontendUrl -NotePropertyValue $UrlPublica
+    if (-not $config.Correo) { $config | Add-Member -Force -NotePropertyName Correo -NotePropertyValue ([pscustomobject]@{}) }
+    $config.Correo | Add-Member -Force -NotePropertyName SoloPara -NotePropertyValue $listaCorreos
+    if ($config.Microsoft) {
+        $config.Microsoft | Add-Member -Force -NotePropertyName RedirectUri -NotePropertyValue "$UrlPublica/api/v1/auth/microsoft/callback"
+        $config.Microsoft | Add-Member -Force -NotePropertyName FrontendUrl -NotePropertyValue $UrlPublica
+    }
+    foreach ($sobra in 'HttpSys', 'Urls') { if ($config.PSObject.Properties[$sobra]) { $config.PSObject.Properties.Remove($sobra) } }
+    $config | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $rutaConfig
+    $config = $null
+    Ok "creado con la base $baseSql; los correos de pruebas van solo a: $($listaCorreos -join ', ')"
+}
 if (-not (Test-Path $rutaConfig)) {
     Paso "Primera vez: crear $configServidor en el servidor"
     $servidorSql = Read-Host '   Servidor SQL [192.168.200.95]'; if (-not $servidorSql) { $servidorSql = '192.168.200.95' }
@@ -304,7 +356,11 @@ else {
         Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "Insst.Api" o "Service Control Manager")'
     } else {
         Aviso '  - Si es la primera vez en IIS, en el servidor y como administrador:'
-        Aviso '      cd C:\inetpub\wwwroot\app_sst_sig; powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1'
+        if ($esPruebas) {
+            Aviso '      cd C:\inetpub\wwwroot\app_sst_pruebas; powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1 -Entorno Pruebas'
+        } else {
+            Aviso '      cd C:\inetpub\wwwroot\app_sst_sig; powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1'
+        }
         Aviso '  - Visor de eventos > Registros de Windows > Aplicación (origen "IIS AspNetCore Module V2")'
         Aviso "  - o pon stdoutLogEnabled=""true"" en $Destino\web.config y mira la carpeta logs"
     }

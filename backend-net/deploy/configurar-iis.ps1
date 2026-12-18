@@ -23,8 +23,15 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1
   powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1 -HuellaCertificado 0123ABCD...
+  powershell -ExecutionPolicy Bypass -File .\configurar-iis.ps1 -Entorno Pruebas
+    Sitio de pruebas: la app en C:\inetpub\wwwroot\app_sst_pruebas, fotos en C:\apps\sst_pruebas_datos,
+    sstpruebas.movitecnica.pe solo por 80/443 (sin puerto interno: -PuertoInterno 0). Usa el sitio de
+    IIS que ya tenga ese dominio (el que creó el administrador) y lo apunta a la carpeta de la app; si
+    no hay ninguno, crea app_sst_pruebas. No toca los demás sitios ni reinicia IIS.
 #>
 param(
+    [ValidateSet('Produccion', 'Pruebas')]
+    [string]$Entorno = 'Produccion',
     [string]$Sitio = 'app_sst_sig',
     [string]$Grupo = 'app_sst_sig',
     [string]$Carpeta = 'C:\inetpub\wwwroot\app_sst_sig',
@@ -38,6 +45,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Entorno -eq 'Pruebas') {
+    $valores = @{
+        Sitio = 'app_sst_pruebas'; Grupo = 'app_sst_pruebas'; Carpeta = 'C:\inetpub\wwwroot\app_sst_pruebas'
+        Datos = 'C:\apps\sst_pruebas_datos'; Dominio = 'sstpruebas.movitecnica.pe'; PuertoInterno = 0
+        Servicio = 'InsstSstPruebas'
+    }
+    foreach ($nombre in $valores.Keys) {
+        if (-not $PSBoundParameters.ContainsKey($nombre)) { Set-Variable -Name $nombre -Value $valores[$nombre] }
+    }
+}
 $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
 $config = Join-Path $Carpeta 'appsettings.Production.json'
 $identidad = "IIS AppPool\$Grupo"
@@ -79,7 +96,31 @@ if (-not (Select-String -Quiet -Path $webConfig -Pattern 'AspNetCoreModuleV2' -E
 }
 if (-not (Test-Path (Join-Path $Carpeta 'Insst.Api.exe'))) { throw "No está Insst.Api.exe en $Carpeta. Publica con deploy.ps1." }
 if (-not (Test-Path $config)) { throw "Falta $config. deploy.ps1 lo crea la primera vez." }
-if (-not (& $appcmd list site /name:$Sitio)) { throw "No existe el sitio '$Sitio' en IIS." }
+if (-not (& $appcmd list site /name:$Sitio)) {
+    if ($Entorno -ne 'Pruebas') { throw "No existe el sitio '$Sitio' en IIS." }
+    # El sitio que ya tiene el dominio (lo crea el administrador con sus enlaces 80/443).
+    $delDominio = @(& $appcmd list site | Where-Object { $_ -match ":$([regex]::Escape($Dominio))(,|\))" })
+    if ($delDominio.Count -gt 1) { throw "Hay varios sitios con $Dominio. Indica cuál con -Sitio:`n$($delDominio -join "`n")" }
+    if ($delDominio.Count -eq 1 -and $delDominio[0] -match '^SITE "([^"]+)"') {
+        $Sitio = $Matches[1]
+        if (-not $PSBoundParameters.ContainsKey('Grupo')) {
+            $grupoDelSitio = (& $appcmd list app "$Sitio/" /text:applicationPool | Select-Object -First 1)
+            # Solo si es exclusivo de ese sitio: si lo comparte con otro, pruebas usa su propio grupo.
+            $usos = @(& $appcmd list app /apppool.name:"$("$grupoDelSitio".Trim())")
+            if ($grupoDelSitio -and $usos.Count -le 1) { $Grupo = "$grupoDelSitio".Trim(); $identidad = "IIS AppPool\$Grupo" }
+        }
+        Ok "se usa el sitio '$Sitio' (grupo '$Grupo'), que ya tiene $Dominio"
+    } else {
+        if ($PuertoInterno -gt 0) {
+            # El puerto interno no debe estar en uso por otro sitio.
+            $ocupado = & $appcmd list site | Where-Object { $_ -match ":${PuertoInterno}:" }
+            if ($ocupado) { throw "El puerto $PuertoInterno ya lo usa: $ocupado. Elige otro con -PuertoInterno." }
+        }
+        if (-not (& $appcmd list apppool /name:$Grupo)) { Appcmd add apppool /name:$Grupo | Out-Null }
+        Appcmd add site /name:$Sitio /bindings:"http/${Ip}:80:$Dominio" /physicalPath:$Carpeta | Out-Null
+        Ok "sitio '$Sitio' creado"
+    }
+}
 Ok 'app publicada para IIS'
 
 # ---------------------------------------------------------------- 2. servicio anterior
@@ -96,7 +137,9 @@ if ($svc) {
     Ok 'deshabilitado (no se borra: sirve para volver atrás)'
 } else { Ok 'no existe: nada que hacer' }
 
-foreach ($url in "http://${Ip}:$PuertoInterno/", "http://${Dominio}:80/", "https://${Dominio}:443/") {
+$urlsServicio = @("http://${Dominio}:80/", "https://${Dominio}:443/")
+if ($PuertoInterno -gt 0) { $urlsServicio += "http://${Ip}:$PuertoInterno/" }
+foreach ($url in $urlsServicio) {
     $actual = Nativo netsh http show urlacl url=$url | Out-String
     if ($actual -match [regex]::Escape($cuentaServicio)) {
         Nativo netsh http delete urlacl url=$url | Out-Null
@@ -137,13 +180,15 @@ Ok "carpeta $Carpeta (la app; wwwroot lo sirve ella misma)"
 
 Import-Module WebAdministration
 # Solo los enlaces de este sitio; sslFlags 1 = SNI (cada dominio con su certificado, como los demás).
-Set-ItemProperty "IIS:\Sites\$Sitio" -Name bindings -Value @(
-    @{ protocol = 'http'; bindingInformation = "${Ip}:${PuertoInterno}:" },
+# Pruebas va sin puerto interno (-PuertoInterno 0): solo el dominio.
+$enlaces = @(
     @{ protocol = 'http'; bindingInformation = "${Ip}:80:$Dominio" },
     @{ protocol = 'https'; bindingInformation = "${Ip}:443:$Dominio"; sslFlags = 1 }
 )
+if ($PuertoInterno -gt 0) { $enlaces = @(@{ protocol = 'http'; bindingInformation = "${Ip}:${PuertoInterno}:" }) + $enlaces }
+Set-ItemProperty "IIS:\Sites\$Sitio" -Name bindings -Value $enlaces
 Appcmd set site /site.name:$Sitio /serverAutoStart:true | Out-Null
-Ok "enlaces: http://${Ip}:$PuertoInterno, http://$Dominio, https://$Dominio (SNI); inicio automático"
+Ok "enlaces: $(if ($PuertoInterno -gt 0) { "http://${Ip}:$PuertoInterno, " })http://$Dominio, https://$Dominio (SNI); inicio automático"
 
 # Certificado: el indicado, el que tenía el servicio, o el que ya tenía IIS en ese nombre.
 $huella = ($HuellaCertificado -replace '[^0-9A-Fa-f]', '').ToUpper()
@@ -184,11 +229,12 @@ Ok 'sitio iniciado'
 $bien = $false
 foreach ($i in 1..15) {
     try {
-        $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 "http://${Ip}:$PuertoInterno/api/health"
+        $prueba = if ($PuertoInterno -gt 0) { "http://${Ip}:$PuertoInterno/api/health" } else { "https://$Dominio/api/health" }
+        $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 $prueba
         if ($r.StatusCode -eq 200) { $bien = $true; break }
     } catch { Start-Sleep -Seconds 2 }
 }
-if ($bien) { Ok "responde en http://${Ip}:$PuertoInterno y https://$Dominio" }
+if ($bien) { Ok "responde en $prueba" }
 else { Aviso 'No respondió. Visor de eventos > Aplicación (origen "IIS AspNetCore Module V2" o "Insst.Api").' }
 
 # ---------------------------------------------------------------- avisos (no se cambia nada)

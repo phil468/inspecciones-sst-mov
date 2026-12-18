@@ -219,7 +219,7 @@ export const RECORRIDO_HABILITACIONES: PasoRecorrido[] = [
 export const RECORRIDO_HABILITAR: PasoRecorrido[] = [
   {
     selector: '[data-ayuda="buscar"]', titulo: 'Busca a la persona',
-    texto: 'Escribe al menos 3 letras de su nombre, o su DNI. Al elegirla podrás indicar los botiquines y la fecha.',
+    texto: 'Escribe al menos 3 letras de su nombre, o su DNI: se busca en todo el personal de la empresa. Al elegirla podrás indicar los botiquines y la fecha.',
   },
   {
     selector: '[data-ayuda="sin-usuario"]', titulo: 'Sin usuario',
